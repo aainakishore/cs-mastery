@@ -297,6 +297,44 @@ const PLANS: Record<string, AnyPlan> = {
     }
   ],
 },
+  'cloud-fundamentals': {
+  topicId: 'cloud-fundamentals',
+  intro: 'Topic-specific drill for cloud fundamentals.',
+  challenges: [
+    {
+      id: 'cloud-fundamentals-c1', kind: 'mcq',
+      prompt: 'IaaS, PaaS, SaaS in order of LEAST to MOST managed:',
+      choices: ['SaaS, PaaS, IaaS', 'IaaS, PaaS, SaaS', 'PaaS, IaaS, SaaS', 'All the same'],
+      correctIndices: [1],
+      explanation: 'IaaS = raw VMs; SaaS = full app.',
+    },
+    {
+      id: 'cloud-fundamentals-c2', kind: 'mcq',
+      prompt: 'A region contains:',
+      choices: ['One AZ', 'Multiple availability zones (AZs)', 'One data centre', 'One server rack'],
+      correctIndices: [1],
+    },
+    {
+      id: 'cloud-fundamentals-c3', kind: 'mcq',
+      prompt: 'Spot instances offer:',
+      choices: ['Highest price, guaranteed', 'Big discount, can be reclaimed', 'Same price as on-demand', 'Free forever'],
+      correctIndices: [1],
+    },
+    {
+      id: 'cloud-fundamentals-c4', kind: 'multi',
+      prompt: 'Shared-responsibility model: which does the CLOUD provider handle?',
+      choices: ['Physical security', 'OS patches inside VM', 'App code', 'Network hardware'],
+      correctIndices: [0, 3],
+      explanation: 'Customer owns OS+app; cloud owns hardware.',
+    },
+    {
+      id: 'cloud-fundamentals-c5', kind: 'mcq',
+      prompt: 'Object storage (S3/GCS/Azure Blob) is best for:',
+      choices: ['Random-access files', 'Immutable blobs/large media', 'Relational rows', 'Hot OLTP'],
+      correctIndices: [1],
+    }
+  ],
+},
   'data-structures-advanced': {
   topicId: 'data-structures-advanced',
   intro: 'Topic-specific drill for advanced data structures.',
@@ -410,6 +448,49 @@ const PLANS: Record<string, AnyPlan> = {
       prompt: 'BST in-order traversal yields:',
       choices: ['Reverse order', 'Sorted ascending', 'Random', 'Pre-order'],
       correctIndices: [1],
+      explanation: 'Left, root, right.',
+    },
+    {
+      id: 'dsa-java-binary-trees-c2', kind: 'mcq',
+      prompt: 'Pre-order traversal visits:',
+      choices: ['Left, root, right', 'Root, left, right', 'Left, right, root', 'Right, root, left'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-binary-trees-c3', kind: 'mcq',
+      prompt: 'Post-order traversal is:',
+      choices: ['Left, root, right', 'Root, left, right', 'Left, right, root', 'Right, root, left'],
+      correctIndices: [2],
+    },
+    {
+      id: 'dsa-java-binary-trees-c4', kind: 'mcq',
+      prompt: 'A complete binary tree:',
+      choices: ['Has all levels full except possibly the last (filled left)', 'Has random shape', 'Is always balanced', 'Has no leaves'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-binary-trees-c5', kind: 'mcq',
+      prompt: 'BST search on a BALANCED tree is:',
+      choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-binary-trees-c6', kind: 'mcq',
+      prompt: 'BST search on a DEGENERATE (linked-list-shaped) tree is:',
+      choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
+      correctIndices: [2],
+    },
+    {
+      id: 'dsa-java-binary-trees-c7', kind: 'mcq',
+      prompt: 'LCA (Lowest Common Ancestor) in a BST uses:',
+      choices: ['Random walk', 'BST property (compare values)', 'BFS only', 'DFS only'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-binary-trees-c8', kind: 'mcq',
+      prompt: 'Tree height of a single-node tree is:',
+      choices: ['-1', '0', '1', '2'],
+      correctIndices: [1],
     }
   ],
 },
@@ -422,29 +503,132 @@ const PLANS: Record<string, AnyPlan> = {
       prompt: 'Memoisation = ',
       choices: ['Top-down DP', 'Bottom-up DP', 'Iteration', 'Greedy'],
       correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-dp-intro-c2', kind: 'mcq',
+      prompt: 'Tabulation = ',
+      choices: ['Top-down DP', 'Bottom-up DP', 'Greedy', 'Backtracking'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-dp-intro-c3', kind: 'mcq',
+      prompt: 'DP applies when a problem has:',
+      choices: ['No structure', 'Optimal substructure + overlapping subproblems', 'Random recursion', 'No subproblems'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-dp-intro-c4', kind: 'mcq',
+      prompt: 'Climbing stairs (1 or 2 at a time) for n=5 has solutions:',
+      choices: ['3', '5', '8', '13'],
+      correctIndices: [2],
+    },
+    {
+      id: 'dsa-java-dp-intro-c5', kind: 'mcq',
+      prompt: 'Memoising fib(n) reduces it from O(2^n) to:',
+      choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
+      correctIndices: [2],
+    },
+    {
+      id: 'dsa-java-dp-intro-c6', kind: 'mcq',
+      prompt: '0/1 Knapsack with capacity W and n items is:',
+      choices: ['O(nW)', 'O(n)', 'O(n log n)', 'O(n^2)'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-dp-intro-c7', kind: 'mcq',
+      prompt: 'Coin-change min coins for amount A and k denominations is:',
+      choices: ['O(A)', 'O(kA)', 'O(A log A)', 'O(2^A)'],
+      correctIndices: [1],
     }
   ],
 },
   'dsa-java-dp-sequences': {
   topicId: 'dsa-java-dp-sequences',
-  intro: 'Topic-specific drill for DP sequences.',
+  intro: 'Topic-specific drill for DP on sequences.',
   challenges: [
     {
       id: 'dsa-java-dp-sequences-c1', kind: 'mcq',
-      prompt: 'LCS is:',
+      prompt: 'LCS (longest common subsequence) of strings of length n,m is:',
       choices: ['O(nm)', 'O(n)', 'O(n log n)', 'O(n^2 log n)'],
       correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-dp-sequences-c2', kind: 'mcq',
+      prompt: 'LIS (longest increasing subsequence) with patience/BS is:',
+      choices: ['O(n)', 'O(n log n)', 'O(n^2)', 'O(n!)'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-dp-sequences-c3', kind: 'mcq',
+      prompt: 'Edit distance (Levenshtein) is:',
+      choices: ['O(n+m)', 'O(nm)', 'O(n log m)', 'O((n+m)^2)'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-dp-sequences-c4', kind: 'mcq',
+      prompt: 'Space optimisation of LCS/edit-distance brings memory to:',
+      choices: ['O(1)', 'O(min(n,m))', 'O(n+m)', 'O(nm)'],
+      correctIndices: [1],
+      explanation: 'Roll two rows only.',
+    },
+    {
+      id: 'dsa-java-dp-sequences-c5', kind: 'mcq',
+      prompt: 'LPS (longest palindromic subsequence) reduces to:',
+      choices: ['LCS of s and reverse(s)', 'LIS', 'BFS', 'Greedy'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-dp-sequences-c6', kind: 'mcq',
+      prompt: 'Matrix chain multiplication is:',
+      choices: ['O(n)', 'O(n log n)', 'O(n^3)', 'O(2^n)'],
+      correctIndices: [2],
     }
   ],
 },
   'dsa-java-graphs-advanced': {
   topicId: 'dsa-java-graphs-advanced',
-  intro: 'Topic-specific drill for graph advanced.',
+  intro: 'Topic-specific drill for graphs (advanced).',
   challenges: [
     {
       id: 'dsa-java-graphs-advanced-c1', kind: 'mcq',
-      prompt: 'Dijkstra is:',
-      choices: ['O(V+E)', 'O((V+E)logV)', 'O(V^2)', 'Negative-edge safe'],
+      prompt: 'Dijkstra with binary heap is:',
+      choices: ['O(V+E)', 'O((V+E) log V)', 'O(V^2)', 'Negative-edge safe'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-graphs-advanced-c2', kind: 'mcq',
+      prompt: 'Bellman-Ford handles:',
+      choices: ['Only positive edges', 'Negative edges, detects negative cycles', 'Only DAGs', 'Trees only'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-graphs-advanced-c3', kind: 'mcq',
+      prompt: 'Topological sort is defined on:',
+      choices: ['Any graph', 'DAGs', 'Trees', 'Cyclic graphs'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-graphs-advanced-c4', kind: 'mcq',
+      prompt: 'Floyd-Warshall solves:',
+      choices: ['Single-source shortest paths', 'All-pairs shortest paths', 'Max flow', 'MST'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-graphs-advanced-c5', kind: 'mcq',
+      prompt: 'Floyd-Warshall is:',
+      choices: ['O(V+E)', 'O(V log V)', 'O(V^2)', 'O(V^3)'],
+      correctIndices: [3],
+    },
+    {
+      id: 'dsa-java-graphs-advanced-c6', kind: 'mcq',
+      prompt: "Kruskal's MST uses:",
+      choices: ['Union-Find + sort edges', 'BFS', 'DFS only', 'Heap of nodes'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-graphs-advanced-c7', kind: 'mcq',
+      prompt: "Prim's MST uses:",
+      choices: ['Union-Find', 'Priority queue of edges', 'DFS', 'Topo sort'],
       correctIndices: [1],
     }
   ],
@@ -458,6 +642,42 @@ const PLANS: Record<string, AnyPlan> = {
       prompt: 'BFS uses a:',
       choices: ['Stack', 'Queue', 'Heap', 'Tree'],
       correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-graphs-basics-c2', kind: 'mcq',
+      prompt: 'DFS uses a:',
+      choices: ['Queue', 'Stack (or recursion)', 'Heap', 'Set'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-graphs-basics-c3', kind: 'mcq',
+      prompt: 'BFS finds shortest path on:',
+      choices: ['Unweighted graph', 'Negative-weight graph', 'Weighted graph', 'DAG only'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-graphs-basics-c4', kind: 'mcq',
+      prompt: 'Adjacency LIST uses memory:',
+      choices: ['O(V^2)', 'O(V+E)', 'O(E^2)', 'O(1)'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-graphs-basics-c5', kind: 'mcq',
+      prompt: 'Adjacency MATRIX uses memory:',
+      choices: ['O(V^2)', 'O(V+E)', 'O(E)', 'O(log V)'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-graphs-basics-c6', kind: 'mcq',
+      prompt: 'Detecting a cycle in an undirected graph uses:',
+      choices: ['Union-Find or DFS', 'Sorting', 'Hashing only', 'Binary search'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-graphs-basics-c7', kind: 'multi',
+      prompt: 'Which traversals visit every node once?',
+      choices: ['BFS', 'DFS', 'Heapify', 'Dijkstra'],
+      correctIndices: [0, 1, 3],
     }
   ],
 },
@@ -473,9 +693,45 @@ const PLANS: Record<string, AnyPlan> = {
     },
     {
       id: 'dsa-java-hashing-c2', kind: 'mcq',
+      prompt: 'Hashmap WORST-CASE get (lots of collisions) is:',
+      choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n^2)'],
+      correctIndices: [2],
+    },
+    {
+      id: 'dsa-java-hashing-c3', kind: 'mcq',
       prompt: 'Load factor too HIGH causes:',
       choices: ['Faster lookups', 'More collisions', 'Less memory', 'None'],
       correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-hashing-c4', kind: 'mcq',
+      prompt: 'Open addressing resolves collisions by:',
+      choices: ['Chaining', 'Probing other slots', 'Rehashing the key', 'Throwing'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-hashing-c5', kind: 'mcq',
+      prompt: 'Separate chaining stores collisions in:',
+      choices: ['Linked list / tree per bucket', 'A second hash function', 'Disk', 'Thread-local'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-hashing-c6', kind: 'mcq',
+      prompt: 'Java 8+ HashMap upgrades long collision chains to a:',
+      choices: ['Trie', 'Balanced tree', 'Heap', 'Set'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-hashing-c7', kind: 'mcq',
+      prompt: 'A bad hash function causes:',
+      choices: ['Speed-up', 'Hot buckets and slow ops', 'Encryption', 'Better entropy'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-hashing-c8', kind: 'multi',
+      prompt: 'Properties of a good hash function:',
+      choices: ['Uniform distribution', 'Fast to compute', 'Deterministic', 'Cryptographic'],
+      correctIndices: [0, 1, 2],
     }
   ],
 },
@@ -488,6 +744,44 @@ const PLANS: Record<string, AnyPlan> = {
       prompt: 'Min-heap peek is:',
       choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
       correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-heaps-c2', kind: 'mcq',
+      prompt: 'Insert into a binary heap is:',
+      choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-heaps-c3', kind: 'mcq',
+      prompt: 'Extract-min is:',
+      choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-heaps-c4', kind: 'mcq',
+      prompt: 'Build-heap from an array is:',
+      choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
+      correctIndices: [2],
+      explanation: 'Sift-down from middle works in linear time.',
+    },
+    {
+      id: 'dsa-java-heaps-c5', kind: 'mcq',
+      prompt: 'Top-K largest in a stream uses:',
+      choices: ['Max-heap of size K', 'Min-heap of size K', 'Sort', 'Stack'],
+      correctIndices: [1],
+      explanation: 'Keep K smallest seen-so-far in a MIN heap; pop when bigger arrives.',
+    },
+    {
+      id: 'dsa-java-heaps-c6', kind: 'mcq',
+      prompt: "Java's PriorityQueue is by default a:",
+      choices: ['Max-heap', 'Min-heap', 'Fibonacci heap', 'Pairing heap'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-heaps-c7', kind: 'mcq',
+      prompt: 'Heap sort is:',
+      choices: ['O(n)', 'O(n log n)', 'O(n^2)', 'O(log n)'],
+      correctIndices: [1],
     }
   ],
 },
@@ -500,11 +794,51 @@ const PLANS: Record<string, AnyPlan> = {
       prompt: 'Head insertion in a singly linked list is:',
       choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n^2)'],
       correctIndices: [0],
+      explanation: 'Only the head reference changes.',
     },
     {
       id: 'dsa-java-linked-lists-c2', kind: 'mcq',
-      prompt: 'Random access by index is:',
+      prompt: 'Random access by index in a linked list is:',
       choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
+      correctIndices: [2],
+      explanation: 'You must walk node by node.',
+    },
+    {
+      id: 'dsa-java-linked-lists-c3', kind: 'mcq',
+      prompt: 'A singly linked list node holds:',
+      choices: ['value only', 'value and next', 'value, prev, next', 'an array'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-linked-lists-c4', kind: 'mcq',
+      prompt: 'A doubly linked list node holds:',
+      choices: ['value only', 'value and next', 'value, prev, next', 'two nexts'],
+      correctIndices: [2],
+    },
+    {
+      id: 'dsa-java-linked-lists-c5', kind: 'mcq',
+      prompt: "Floyd's cycle detection uses:",
+      choices: ['Sorting', 'Slow and fast pointers', 'A heap', 'Binary search'],
+      correctIndices: [1],
+      explanation: 'Tortoise/hare.',
+    },
+    {
+      id: 'dsa-java-linked-lists-c6', kind: 'multi',
+      prompt: 'Which references should you track during iterative reverse?',
+      choices: ['prev', 'cur', 'next', 'root'],
+      correctIndices: [0, 1, 2],
+      explanation: 'Save next BEFORE rewiring.',
+    },
+    {
+      id: 'dsa-java-linked-lists-c7', kind: 'mcq',
+      prompt: 'Find the middle with fast/slow pointers is:',
+      choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n^2)'],
+      correctIndices: [2],
+    },
+    {
+      id: 'dsa-java-linked-lists-c8', kind: 'mcq',
+      prompt: "Java's LinkedList implements:",
+      choices: ['List only', 'Deque only', 'List and Deque', 'Set'],
       correctIndices: [2],
     }
   ],
@@ -515,8 +849,45 @@ const PLANS: Record<string, AnyPlan> = {
   challenges: [
     {
       id: 'dsa-java-queues-c1', kind: 'mcq',
-      prompt: 'Queue is:',
-      choices: ['LIFO', 'FIFO', 'Priority', 'Tree'],
+      prompt: 'A queue is:',
+      choices: ['LIFO', 'FIFO', 'Priority', 'Sorted'],
+      correctIndices: [1],
+      explanation: 'First in, first out.',
+    },
+    {
+      id: 'dsa-java-queues-c2', kind: 'mcq',
+      prompt: 'enqueue/dequeue on ArrayDeque is:',
+      choices: ['O(1) amortised', 'O(log n)', 'O(n)', 'O(n log n)'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-queues-c3', kind: 'mcq',
+      prompt: 'A PriorityQueue in Java is backed by a:',
+      choices: ['Hashmap', 'Min-heap', 'Red-black tree', 'Array of linked lists'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-queues-c4', kind: 'mcq',
+      prompt: 'BFS on a graph uses a:',
+      choices: ['Stack', 'Queue', 'Heap', 'Trie'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-queues-c5', kind: 'mcq',
+      prompt: 'A circular buffer (ring buffer) is useful for:',
+      choices: ['Bounded FIFO with O(1) ops', 'Random access', 'Sorted output', 'Hashing'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-queues-c6', kind: 'mcq',
+      prompt: 'Deque means:',
+      choices: ['Double-ended queue', 'Decreasing queue', 'Detached queue', 'Deduplicating queue'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-queues-c7', kind: 'mcq',
+      prompt: "Java's BlockingQueue is used for:",
+      choices: ['Single-threaded code', 'Producer-consumer threading', 'GC', 'Logging'],
       correctIndices: [1],
     }
   ],
@@ -527,9 +898,47 @@ const PLANS: Record<string, AnyPlan> = {
   challenges: [
     {
       id: 'dsa-java-recursion-c1', kind: 'mcq',
-      prompt: 'Tail recursion is:',
-      choices: ['Recurse before doing work', 'Recurse as the last action', 'Iterative', 'Stack-less always'],
+      prompt: 'Every recursive function MUST have:',
+      choices: ['A loop', 'A base case', 'A class', 'A return type'],
       correctIndices: [1],
+      explanation: 'Without it, infinite recursion.',
+    },
+    {
+      id: 'dsa-java-recursion-c2', kind: 'mcq',
+      prompt: 'Naive fib(n) = fib(n-1)+fib(n-2) is:',
+      choices: ['O(n)', 'O(log n)', 'O(2^n)', 'O(n^2)'],
+      correctIndices: [2],
+      explanation: 'Tree branches twice each level.',
+    },
+    {
+      id: 'dsa-java-recursion-c3', kind: 'mcq',
+      prompt: 'Tail recursion is:',
+      choices: ['Recurse before doing work', 'Recurse as the last action', 'Always iterative', 'Always stack-less'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-recursion-c4', kind: 'mcq',
+      prompt: 'A recursion-stack overflow in Java throws:',
+      choices: ['OutOfMemoryError', 'StackOverflowError', 'IllegalStateException', 'RuntimeException'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-recursion-c5', kind: 'mcq',
+      prompt: 'Memoising fib(n) makes it:',
+      choices: ['O(2^n)', 'O(n)', 'O(log n)', 'O(n log n)'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-recursion-c6', kind: 'mcq',
+      prompt: 'Tower of Hanoi for n disks needs:',
+      choices: ['n moves', '2n moves', '2^n - 1 moves', 'n!'],
+      correctIndices: [2],
+    },
+    {
+      id: 'dsa-java-recursion-c7', kind: 'multi',
+      prompt: 'Common base-case mistakes:',
+      choices: ['Forgetting base case', 'Recursing without progress', 'Base case unreachable', 'Setting return type'],
+      correctIndices: [0, 1, 2],
     }
   ],
 },
@@ -599,8 +1008,46 @@ const PLANS: Record<string, AnyPlan> = {
   challenges: [
     {
       id: 'dsa-java-stacks-c1', kind: 'mcq',
-      prompt: 'Stack is:',
-      choices: ['FIFO', 'LIFO', 'Random', 'Heap'],
+      prompt: 'A stack is:',
+      choices: ['FIFO', 'LIFO', 'Random', 'Heap-ordered'],
+      correctIndices: [1],
+      explanation: 'Last in, first out.',
+    },
+    {
+      id: 'dsa-java-stacks-c2', kind: 'mcq',
+      prompt: 'Push/pop on a stack (amortised) is:',
+      choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-stacks-c3', kind: 'mcq',
+      prompt: 'Balanced parentheses uses a stack to:',
+      choices: ['Sort', 'Track open brackets', 'Compress', 'Hash'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-stacks-c4', kind: 'mcq',
+      prompt: 'Java class for a stack of ints, preferred today:',
+      choices: ['java.util.Stack', 'java.util.Vector', 'Deque/ArrayDeque', 'PriorityQueue'],
+      correctIndices: [2],
+      explanation: 'ArrayDeque is fastest.',
+    },
+    {
+      id: 'dsa-java-stacks-c5', kind: 'mcq',
+      prompt: 'Reverse a string with a stack is:',
+      choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n^2)'],
+      correctIndices: [2],
+    },
+    {
+      id: 'dsa-java-stacks-c6', kind: 'mcq',
+      prompt: 'A monotonic stack stores:',
+      choices: ['Random values', 'Values in increasing or decreasing order', 'Hashes', 'Pointers only'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-stacks-c7', kind: 'mcq',
+      prompt: 'StackOverflowError in Java is caused by:',
+      choices: ['Memory leak in heap', 'Deep recursion', 'Too many threads', 'Network loop'],
       correctIndices: [1],
     }
   ],
@@ -627,12 +1074,48 @@ const PLANS: Record<string, AnyPlan> = {
 },
   'dsa-java-trees': {
   topicId: 'dsa-java-trees',
-  intro: 'Topic-specific drill for trees.',
+  intro: 'Topic-specific drill for trees (general).',
   challenges: [
     {
       id: 'dsa-java-trees-c1', kind: 'mcq',
       prompt: 'A balanced BST has height:',
       choices: ['O(1)', 'O(log n)', 'O(n)', 'O(n^2)'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-trees-c2', kind: 'mcq',
+      prompt: 'Red-black trees guarantee:',
+      choices: ['O(1) insert', 'O(log n) all ops', 'O(n) insert', 'Unbalanced shape'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-trees-c3', kind: 'mcq',
+      prompt: 'AVL trees are:',
+      choices: ['Self-balancing BSTs (strict)', 'Hashmaps', 'Tries', 'Heaps'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-trees-c4', kind: 'mcq',
+      prompt: 'A segment tree supports:',
+      choices: ['O(1) updates', 'O(log n) range queries and updates', 'O(n) only', 'O(n log n) only'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-trees-c5', kind: 'mcq',
+      prompt: 'A Fenwick (BIT) tree is best for:',
+      choices: ['Prefix sums with updates', 'Sorting', 'Hashing', 'Graph BFS'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-trees-c6', kind: 'multi',
+      prompt: 'Common balanced-BST implementations:',
+      choices: ['Red-black', 'AVL', 'Treap', 'Linked list'],
+      correctIndices: [0, 1, 2],
+    },
+    {
+      id: 'dsa-java-trees-c7', kind: 'mcq',
+      prompt: 'TreeMap in Java is backed by:',
+      choices: ['Hashmap', 'Red-black tree', 'Trie', 'Heap'],
       correctIndices: [1],
     }
   ],
@@ -644,7 +1127,37 @@ const PLANS: Record<string, AnyPlan> = {
     {
       id: 'dsa-java-tries-c1', kind: 'mcq',
       prompt: 'Trie lookup is:',
-      choices: ['O(1)', 'O(L) where L is key length', 'O(n)', 'O(log n)'],
+      choices: ['O(1)', 'O(L) where L is key length', 'O(n) where n is number of keys', 'O(log n)'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-tries-c2', kind: 'mcq',
+      prompt: 'A trie shines for:',
+      choices: ['Numeric range queries', 'Prefix search / autocomplete', 'Sorting', 'Hash maps'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-tries-c3', kind: 'mcq',
+      prompt: 'Memory for a trie can be reduced via:',
+      choices: ['Compression (radix/Patricia trie)', 'Sorting', 'Hashing keys', 'Heapify'],
+      correctIndices: [0],
+    },
+    {
+      id: 'dsa-java-tries-c4', kind: 'mcq',
+      prompt: 'A trie node typically stores:',
+      choices: ['One pointer', 'A map/array of children + isEnd', 'Just isEnd', 'A hash'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-tries-c5', kind: 'mcq',
+      prompt: 'Inserting N keys of total length M is:',
+      choices: ['O(N)', 'O(M)', 'O(M log N)', 'O(NM)'],
+      correctIndices: [1],
+    },
+    {
+      id: 'dsa-java-tries-c6', kind: 'mcq',
+      prompt: 'Find all words starting with prefix P (length p) on a trie with K matches is roughly:',
+      choices: ['O(p)', 'O(p + K)', 'O(N)', 'O(N log N)'],
       correctIndices: [1],
     }
   ],
@@ -1740,6 +2253,42 @@ const PLANS: Record<string, AnyPlan> = {
       prompt: 'OWASP Top 10 includes:',
       choices: ['Injection', 'Broken access control', 'XSS', 'Frequent reboots'],
       correctIndices: [0, 1, 2],
+    }
+  ],
+},
+  'serverless-patterns': {
+  topicId: 'serverless-patterns',
+  intro: 'Topic-specific drill for serverless patterns.',
+  challenges: [
+    {
+      id: 'serverless-patterns-c1', kind: 'mcq',
+      prompt: 'A cold start happens when:',
+      choices: ['Function runs back-to-back', 'First invocation after idle', 'Memory pressure', 'Auth fails'],
+      correctIndices: [1],
+    },
+    {
+      id: 'serverless-patterns-c2', kind: 'mcq',
+      prompt: 'A fan-out pattern uses:',
+      choices: ['One queue, one consumer', 'One topic with many subscribers', 'A single Lambda', 'HTTP polling'],
+      correctIndices: [1],
+    },
+    {
+      id: 'serverless-patterns-c3', kind: 'mcq',
+      prompt: 'API Gateway in front of Lambda gives you:',
+      choices: ['Persistent TCP', 'Auth, throttling, routing', 'Free storage', 'Reverse SSH'],
+      correctIndices: [1],
+    },
+    {
+      id: 'serverless-patterns-c4', kind: 'multi',
+      prompt: 'Common serverless triggers include:',
+      choices: ['HTTP request', 'S3 upload', 'SQS message', 'Manual cron'],
+      correctIndices: [0, 1, 2, 3],
+    },
+    {
+      id: 'serverless-patterns-c5', kind: 'mcq',
+      prompt: 'Idempotency in serverless matters because:',
+      choices: ['Lambdas always run once', 'At-least-once delivery may retry', 'Cold starts dedupe', 'Disks are durable'],
+      correctIndices: [1],
     }
   ],
 },

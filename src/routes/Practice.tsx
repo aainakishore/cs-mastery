@@ -38,7 +38,7 @@ export function Practice() {
   const plan  = id ? getPracticePlan(id, kind) : null
   const [progress, setProgress] = useState<PracticeProgress>(() => id ? loadProgress(id) : { completed: [] })
 
-  if (!topic || !plan) {
+  if (!topic || (!plan && kind !== 'terminal')) {
     return (
       <Layout title="Practice unavailable" back={id ? `/topic/${id}` : '/'}>
         <div className="max-w-2xl mx-auto px-4 py-8 text-center">
@@ -48,6 +48,11 @@ export function Practice() {
       </Layout>
     )
   }
+
+  // For terminal topics there's no entry in practicePlans.ts — the legacy
+  // labs in src/content/practice.ts provide the data.  Synthesise a stub
+  // plan so the rest of the render code (intro card + persistence) works.
+  const effectivePlan = plan ?? { topicId: id ?? '', intro: 'Hands-on terminal practice.', challenges: [] }
 
   function persist(ids: string[]) {
     const next = { completed: ids }; setProgress(next); if (id) saveProgress(id, next)
@@ -62,11 +67,11 @@ export function Practice() {
             <span className="text-xl">{kindEmoji(kind)}</span>
             <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>{labelFor(kind)} · {topic.title}</h2>
           </div>
-          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{plan.intro}</p>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{effectivePlan.intro}</p>
         </div>
 
         <Suspense fallback={<div className="text-center p-6" style={{ color: 'var(--text-muted)' }}>Loading…</div>}>
-          {renderKind(kind, plan, persist)}
+          {renderKind(kind, effectivePlan, persist)}
         </Suspense>
 
         <button onClick={() => navigate(`/quiz/${id}`)}
