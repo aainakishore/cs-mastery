@@ -1,8 +1,31 @@
-"""Generate the Practice.tsx route file for the practice terminal feature.
-Run: python3 scripts/gen_practice_route.py
+#!/usr/bin/env python3
+"""
+gen_practice_route.py
+=====================
+
+ONE-SHOT bootstrap script — it was used to *create* `src/routes/Practice.tsx`
+the very first time, when the regular `create_file` tool was timing out on
+this size of file.
+
+Plain-English summary:
+- The `CONTENT` string below is a TypeScript / TSX program stored as a Python
+  string.  Triple-quoted strings let us paste the entire React component
+  without worrying about quoting back-ticks, $variables, or JSX braces.
+- At the bottom we just write `CONTENT` to `src/routes/Practice.tsx`.
+
+⚠️  HISTORICAL ARTIFACT  ⚠️
+The real `Practice.tsx` has been edited many times since this script first
+ran.  Running this script NOW would overwrite those improvements with an
+older snapshot.  Keep it around for reference, but treat
+`src/routes/Practice.tsx` as the source of truth.
+
+Run only if you really want to reset Practice.tsx to the original baseline:
+    python3 scripts/gen_practice_route.py
 """
 from pathlib import Path
 
+# The entire React component, stored as a Python multi-line string.
+# Triple-quotes mean we don't have to escape anything inside.
 CONTENT = '''import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Layout } from '../components/Layout'
@@ -144,7 +167,11 @@ export function Practice() {
 }
 '''
 
+# Compute the destination relative to THIS script's location, so the script
+# works no matter where you run it from.
 out = Path(__file__).resolve().parent.parent / 'src' / 'routes' / 'Practice.tsx'
+# Overwrite the file with our baseline CONTENT.  Use this only when you
+# explicitly want to reset Practice.tsx to its initial version.
 out.write_text(CONTENT)
 print(f"wrote {out} ({len(CONTENT)} bytes)")
 

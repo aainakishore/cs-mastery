@@ -84,47 +84,64 @@ export interface FsState {
 // PATH HELPERS  — these convert messy user input (~/x, ../y) to a canonical
 // absolute path, then look up nodes in the tree.
 // ---------------------------------------------------------------------------
+
+// normalizePath:  given the current directory and any path the user typed,
+// produce a clean, absolute path with no `.`, no `..`, no redundant slashes.
+//
+// Examples (cwd = "/home/student"):
+//   normalizePath(cwd, "")            →  "/home/student"
+//   normalizePath(cwd, "notes.txt")   →  "/home/student/notes.txt"
+//   normalizePath(cwd, "../etc")      →  "/home/etc"
+//   normalizePath(cwd, "~")           →  "/home/student"
+//   normalizePath(cwd, "/var/log")    →  "/var/log"
 export function normalizePath(cwd: string, p: string): string {
   if (!p) return cwd
-  // expand ~ to the user's home folder (we hard-code "student")
+  // ~ and ~/foo expand to the user's home folder (we hard-code "student").
   if (p === '~' || p.startsWith('~/')) p = p.replace(/^~/, '/home/student')
-  // anything not absolute is relative to the current dir
+  // Anything that doesn't start with `/` is relative to the current dir.
   const absolute = p.startsWith('/') ? p : cwd.replace(/\/$/, '') + '/' + p
+  // Walk the path piece by piece, applying `.` and `..` as we go.
   const parts = absolute.split('/').filter(Boolean)
   const stack: string[] = []
   for (const part of parts) {
-    if (part === '.') continue       // "." means "here", skip
-    if (part === '..') { stack.pop(); continue }  // ".." means "go up"
+    if (part === '.') continue                       // "."  → stay where we are
+    if (part === '..') { stack.pop(); continue }     // ".." → step one up
     stack.push(part)
   }
   return '/' + stack.join('/')
 }
 
+// getNode:  follow an absolute path through the tree.  Returns the matching
+// FileNode/DirNode, or null if anything along the way doesn't exist.
 function getNode(root: DirNode, path: string): Node | null {
   if (path === '/' || path === '') return root
   const parts = path.split('/').filter(Boolean)
   let cur: Node = root
   for (const part of parts) {
-    if (cur.type !== 'dir') return null
+    if (cur.type !== 'dir') return null              // can't go INTO a file
     const next: Node | undefined = cur.children[part]
-    if (!next) return null
+    if (!next) return null                           // missing piece → bail
     cur = next
   }
   return cur
 }
 
+// getParent:  for a path like "/a/b/c", return the DirNode for "/a/b".
+// Used by commands that create or delete the last component (`touch`, `rm`).
 function getParent(root: DirNode, path: string): DirNode | null {
   const parts = path.split('/').filter(Boolean)
-  parts.pop()
+  parts.pop()                                        // drop the final piece
   const parentPath = '/' + parts.join('/')
   const n = getNode(root, parentPath)
   return n && n.type === 'dir' ? n : null
 }
 
+// basename:  the LAST component of a path.  "/a/b/c.txt" → "c.txt".
 function basename(path: string): string {
   return path.split('/').filter(Boolean).pop() ?? ''
 }
 
+// dirname:  the path WITHOUT its last component.  "/a/b/c.txt" → "/a/b".
 function dirname(path: string): string {
   const parts = path.split('/').filter(Boolean)
   parts.pop()
@@ -132,6 +149,9 @@ function dirname(path: string): string {
 }
 
 // Small helpers for building a starter FS in a readable way.
+// `mkFile` defaults to rw-r--r-- ownership by `student`; `mkDir` defaults to
+// rwxr-xr-x ownership by `student`.  Override either when you need root-owned
+// /etc files, executable scripts, etc.
 export function mkFile(name: string, content: string, perms = 'rw-r--r--', owner = 'student'): FileNode {
   return { type: 'file', name, content, perms, owner, group: owner, size: content.length, mtime: 'Jan 15 09:00' }
 }
@@ -230,25 +250,36 @@ function formatLsLong(name: string, node: Node): string {
 // ---------------------------------------------------------------------------
 // TOKENIZER  — splits a command line into words, respecting quotes.
 // ---------------------------------------------------------------------------
+//   `tokenize('echo "hello world" foo')`  →  ['echo', 'hello world', 'foo']
+//
+// We walk the string ONE character at a time and build up the current word in
+// `cur`.  The variable `q` is null when we're outside any quotes; once we hit
+// a `"` or `'` we set `q` to that character and keep collecting until we see
+// the matching close-quote.  Spaces *inside* quotes are kept; spaces *outside*
+// quotes end the current word.
+// ---------------------------------------------------------------------------
 function tokenize(line: string): string[] {
   const out: string[] = []
   let cur = ''
-  let q: '"' | "'" | null = null
+  let q: '"' | "'" | null = null   // null = not in a quote
   for (let i = 0; i < line.length; i++) {
     const c = line[i]
     if (q) {
+      // Inside a quoted section: only the matching close-quote ends it.
       if (c === q) { q = null; continue }
       cur += c
       continue
     }
+    // Outside quotes: an opening quote starts a quoted run.
     if (c === '"' || c === "'") { q = c as '"' | "'"; continue }
+    // Whitespace separates words.
     if (c === ' ' || c === '\t') {
       if (cur) { out.push(cur); cur = '' }
       continue
     }
     cur += c
   }
-  if (cur) out.push(cur)
+  if (cur) out.push(cur)   // don't forget the last word
   return out
 }
 
@@ -257,17 +288,34 @@ function tokenize(line: string): string[] {
 // Each command receives the live `fs`, the args list, and stdin (input piped
 // from a previous command).  It returns stdout + stderr + an exit code.
 // ---------------------------------------------------------------------------
+//  Mental model — every command is a tiny function with this shape:
+//      (fs, args, stdin) => { stdout, stderr, code }
+//  - fs     :  read AND write the virtual machine (e.g. `cd` updates fs.cwd)
+//  - args   :  the words after the command name, already tokenized
+//  - stdin  :  the text piped in from the previous command in `a | b`
+//  - code   :  0 means success, anything else means failure
+//                (127 = "command not found", same as bash)
+//  The big `CMDS` object below maps command-name → function.  `execute()`
+//  looks up the user's first word here.
+// ---------------------------------------------------------------------------
 type CmdResult = { stdout: string; stderr: string; code: number }
 type CmdFn = (fs: FsState, args: string[], stdin: string) => CmdResult
 
-// Convert a numeric mode like "755" into "rwxr-xr-x".
+// numToPerms: convert a numeric mode like "755" into the 9-char "rwxr-xr-x"
+// string we store on every node.  Each digit (0-7) is one rwx triplet:
+//   0 ---   1 --x   2 -w-   3 -wx   4 r--   5 r-x   6 rw-   7 rwx
+// We accept 3-digit modes ("755") and the 4-digit form ("0755") by dropping
+// the leading sticky/setuid digit (we don't simulate it).
 function numToPerms(n: string): string {
   const digits = n.length === 4 ? n.slice(1) : n
   const map: Record<string, string> = { '0':'---','1':'--x','2':'-w-','3':'-wx','4':'r--','5':'r-x','6':'rw-','7':'rwx' }
   return digits.split('').map(d => map[d] ?? '---').join('')
 }
 
-// Tiny non-cryptographic hash so md5sum/sha256sum return a deterministic string.
+// simpleHash:  produce a deterministic hex string from any input.  Used by
+// `md5sum` / `sha256sum` so the same file always hashes to the same value,
+// even though we are NOT doing real cryptography here — that would be huge
+// and pointless inside a learning sandbox.
 function simpleHash(s: string, len = 32): string {
   let h = 0
   for (let i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) >>> 0 }
@@ -1170,19 +1218,38 @@ const MAN_PAGES: Record<string, string> = {
 // ---------------------------------------------------------------------------
 // EXECUTE one line  — handles pipes (|) and redirection (> >>).
 // ---------------------------------------------------------------------------
+//  HIGH-LEVEL STEPS (in plain English):
+//   1. Trim whitespace.  Empty line?  Return immediately, nothing to do.
+//   2. Save the original line to history so ↑-arrow can recall it.
+//   3. If the first word is a known alias (e.g. `ll`), rewrite it to its
+//      expansion (`ls -la`) so the rest of the parser sees the real command.
+//   4. If the line ends with `>` or `>>` followed by a filename, peel that
+//      off — we'll write the final output to that file at the end.
+//   5. Split the rest on `|` (pipe).  Each segment runs in order; the
+//      previous segment's stdout becomes the next segment's stdin.
+//   6. If a redirect was set AND the pipeline succeeded, save (or append)
+//      the final stdout to the named file inside the virtual filesystem.
+//   7. Return the combined output, success flag, and the trimmed line
+//      (the practice grader needs the literal text the user typed).
+// ---------------------------------------------------------------------------
 export function execute(fs: FsState, line: string): { output: string; success: boolean; trimmedLine: string } {
   let trimmed = line.trim()
   if (!trimmed) return { output: '', success: true, trimmedLine: '' }
   fs.history.push(trimmed)
 
-  // Expand a leading alias (e.g. ll → ls -la).
+  // STEP 3 — Expand a leading alias (e.g. ll → ls -la).  We only look at the
+  // FIRST word; aliases are not recursively expanded (matches bash).
   const firstSpace = trimmed.indexOf(' ')
   const head = firstSpace === -1 ? trimmed : trimmed.slice(0, firstSpace)
   if (fs.aliases[head]) {
     trimmed = fs.aliases[head] + (firstSpace === -1 ? '' : trimmed.slice(firstSpace))
   }
 
-  // Split off the final redirect (>, >>) if present.
+  // STEP 4 — Peel off the final redirect (>, >>) if there is one.
+  // The regex captures:
+  //   group 1: everything before the redirect (the actual pipeline)
+  //   group 2: the operator (">" or ">>")
+  //   group 3: the target filename (no whitespace)
   let redirect: { op: '>' | '>>'; file: string } | null = null
   let workingLine = trimmed
   const redirMatch = workingLine.match(/(.*?)\s*(>>|>)\s*(\S+)\s*$/)
@@ -1191,7 +1258,9 @@ export function execute(fs: FsState, line: string): { output: string; success: b
     redirect = { op: redirMatch[2] as '>' | '>>', file: redirMatch[3] }
   }
 
-  // Split on pipes; each segment's stdout becomes the next segment's stdin.
+  // STEP 5 — Split on pipes; each segment's stdout becomes the next segment's
+  // stdin.  We track `stderr` separately so it's shown even when redirection
+  // captures stdout.
   const segments = workingLine.split('|').map(s => s.trim()).filter(Boolean)
   let stdin = ''
   let stderr = ''
@@ -1200,22 +1269,26 @@ export function execute(fs: FsState, line: string): { output: string; success: b
   for (let i = 0; i < segments.length; i++) {
     const tokens = tokenize(segments[i])
     if (tokens.length === 0) continue
-    const cmd = tokens[0]
+    const cmd  = tokens[0]
     const args = tokens.slice(1)
     const fn = CMDS[cmd]
     if (!fn) {
+      // Unknown command name → standard "command not found" error + exit 127.
       stderr += `${cmd}: command not found\n`
       lastCode = 127
       break
     }
     const result = fn(fs, args, stdin)
-    stdin = result.stdout
+    stdin   = result.stdout   // pipe stdout forward
     stderr += result.stderr
     lastCode = result.code
+    // If a command in the middle of a pipeline fails, abort the rest.
     if (result.code !== 0 && i < segments.length - 1) break
   }
 
-  // Apply redirect — write final stdout to the named file (or append).
+  // STEP 6 — Apply redirect: write final stdout to the named file.
+  // `>` overwrites, `>>` appends.  We treat the redirect target as a regular
+  // file owned by the current user with mode rw-r--r--.
   if (redirect && lastCode === 0) {
     const p = normalizePath(fs.cwd, redirect.file)
     const parent = getParent(fs.root, p)
@@ -1225,13 +1298,16 @@ export function execute(fs: FsState, line: string): { output: string; success: b
     }
     const name = basename(p)
     const existing = parent.children[name]
+    // For `>>` keep the existing content (if any); for `>` start blank.
     const prevContent = (redirect.op === '>>' && existing && existing.type === 'file') ? existing.content : ''
     parent.children[name] = {
       type: 'file', name, content: prevContent + stdin, perms: 'rw-r--r--', owner: fs.user, group: fs.user, size: (prevContent + stdin).length, mtime: 'Jan 15 09:00',
     }
+    // Note: when we redirect, stdout never reaches the user — only stderr does.
     return { output: stderr, success: lastCode === 0, trimmedLine: trimmed }
   }
 
+  // STEP 7 — No redirect: show stdout AND stderr to the user.
   return { output: stdin + stderr, success: lastCode === 0, trimmedLine: trimmed }
 }
 
