@@ -1,10 +1,29 @@
+// ============================================================================
+//  TerminalPractice  —  React component that shows a "real" terminal UI and
+//  routes every typed command through the in-browser simulator.
+//  ----------------------------------------------------------------------------
+//  For non-React readers:
+//   - `useState`  is React's "remember this value across re-renders" tool.
+//   - `useEffect` runs side-effects (auto-scrolling, telling the parent we're
+//      done) AFTER React paints.
+//   - `useRef`    grabs DOM elements so we can imperatively focus the input
+//      or scroll the log to the bottom.
+//   - The component owns 3 pieces of state:
+//        fs       — the entire virtual filesystem + env, see terminalSim.ts
+//        lines    — the on-screen scroll-back buffer (every output line)
+//        done     — the Set of challenge IDs the user has solved
+//   - When the user presses Enter, `runCommand` clones the fs, executes the
+//     line, appends new output lines, and re-evaluates each unfinished
+//     challenge against the post-command state.
+// ============================================================================
+
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { execute, makeStarterFs, prompt, type FsState } from '../lib/terminalSim'
 import { checkChallenge, type Lab } from '../content/practice'
 
 interface Props {
-  lab: Lab
-  onComplete?: (completedIds: string[]) => void
+  lab: Lab                                  // which lab (challenges + setup) to run
+  onComplete?: (completedIds: string[]) => void  // callback so parent can save progress
 }
 
 type Line =
