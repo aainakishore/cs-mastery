@@ -1,11 +1,12 @@
 import { useParams, useNavigate } from 'react-router-dom'
-import { BookOpen, Brain, Layers } from 'lucide-react'
+import { BookOpen, Brain, Layers, Terminal } from 'lucide-react'
 import { getTopicById } from '../content'
 import { useProgress } from '../state/ProgressContext'
 import { useHearts } from '../state/HeartsContext'
 import { GuideView } from '../components/GuideView'
 import { Layout } from '../components/Layout'
 import { TopicNotes } from '../components/TopicNotes'
+import { hasPractice } from '../content/practice'
 
 export function Topic() {
   const { id } = useParams<{ id: string }>()
@@ -21,6 +22,7 @@ export function Topic() {
 
   const progress = getTopicProgress(topic.id)
   const hasGuide = !topic.guide.startsWith('<!--')
+  const showPractice = hasPractice(topic.id)
 
   // Extract reading time from guide (looks for "~N min" in second line)
   const readingTimeMatch = topic.guide.match(/~(\d+)\s*min/)
@@ -55,7 +57,15 @@ export function Topic() {
 
       {/* Sticky CTA bar */}
       <div className="sticky bottom-16 bg-slate-950/95 backdrop-blur border-t border-slate-800 px-4 py-4">
-        <div className="max-w-2xl mx-auto flex gap-3">
+        <div className="max-w-2xl mx-auto flex gap-2 flex-wrap">
+          {showPractice && (
+            <button
+              onClick={() => navigate(`/practice/${topic.id}`)}
+              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-3 rounded-xl text-sm font-bold"
+            >
+              <Terminal size={16} /> Practice
+            </button>
+          )}
           <button onClick={() => navigate(`/flashcards/${topic.id}`)} className="flex items-center gap-2 bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-3 rounded-xl text-sm font-semibold">
             <Layers size={16} /> Cards
           </button>
@@ -65,7 +75,7 @@ export function Topic() {
           <button
             onClick={() => navigate(`/quiz/${topic.id}`)}
             disabled={!canAttemptQuiz()}
-            className="flex-1 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white py-3 rounded-xl font-bold"
+            className="flex-1 min-w-[120px] bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white py-3 rounded-xl font-bold"
           >
             {canAttemptQuiz() ? 'Start Quiz →' : `No hearts (${hearts}/5)`}
           </button>

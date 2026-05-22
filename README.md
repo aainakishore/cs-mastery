@@ -50,6 +50,20 @@ Single-user · No backend · No API keys · No network after first load · Works
 - 🏆 **event-driven-architecture** — CQRS, event sourcing, saga, outbox pattern (20q, 8fc)
 - 🏆 **microservices-patterns** — circuit breaker, service mesh, API gateway, bulkhead, BFF (20q, 8fc)
 
+### Hands-on Practice Terminals 🆕
+- 🏆 **In-browser Linux terminal simulator** — pure JS, fully offline, no real shell needed
+- 🏆 **Per-topic Practice route** at `/practice/:id` accessible from each topic page
+- 🏆 **Linux Essentials** — 5 labs, ~30 challenges:
+  1. 🧭 **Navigation** — `pwd`, `ls`, `cd`, `ls -la`
+  2. 📁 **File ops** — `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`
+  3. 🔍 **Reading & search** — `cat`, `head`, `tail`, `grep`, `wc`, pipes
+  4. 🔐 **Permissions** — `chmod 600/755`, `chown`, `ls -l`
+  5. ⚡ **Pipes & redirection** — `|`, `>`, `>>`
+- 🏆 **Supported commands**: `pwd, cd, ls, cat, head, tail, grep, wc, mkdir, touch, rm, cp, mv, chmod, chown, find, ps, kill, df, du, free, uname, whoami, history, which, man, echo, env, clear, help` + pipes & redirection
+- 🏆 **Smart auto-grader** — each challenge validates by command pattern, output content, OR filesystem state
+- 🏆 **Tab completion**, arrow-key history, hint-on-demand, progress saved per device
+- 🏆 **Beautiful UI** — looks like a real terminal with macOS traffic-light controls
+
 ---
 
 ## ⚡ Quick Start (Local Dev)

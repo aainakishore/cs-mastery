@@ -14,6 +14,7 @@ import { Flashcards } from './routes/Flashcards'
 import { Settings } from './routes/Settings'
 import { MindMapRoute } from './routes/MindMapRoute'
 import { Stats } from './routes/Stats'
+import { Practice } from './routes/Practice'
 import { getSettings } from './lib/storage'
 import { getDueTopicIds } from './lib/scheduler'
 import type { Achievement } from './lib/achievements'
@@ -167,6 +168,7 @@ function AppShell() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/mindmap" element={<MindMapRoute />} />
         <Route path="/stats" element={<Stats />} />
+        <Route path="/practice/:id" element={<Practice />} />
       </Routes>
     </>
   )
