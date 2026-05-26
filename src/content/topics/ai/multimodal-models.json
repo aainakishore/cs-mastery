@@ -1,0 +1,446 @@
+{
+  "id": "multimodal-models",
+  "unit": 11,
+  "order": 102,
+  "title": "Multimodal Models",
+  "summary": "Models that natively handle text + image + audio (+ video) \u2014 CLIP, LLaVA, GPT-4o style architectures and patterns.",
+  "prereqs": [
+    "llms"
+  ],
+  "guide": "# Multimodal Models\n\n**Multimodal** models accept and/or produce more than one modality \u2014 text, image, audio, video \u2014 within a single architecture. GPT-4o, Claude 3.5 Sonnet, Gemini, Llama 3.2 Vision and Whisper are all examples.\n\n## Why one model instead of pipelines?\n\n```\nOld pipeline (brittle):\n  audio \u2192 Whisper (ASR) \u2192 text \u2192 GPT-4 \u2192 text \u2192 TTS \u2192 audio\n  - Latency adds up (4 hops)\n  - Loses tone, laughter, pauses\n  - Errors compound\n\nNative multimodal (GPT-4o style):\n  audio \u2192 single model \u2192 audio\n  - One forward pass; preserves prosody\n  - Lower latency\n  - Joint reasoning over modalities\n```\n\n## Common architectures\n\n```\nVision-Language (CLIP-style):\n  image encoder (ViT) + text encoder (Transformer)\n  \u2192 train so matching image/text pairs are close in shared embedding space\n  \u2192 enables zero-shot classification, retrieval\n\nVision-LLM (LLaVA / GPT-4V / Llama-Vision):\n  image encoder \u2192 projection layer \u2192 LLM token stream\n  \u2192 images become 'visual tokens' the LLM attends to alongside text\n\nSpeech-LLM (GPT-4o, Whisper-LLM):\n  audio encoder \u2192 discrete tokens \u2192 unified LLM that emits audio tokens\n```\n\n## Embeddings shared across modalities\n\nCLIP gave us the breakthrough idea: train an image encoder and a text encoder together with contrastive loss. After training, you can embed an image and a caption and **compare them with cosine similarity** \u2014 same vector space.\n\n```python\nimg_vec   = clip.encode_image(img)\ntext_vec  = clip.encode_text('a dog playing fetch')\nsim       = cosine(img_vec, text_vec)\n```\n\n## Visual question answering (VQA)\n\n```\nInput:  [image of a busy kitchen] + 'How many people are wearing aprons?'\nOutput: '2 \u2014 the chef on the left and the assistant near the stove.'\n```\n\nDone by encoding the image into tokens that flow into the LLM's context.\n\n## Practical patterns\n\n- **OCR + LLM fallback** \u2014 for documents with charts, pass the image AND OCR text.\n- **Image grounding** \u2014 ask the model to return bounding boxes (`{box: [x1,y1,x2,y2]}`).\n- **Audio summaries** \u2014 Whisper for transcript + LLM for highlights / action items.\n- **Streaming** \u2014 many multimodal APIs stream tokens so UI feels instant.\n\n## Common pitfalls\n\n- **Hallucinated objects** in images (\"I see a cat\" when there isn't one). Mitigate with grounded prompts.\n- **Token costs** explode with image resolution \u2014 many providers down-sample.\n- **Privacy** \u2014 sending images of users to an API can be a legal issue.\n- **Latency** \u2014 vision tokens are expensive; budget extra time per request.\n\n## References & Further Learning\n- \ud83d\udcc4 \"Learning Transferable Visual Models from Natural Language Supervision\" \u2014 CLIP, Radford et al., 2021\n- \ud83d\udcc4 \"LLaVA: Visual Instruction Tuning\" \u2014 Liu et al., 2023\n- \ud83d\udcc4 \"GPT-4 Technical Report\" (vision section)\n- \ud83d\udcd6 OpenAI multimodal docs \u00b7 Anthropic vision docs\n- \ud83c\udfa5 Andrej Karpathy \u2014 \"Let's reproduce GPT-2\" + multimodal follow-ups\n",
+  "questions": [
+    {
+      "id": "mm-q1",
+      "type": "mcq",
+      "prompt": "What is a *multimodal* model?",
+      "choices": [
+        "A model with more than one head",
+        "A model that accepts and/or produces multiple modalities (text, image, audio, video) within a single architecture",
+        "A model trained on many datasets",
+        "An ensemble of two models"
+      ],
+      "answerIndex": 1,
+      "explanation": "GPT-4o, Claude 3.5, Gemini all qualify \u2014 they accept images/audio natively.",
+      "tags": [
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "mm-q2",
+      "type": "mcq",
+      "prompt": "CLIP's key training trick:",
+      "choices": [
+        "Mask language modelling",
+        "Contrastive loss: pull matching (image, caption) pairs together in a shared embedding space, push mismatched apart",
+        "Reinforcement learning",
+        "Next-frame prediction"
+      ],
+      "answerIndex": 1,
+      "explanation": "CLIP enables zero-shot classification and cross-modal retrieval via a single shared space.",
+      "tags": [
+        "clip",
+        "contrastive"
+      ]
+    },
+    {
+      "id": "mm-q3",
+      "type": "mcq",
+      "prompt": "In a Vision-LLM like LLaVA, what is the projection layer for?",
+      "choices": [
+        "Image compression",
+        "Mapping image-encoder outputs into the LLM's token embedding space so the LLM can attend over them",
+        "Token sampling",
+        "Output formatting"
+      ],
+      "answerIndex": 1,
+      "explanation": "The projection makes 'visual tokens' look like ordinary tokens to the language model.",
+      "tags": [
+        "llava",
+        "vision-llm"
+      ]
+    },
+    {
+      "id": "mm-q4",
+      "type": "mcq",
+      "prompt": "Why is native multimodal lower-latency than a Whisper\u2192GPT\u2192TTS pipeline?",
+      "choices": [
+        "Models are smaller",
+        "One forward pass instead of multiple hops between separate models",
+        "No tokenisation",
+        "Hardware is faster"
+      ],
+      "answerIndex": 1,
+      "explanation": "Fewer model calls = lower wall-clock latency and richer cross-modal reasoning.",
+      "tags": [
+        "latency",
+        "pipelines"
+      ]
+    },
+    {
+      "id": "mm-q5",
+      "type": "mcq",
+      "prompt": "Visual grounding usually means:",
+      "choices": [
+        "Plugging the model into the floor",
+        "Returning regions of an image (bounding boxes / masks) the answer refers to",
+        "Anchoring text in a database",
+        "Reducing hallucinations"
+      ],
+      "answerIndex": 1,
+      "explanation": "Grounded outputs return `{box: [x1,y1,x2,y2]}` or masks \u2014 useful for verification.",
+      "tags": [
+        "grounding"
+      ]
+    },
+    {
+      "id": "mm-q6",
+      "type": "mcq",
+      "prompt": "Why does image resolution affect API cost?",
+      "choices": [
+        "Bandwidth",
+        "Higher resolution = more visual tokens \u2192 more compute and tokens charged",
+        "Bigger files",
+        "Slower download"
+      ],
+      "answerIndex": 1,
+      "explanation": "OpenAI/Anthropic both charge by image tokens; many models down-sample.",
+      "tags": [
+        "costs"
+      ]
+    },
+    {
+      "id": "mm-q7",
+      "type": "mcq",
+      "prompt": "A model says 'I see a cat' but the image shows no cat. This is:",
+      "choices": [
+        "A bug",
+        "Hallucination \u2014 the model confabulates content not present",
+        "Encoding error",
+        "OCR failure"
+      ],
+      "answerIndex": 1,
+      "explanation": "Hallucination still happens in vision models \u2014 verify with grounded prompts or human review.",
+      "tags": [
+        "hallucination"
+      ]
+    },
+    {
+      "id": "mm-q8",
+      "type": "mcq",
+      "prompt": "Which pattern is best for a noisy PDF with charts?",
+      "choices": [
+        "Image only",
+        "OCR text + image, both passed to the model \u2014 text for sharp characters, image for figures",
+        "Audio",
+        "Text only"
+      ],
+      "answerIndex": 1,
+      "explanation": "Belt-and-braces: OCR handles tiny text, the vision pass handles diagrams.",
+      "tags": [
+        "patterns",
+        "ocr"
+      ]
+    },
+    {
+      "id": "mm-q9",
+      "type": "multi",
+      "prompt": "Examples of natively multimodal LLMs:",
+      "choices": [
+        "GPT-4o",
+        "Claude 3.5 Sonnet (vision)",
+        "Gemini 1.5",
+        "Pure-text Llama 2 7B"
+      ],
+      "answerIndexes": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Llama 2 base is text-only; Llama 3.2 Vision is multimodal.",
+      "tags": [
+        "models"
+      ]
+    },
+    {
+      "id": "mm-q10",
+      "type": "mcq",
+      "prompt": "Cross-modal retrieval lets you:",
+      "choices": [
+        "Train on more data",
+        "Search images using a text query (or vice-versa) because they live in the same embedding space",
+        "Avoid embeddings",
+        "Skip the LLM"
+      ],
+      "answerIndex": 1,
+      "explanation": "Embed query text \u2192 cosine search against image embeddings \u2192 ranked images.",
+      "tags": [
+        "retrieval"
+      ]
+    },
+    {
+      "id": "mm-q11",
+      "type": "mcq",
+      "prompt": "Whisper is primarily a:",
+      "choices": [
+        "Vision model",
+        "Speech-to-text (ASR) model",
+        "Code model",
+        "Music generator"
+      ],
+      "answerIndex": 1,
+      "explanation": "Whisper is OpenAI's open ASR family; great robustness across languages and noise.",
+      "tags": [
+        "whisper",
+        "asr"
+      ]
+    },
+    {
+      "id": "mm-q12",
+      "type": "mcq",
+      "prompt": "Why use vector retrieval over a multimodal corpus rather than asking the LLM to read everything?",
+      "choices": [
+        "LLMs can't read images",
+        "Context windows + cost \u2014 retrieve the few relevant items, then let the LLM reason over them",
+        "Vectors are faster to train",
+        "It's required"
+      ],
+      "answerIndex": 1,
+      "explanation": "Same RAG principle as for text \u2014 embed once, retrieve cheaply, reason with the LLM.",
+      "tags": [
+        "rag"
+      ]
+    },
+    {
+      "id": "mm-q13",
+      "type": "mcq",
+      "prompt": "Streaming response in a multimodal call helps because:",
+      "choices": [
+        "Smaller payload",
+        "First tokens arrive while the rest are still being generated \u2192 UX feels instant",
+        "Better accuracy",
+        "Skips moderation"
+      ],
+      "answerIndex": 1,
+      "explanation": "Streaming hides latency. Critical for chat UIs.",
+      "tags": [
+        "streaming",
+        "ux"
+      ]
+    },
+    {
+      "id": "mm-q14",
+      "type": "mcq",
+      "prompt": "Which is NOT a typical multimodal output?",
+      "choices": [
+        "Audio",
+        "Image",
+        "Text",
+        "GPU firmware"
+      ],
+      "answerIndex": 3,
+      "explanation": "Models can emit text, audio, images, even short video \u2014 but not firmware.",
+      "tags": [
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "mm-q15",
+      "type": "mcq",
+      "prompt": "What is **modality dropout** during training?",
+      "choices": [
+        "Disabling the GPU",
+        "Randomly masking one modality (e.g. drop audio) so the model learns to use what's available",
+        "Reducing temperature",
+        "A regularisation bug"
+      ],
+      "answerIndex": 1,
+      "explanation": "Encourages robustness when only some modalities are present at inference.",
+      "tags": [
+        "training"
+      ]
+    },
+    {
+      "id": "mm-q16",
+      "type": "mcq",
+      "prompt": "Privacy concern unique to multimodal APIs:",
+      "choices": [
+        "Higher cost",
+        "User images / audio may contain identifying biometric data \u2014 needs careful handling / consent / regional rules",
+        "Encoding errors",
+        "Slow inference"
+      ],
+      "answerIndex": 1,
+      "explanation": "Faces, voices, location clues \u2014 treat as sensitive data.",
+      "tags": [
+        "privacy",
+        "compliance"
+      ]
+    },
+    {
+      "id": "mm-q17",
+      "type": "codeOutput",
+      "prompt": "What does this CLIP-style code compute?",
+      "code": "img = clip.encode_image(img); txt = clip.encode_text('a sunset over the sea'); sim = cos(img, txt)",
+      "choices": [
+        "Probability of error",
+        "Cosine similarity between the image and the caption in CLIP's shared space",
+        "Pixel difference",
+        "Image quality"
+      ],
+      "answerIndex": 1,
+      "explanation": "CLIP encodes both into a shared embedding space; cosine measures alignment.",
+      "tags": [
+        "clip"
+      ]
+    },
+    {
+      "id": "mm-q18",
+      "type": "mcq",
+      "prompt": "Best mitigation for vision hallucinations:",
+      "choices": [
+        "Lower temperature only",
+        "Grounded prompts requesting bounding boxes + a self-check pass, plus low temperature on the answer",
+        "Disable vision",
+        "Larger images"
+      ],
+      "answerIndex": 1,
+      "explanation": "Forcing the model to point to regions reduces confabulation and helps human review.",
+      "tags": [
+        "hallucination"
+      ]
+    },
+    {
+      "id": "mm-q19",
+      "type": "mcq",
+      "prompt": "Why might a model emit `<|audio|>` tokens?",
+      "choices": [
+        "Debug output",
+        "Some unified models tokenise audio as discrete codes (e.g. SoundStream / Encodec) and emit them like text",
+        "Encoding bug",
+        "Latency hint"
+      ],
+      "answerIndex": 1,
+      "explanation": "Native audio models map waveforms to discrete tokens \u2192 autoregressive generation in the same stream.",
+      "tags": [
+        "audio"
+      ]
+    },
+    {
+      "id": "mm-q20",
+      "type": "mcq",
+      "prompt": "When is a pipeline (ASR \u2192 LLM \u2192 TTS) STILL the right choice over a unified multimodal model?",
+      "choices": [
+        "Never",
+        "When you need to swap components independently (e.g. domain-specific ASR), audit each stage, or use open-source pieces",
+        "Always",
+        "Only for video"
+      ],
+      "answerIndex": 1,
+      "explanation": "Pipelines are debuggable and replaceable; unified models are faster but more opaque.",
+      "tags": [
+        "architecture"
+      ]
+    }
+  ],
+  "flashcards": [
+    {
+      "id": "mm-fc1",
+      "front": "Multimodal model",
+      "back": "One model accepting/producing multiple modalities (text, image, audio, video). GPT-4o, Gemini, Claude 3.5 Sonnet.",
+      "tags": [
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "mm-fc2",
+      "front": "CLIP",
+      "back": "Image encoder + text encoder trained with contrastive loss. Shared space \u2192 zero-shot classification & cross-modal retrieval.",
+      "tags": [
+        "clip"
+      ]
+    },
+    {
+      "id": "mm-fc3",
+      "front": "LLaVA-style architecture",
+      "back": "Image encoder \u2192 projection \u2192 LLM. Images become 'visual tokens' the LLM attends to alongside text.",
+      "tags": [
+        "vision-llm"
+      ]
+    },
+    {
+      "id": "mm-fc4",
+      "front": "Visual grounding",
+      "back": "Returning bounding boxes / masks that the answer refers to. Reduces hallucination, enables verification.",
+      "tags": [
+        "grounding"
+      ]
+    },
+    {
+      "id": "mm-fc5",
+      "front": "Cross-modal retrieval",
+      "back": "Embed query text, search image vectors (or vice versa) in CLIP's shared space.",
+      "tags": [
+        "retrieval"
+      ]
+    },
+    {
+      "id": "mm-fc6",
+      "front": "Image token cost",
+      "back": "Higher resolution = more visual tokens = more $$ and latency. Most APIs auto-downsample.",
+      "tags": [
+        "costs"
+      ]
+    },
+    {
+      "id": "mm-fc7",
+      "front": "OCR + vision pattern",
+      "back": "Pass both OCR text AND the image \u2014 text for crisp chars, image for figures.",
+      "tags": [
+        "patterns"
+      ]
+    },
+    {
+      "id": "mm-fc8",
+      "front": "Pipeline vs unified",
+      "back": "Pipeline = modular, debuggable. Unified = lower latency, joint reasoning. Pick per requirement.",
+      "tags": [
+        "architecture"
+      ]
+    }
+  ],
+  "project": {
+    "brief": "## Project: Design a Multimodal Customer-Support Bot\n\nDesign a bot that handles email screenshots, voice notes, and text messages from customers:\n\n1. Modalities supported on input + output\n2. Architecture: native multimodal vs pipeline \u2014 pick and justify\n3. Grounding & verification strategy (esp. for image-based claims)\n4. Cost + latency budget per interaction\n5. Privacy / consent flow before storing any customer media\n",
+    "checklist": [
+      {
+        "id": "mm-pc1",
+        "text": "Modalities, architecture, and justification",
+        "weight": 20
+      },
+      {
+        "id": "mm-pc2",
+        "text": "Grounding strategy (e.g. bounding boxes) for image claims",
+        "weight": 20
+      },
+      {
+        "id": "mm-pc3",
+        "text": "Cost + latency budget with rough numbers",
+        "weight": 20
+      },
+      {
+        "id": "mm-pc4",
+        "text": "Privacy / consent flow for storing media",
+        "weight": 20
+      },
+      {
+        "id": "mm-pc5",
+        "text": "Eval plan: at least one cross-modal metric",
+        "weight": 20
+      }
+    ],
+    "hints": [
+      "If you don't need joint audio-text reasoning, a pipeline is often cheaper and more debuggable.",
+      "For image-based claims, force the model to return boxes \u2014 then humans / a second pass can verify.",
+      "Budget extra latency for vision: 1.5-3x text-only."
+    ]
+  }
+}

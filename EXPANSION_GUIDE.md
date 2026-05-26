@@ -179,3 +179,67 @@ labs in `src/content/practice.ts` are unchanged. They are now ONLY reached via
 the `terminal` kind in the registry — so Python, Arrays, SQL etc. never get a
 Linux shell.
 
+---
+
+## 🆕 Automatic practice expansion — quiz-equivalent practice for every topic
+
+Every drill-eligible topic now gets **≥15 practice challenges** mined straight
+from its quiz questions, so practice and quiz reinforce each other. This is
+fully automatic — you do **not** need to hand-author 15 challenges per topic.
+
+### Two automatic passes in `scripts/write_practice_plans.py`
+
+* **Pass 1 — Expand existing plans.** For each topic that already has a
+  hand-written `plan(...)` block but fewer than 15 challenges, the script reads
+  `src/content/topics/<unit>/<topic>.json`, converts its `questions[]` entries
+  into `DrillChallenge` literals (`mcq`, `multi`, `fillBlank`, `order`,
+  `codeOutput` → drill kinds; `match` is skipped — unsupported by ConceptDrill),
+  and splices them in before the closing `\n  ],\n}` needle of the plan body.
+* **Pass 2 — Synthesise plans from scratch.** For each topic that has **no**
+  hand-written plan and is drill-eligible (not python/ts/react/angular/java
+  code, not sql, not array-lab, not a terminal lab), the script generates a
+  brand-new plan filled entirely with mined questions.
+
+### Topics excluded from auto-expansion (by design)
+
+* `code-python` / `code-js` / `code-java` → use `CodeRunnerPractice` (editor + grader)
+* `sql-console` → use `SqlConsolePractice` (mini-SQL engine)
+* `array-lab` → use `ArrayLabPractice` (live visualiser)
+* `terminal` → use the legacy Linux/Git/Docker/K8s/CI-CD/PyCharm/AWS sim
+* These are tracked in `NON_DRILL_TOPICS` / `_is_drill_topic()` inside
+  `write_practice_plans.py`.
+
+### Workflow when you add or edit a topic
+
+```bash
+# 1. Write or edit src/content/topics/<unit>/<topic>.json
+#    (must have at least 15 questions for full expansion — 20 is the standard)
+# 2. Regenerate practice plans (auto-mines new questions):
+python3 scripts/write_practice_plans.py
+# 3. Verify every topic has ≥15 challenges (drill topics) or a terminal lab:
+python3 scripts/audit_practice.py
+# 4. Verify TypeScript still compiles:
+npm run build
+```
+
+### `scripts/audit_practice.py`
+
+CI-friendly verifier — exits non-zero if any drill-eligible topic has fewer
+than 15 challenges. Treats `terminal`-kind topics as healthy (they use the
+legacy Linux sim, not `practicePlans.ts`). Current state: **123/123 topics
+healthy**.
+
+### Navigation UX (mobile-friendly)
+
+All four practice components (`ConceptDrillPractice`, `CodeRunnerPractice`,
+`SqlConsolePractice`, `ArrayLabPractice`) mount a shared
+`<PracticeNav />` footer that provides:
+
+* **Prev / Next-unsolved / Next** pager buttons (always visible on iPhone)
+* **Auto-advance** to the next unsolved challenge ~900–1100 ms after a pass
+* **🎉 All-done panel** with a single "Back to topic" CTA when every challenge
+  is solved
+* The top bar now uses `sm:` breakpoints + a card-style back button + a
+  vertical divider so the `←`, title, and XP/Streak/Hearts cluster never
+  overlap on small screens.
+

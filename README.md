@@ -45,10 +45,6 @@ Single-user · No backend · No API keys · No network after first load · Works
 - 🏆 **Result page theme-fixed** — pass/fail panels use CSS vars
 
 ### Content Topics Added
-- 🏆 **aws-ecs-fargate** — ECS task defs, Fargate, ECR, Blue/Green, auto-scaling (20q, 8fc)
-- 🏆 **aws-rds-advanced** — Multi-AZ, read replicas, Aurora, RDS Proxy, PITR, encryption (20q, 8fc)
-- 🏆 **event-driven-architecture** — CQRS, event sourcing, saga, outbox pattern (20q, 8fc)
-- 🏆 **microservices-patterns** — circuit breaker, service mesh, API gateway, bulkhead, BFF (20q, 8fc)
 
 ### Hands-on Practice — Custom Per Topic 🆕
 
@@ -78,6 +74,30 @@ Specialty visualisers (linked-list/tree/graph/hash-map/recursion-tracer/prompt-p
 2. Find or add a call to `plan('<topic-id>', '<intro>', [ ... ])` with `cc`/`mcq`/`multi`/`fill`/`order`/`sqlc`/`arr` helpers.
 3. Run `python3 scripts/write_practice_plans.py` to regenerate `src/content/practicePlans.ts`.
 4. To re-route a topic to a different kind (e.g. give a topic the SQL console), edit `kindForTopic()` in `src/lib/practiceRegistry.ts`.
+
+#### 🆕 Automatic practice expansion — quiz-equivalent practice for every topic
+Whenever a topic JSON is added under `src/content/topics/`, `write_practice_plans.py` automatically:
+- **Pass 1** — for every existing Concept-Drill plan with `< 20` challenges, mines the topic's own quiz questions (`questions[]`) and appends them as new `DrillChallenge`s until the plan has 20+ items. Question types `mcq`, `multi`, `fillBlank`, `order`, `codeOutput` are all supported.
+- **Pass 2** — for any topic that has NO hand-written plan at all, synthesises one purely from its quiz questions (up to 20).
+- **Pass 3 (Drill supplement)** — for **every** topic (including Python/JS/Java/SQL/Array/Terminal labs that use a non-drill UI), generates a 15-MCQ **Review drill** mined from the quiz.  The Practice route renders it **below** the native lab so even code/SQL/terminal topics get rich MCQ reps tied to their quiz.
+
+Result: every topic now ships with:
+- ≥ 20 native practice challenges (drill topics), OR
+- 3–8 native lab challenges + 15 supplementary review-drill challenges (code/SQL/array/terminal topics).
+
+So every learner gets at least 15+ topic-specific, quiz-aligned practice reps before taking the quiz — no matter which UI the topic uses.
+
+##### Practice bug fixes (2026-05) — "starter auto-pass" guard
+The code-runner / SQL-console / array-lab graders previously could mark a challenge complete the instant the learner pressed **Run** without editing anything, because hand-written starters often contained the full solution.  All three components now refuse to mark a challenge solved when `code === starter` — the learner has to actually change at least one character.  This eliminates the "doing one question completes the others" UX bug.
+
+After adding or expanding any topic, verify everything is wired up:
+```bash
+python3 scripts/write_practice_plans.py      # regenerate plans (auto-expands new topics)
+python3 scripts/audit_practice.py            # prints quiz-vs-practice coverage matrix
+npm run build                                # verify TS compiles
+```
+
+`audit_practice.py` fails (exit 1) if any drill-eligible topic has fewer than **20** native challenges, OR any topic at all is missing its **15-challenge review-drill supplement** — so it's safe to run in CI.
 
 #### Python scripts (heredoc-free)
 - `scripts/write_practice_payloads.py` — writes every TS/TSX architecture file into `scripts/_payloads/architecture/*.txt`.

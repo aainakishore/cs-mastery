@@ -8,6 +8,7 @@
 // ============================================================================
 import { useState } from 'react'
 import type { ArrayChallenge, OnComplete, PracticePlan } from './types'
+import { PracticeNav } from './PracticeNav'
 
 interface Props {
   plan: PracticePlan<ArrayChallenge>
@@ -54,6 +55,10 @@ export function ArrayLabPractice({ plan, onComplete }: Props) {
   function run() {
     const r = runOnArray(code, ch.starterArray)
     setState(r.arr); setLog(r.log); setErr(r.error)
+    // Guard: untouched starter never counts as a solve.
+    const defaultStarter = ch.starterCode ?? '// Use `arr` and `print(...)`\n'
+    const untouched = defaultStarter.trim() === code.trim()
+    if (untouched) { setVerdict('fail'); return }
     const okArr = ch.expectArray ? ch.expectArray(r.arr) : null
     const okSrc = matchAny(ch.expectSource, code)
     const checks = [okArr, okSrc].filter(v => v !== null) as boolean[]
@@ -61,6 +66,13 @@ export function ArrayLabPractice({ plan, onComplete }: Props) {
     setVerdict(passed ? 'pass' : 'fail')
     if (passed && !done.has(ch.id)) {
       const next = new Set(done); next.add(ch.id); setDone(next); onComplete?.([...next])
+      const total = plan.challenges.length
+      setTimeout(() => {
+        for (let off = 1; off <= total; off++) {
+          const i = (idx + off) % total
+          if (!next.has(plan.challenges[i].id)) { pick(i); return }
+        }
+      }, 1100)
     }
   }
 
@@ -134,6 +146,14 @@ export function ArrayLabPractice({ plan, onComplete }: Props) {
       {verdict === 'fail' && (
         <div className="rounded-xl p-3 text-sm font-bold text-center" style={{ background: '#ef444420', color: '#ef4444', border: '1px solid #ef444440' }}>❌ Not yet — adjust your code or peek at the hint.</div>
       )}
+
+      <PracticeNav
+        activeIdx={idx}
+        total={plan.challenges.length}
+        doneIds={done}
+        challengeIds={plan.challenges.map(c => c.id)}
+        onPick={pick}
+      />
     </div>
   )
 }

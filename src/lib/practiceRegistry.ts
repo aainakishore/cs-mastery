@@ -96,6 +96,9 @@ export function kindForTopic(topicId: string): PracticeKind {
   if (id === 'llm-ops')                       return 'prompt-playground'
   if (id === 'fine-tuning')                   return 'prompt-playground'
   if (id === 'ai-image-generation')           return 'prompt-playground'
+  if (id === 'vector-databases')              return 'prompt-playground'
+  if (id === 'multimodal-models')             return 'prompt-playground'
+  if (id === 'ai-safety-alignment')           return 'prompt-playground'
 
   // ── Networking sim ─────────────────────────────────────────────────────
   if (id === 'firewalls')        return 'network-sim'

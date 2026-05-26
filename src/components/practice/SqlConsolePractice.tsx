@@ -6,6 +6,7 @@
 // ============================================================================
 import { useState } from 'react'
 import type { SqlChallenge, OnComplete, PracticePlan } from './types'
+import { PracticeNav } from './PracticeNav'
 
 type Row = Record<string, string | number>
 
@@ -137,12 +138,24 @@ export function SqlConsolePractice({ plan, onComplete }: Props) {
     const r = execute(sql)
     setResult(r)
     if (r.error) { setVerdict('fail'); return }
+    // Guard: untouched starter never counts as a solve.
+    const untouched = (ch.starter ?? '').trim() === sql.trim()
+    if (untouched) { setVerdict('fail'); return }
     const okRows = ch.expectRows ? rowsEq(r.rows, ch.expectRows) : null
     const okSql  = matchAny(ch.expectQuery, sql)
     const checks = [okRows, okSql].filter(v => v !== null) as boolean[]
     const passed = checks.length > 0 && checks.every(Boolean)
     setVerdict(passed ? 'pass' : 'fail')
-    if (passed && !done.has(ch.id)) { const next = new Set(done); next.add(ch.id); setDone(next); onComplete?.([...next]) }
+    if (passed && !done.has(ch.id)) {
+      const next = new Set(done); next.add(ch.id); setDone(next); onComplete?.([...next])
+      const total = plan.challenges.length
+      setTimeout(() => {
+        for (let off = 1; off <= total; off++) {
+          const i = (idx + off) % total
+          if (!next.has(plan.challenges[i].id)) { pick(i); return }
+        }
+      }, 1100)
+    }
   }
 
   if (!ch) return <div className="p-6 text-center" style={{ color: 'var(--text-muted)' }}>No challenges yet.</div>
@@ -212,8 +225,16 @@ export function SqlConsolePractice({ plan, onComplete }: Props) {
         <div className="rounded-xl p-3 text-sm font-bold text-center" style={{ background: '#10b98120', color: '#10b981', border: '1px solid #10b98140' }}>✅ Correct!  Pick the next challenge.</div>
       )}
       {verdict === 'fail' && !result?.error && (
-        <div className="rounded-xl p-3 text-sm font-bold text-center" style={{ background: '#ef444420', color: '#ef4444', border: '1px solid #ef444440' }}>❌ Result doesn't match — adjust your query.</div>
+        <div className="rounded-xl p-3 text-sm font-bold text-center" style={{ background: '#ef444420', color: '#ef4444', border: '1px solid #ef444440' }}>❌ Not quite — write your own query (don't just run the starter) and try again.</div>
       )}
+
+      <PracticeNav
+        activeIdx={idx}
+        total={plan.challenges.length}
+        doneIds={done}
+        challengeIds={plan.challenges.map(c => c.id)}
+        onPick={pick}
+      />
     </div>
   )
 }

@@ -16,6 +16,7 @@
 // ============================================================================
 import { useState, useMemo } from 'react'
 import type { CodeChallenge, OnComplete, PracticePlan } from './types'
+import { PracticeNav } from './PracticeNav'
 
 type Language = 'python' | 'javascript' | 'java' | 'typescript'
 
@@ -80,6 +81,16 @@ export function CodeRunnerPractice({ plan, language, onComplete }: Props) {
     }
     setOutput(stdout); setError(err)
 
+    // Guard against the "starter already passes" bug: if the user hasn't
+    // edited the starter at all, never mark the challenge as solved.  Many
+    // auto-generated starters contain the full answer as a scaffold, so we
+    // require the learner to type or change at least one character.
+    const untouched = (ch.starter ?? '').trim() === code.trim()
+    if (untouched) {
+      setGraded('fail')
+      return
+    }
+
     // Grade.
     const okSrc = matchAny(ch.expectSource, code)
     const okOut = matchAny(ch.expectStdout, stdout)
@@ -88,6 +99,14 @@ export function CodeRunnerPractice({ plan, language, onComplete }: Props) {
     setGraded(passed ? 'pass' : 'fail')
     if (passed && !done.has(ch.id)) {
       const next = new Set(done); next.add(ch.id); setDone(next); onComplete?.([...next])
+      // Auto-advance — same UX as the concept drill.
+      const total = plan.challenges.length
+      setTimeout(() => {
+        for (let off = 1; off <= total; off++) {
+          const i = (activeIdx + off) % total
+          if (!next.has(plan.challenges[i].id)) { pick(i); return }
+        }
+      }, 1100)
     }
   }
 
@@ -178,9 +197,17 @@ export function CodeRunnerPractice({ plan, language, onComplete }: Props) {
       {graded === 'fail' && (
         <div className="rounded-xl p-3 text-sm font-bold text-center"
           style={{ background: '#ef444420', color: '#ef4444', border: '1px solid #ef444440' }}>
-          ❌ Not quite — read the prompt again, or use the hint.
+          ❌ Not quite — edit the code to solve the prompt, then click Run.  (Untouched starters never count as solved.)
         </div>
       )}
+
+      <PracticeNav
+        activeIdx={activeIdx}
+        total={plan.challenges.length}
+        doneIds={done}
+        challengeIds={plan.challenges.map(c => c.id)}
+        onPick={pick}
+      />
     </div>
   )
 }

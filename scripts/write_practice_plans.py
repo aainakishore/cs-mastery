@@ -103,7 +103,12 @@ def arr(cid, prompt, starter_array, starter_code='', expect_array=None, expect_s
 # Per-topic plan builders.  Each returns a (topicId, body) tuple where body
 # is the JS object literal for the plan (intro + challenges array).
 # ===========================================================================
-PLANS = {}   # topic_id -> JS object literal
+PLANS = {}        # topic_id -> JS object literal (body string)
+PLAN_META = {}    # topic_id -> {'intro': str, 'count': int}  for the auto-expander
+# Topics that should NOT be auto-expanded (their plans run a different
+# component than ConceptDrill — running quiz questions through a code editor
+# would make no sense).  Filled in below as we register each non-drill plan.
+NON_DRILL_TOPICS = set()
 
 def plan(topic_id, intro, challenges):
     body = "{\n"
@@ -111,6 +116,7 @@ def plan(topic_id, intro, challenges):
     body += f"  intro: {intro!r},\n"
     body += f"  challenges: [\n    " + ",\n    ".join(challenges) + "\n  ],\n}"
     PLANS[topic_id] = body
+    PLAN_META[topic_id] = {'intro': intro, 'count': len(challenges)}
 
 # ───────────────────────────────────────────────────────────────────────────
 # PYTHON topics
@@ -590,6 +596,28 @@ for t, label, items in [
   ('leverage-strategies', 'AI leverage', [
     ('mcq', 'Caching prompts saves on:', ['Disk','Tokens billed','Memory','Bandwidth'], 1, None, None),
   ]),
+  ('vector-databases', 'vector databases', [
+    ('mcq', 'ANN stands for:', ['Artificial Neural Net','Approximate Nearest Neighbour','Async Network Node','Anchored Numeric Norm'], 1, None, None),
+    ('mcq', 'Cosine vs dot product on L2-normalised vectors:', ['Different rankings','Equivalent','Cosine is slower','Dot is unsupported'], 1, None, None),
+    ('mcq', 'Hybrid search combines:', ['Two LLMs','BM25 + dense vectors via RRF','Two indexes of the same kind','SQL + NoSQL'], 1, None, None),
+    ('mcq', 'After upgrading the embedding model you must:', ['Nothing','Re-embed the whole corpus','Resize the index','Switch to dot product'], 1, None, None),
+    ('multi', 'Valid ANN index types:', ['HNSW','IVF+PQ','DiskANN','B-tree'], [0,1,2], None, None),
+  ]),
+  ('multimodal-models', 'multimodal models', [
+    ('mcq', 'CLIP enables:', ['Faster training','Cross-modal retrieval in a shared embedding space','Less data','Image compression'], 1, None, None),
+    ('mcq', 'A LLaVA-style model uses a projection layer to:', ['Render images','Map image features into the LLM token space','Compress audio','Quantise weights'], 1, None, None),
+    ('mcq', 'Native multimodal beats Whisper→GPT→TTS mainly on:', ['Cost','Latency + joint reasoning','Throughput','Storage'], 1, None, None),
+    ('multi', 'Pitfalls of vision models:', ['Hallucinated objects','Token-cost explosion with high resolution','Privacy of user images','They cannot tokenise text'], [0,1,2], None, None),
+    ('mcq', 'Image grounding refers to:', ['Network ground wire','Returning bounding boxes / masks for the answer','Lower temperature','Smaller resolution'], 1, None, None),
+  ]),
+  ('ai-safety-alignment', 'AI safety & alignment', [
+    ('mcq', 'Outer alignment is about:', ['Hardware','The training objective itself matching intent','Latency','Recall'], 1, None, None),
+    ('mcq', 'Reward hacking is:', ['A jailbreak','Optimising the proxy metric while missing the goal','A bug fix','Token compression'], 1, None, None),
+    ('mcq', 'KL penalty in RLHF prevents:', ['Slow training','Policy drift into reward-hacking gibberish','Overfitting only','Tokenizer churn'], 1, None, None),
+    ('mcq', 'DPO replaces:', ['Tokenizer','The explicit reward model in RLHF','Pre-training','SFT'], 1, None, None),
+    ('mcq', 'Prompt injection enters via:', ['User prompt only','Untrusted DATA the model reads (web pages, PDFs)','Model weights','GPU drivers'], 1, None, None),
+    ('multi', 'Defences against prompt injection:', ['Trust-separated context','Output filtering','Tool gating with user confirmation','Trusting all retrieved content'], [0,1,2], None, None),
+  ]),
 ]:
     concept_default(t, label, items)
 
@@ -793,6 +821,231 @@ del PLANS['linux-essentials-fallback']  # only Linux uses the real terminal
 # uses the legacy linux/git/docker labs.
 
 # ===========================================================================
+# AUTO-EXPANSION PASS — mine each topic's quiz questions to bulk up its
+# practice plan to >=15 challenges, so the practice section feels as rich
+# as the quiz and learners gain real confidence before the quiz.
+#
+# We only expand topics whose practice runs through the ConceptDrill UI.
+# Topics that use a code editor (python-*, ts-*, react-*, angular-*, java-*),
+# the SQL console, the array lab, or the legacy Linux terminal are left
+# alone — adding multiple-choice text into a code editor would be silly.
+# ===========================================================================
+import json
+import re
+
+TOPIC_JSON_DIRS = [
+    ROOT / 'src' / 'content' / 'topics',
+]
+
+def _is_drill_topic(topic_id: str) -> bool:
+    """Return True iff the topic uses the ConceptDrill UI."""
+    # Anything whose id matches one of these prefixes uses a non-drill UI.
+    non_drill_prefixes = (
+        'python-', 'ts-', 'react-', 'angular-', 'java-',
+    )
+    if topic_id.startswith(non_drill_prefixes):
+        return False
+    # SQL-console topics
+    if topic_id in {
+        'relational-databases', 'relational-databases-sql', 'sql-advanced',
+        'embedded-databases', 'database-internals',
+    }:
+        return False
+    # Array-lab topics
+    if topic_id in {
+        'dsa-java-arrays', 'dsa-java-strings', 'dsa-java-sorting',
+        'dsa-java-searching', 'dsa-java-sliding-window', 'dsa-java-two-pointers',
+    }:
+        return False
+    # Linux/Git/Docker/K8s/CI-CD/PyCharm/AWS use the real terminal
+    if topic_id == 'linux-essentials' or topic_id.startswith('git-') \
+            or topic_id == 'git-fundamentals' \
+            or topic_id == 'docker' or topic_id == 'kubernetes' \
+            or topic_id == 'cicd-pipelines' or topic_id == 'pycharm' \
+            or topic_id.startswith('aws-'):
+        return False
+    return True
+
+
+def _topic_json_path(topic_id: str):
+    for base in TOPIC_JSON_DIRS:
+        for p in base.rglob(f'{topic_id}.json'):
+            return p
+    return None
+
+
+def _question_to_drill(q: dict, cid: str):
+    """Convert a quiz question (from a topic JSON) into a DrillChallenge JS
+    literal.  Returns None if the question type cannot be mapped."""
+    qtype = q.get('type')
+    prompt = q.get('prompt', '').strip()
+    if not prompt:
+        return None
+    expl = q.get('explanation') or None
+    if qtype == 'mcq':
+        choices = q.get('choices', [])
+        idx     = q.get('answerIndex')
+        if idx is None or not choices:
+            return None
+        return mcq(cid, prompt, choices, idx, expl, None)
+    if qtype == 'multi':
+        choices = q.get('choices', [])
+        idxs    = q.get('answerIndexes') or []
+        if not idxs or not choices:
+            return None
+        return multi(cid, prompt, choices, idxs, expl, None)
+    if qtype == 'fillBlank':
+        accepted = q.get('accepted', [])
+        if not accepted:
+            return None
+        return fill(cid, prompt, accepted, expl, None)
+    if qtype == 'order':
+        items = q.get('items', [])
+        co    = q.get('correctOrder', [])
+        if not items or not co:
+            return None
+        # Re-order items by the correct order so the drill knows the answer.
+        ordered_items = [items[i] for i in co]
+        return order(cid, prompt, ordered_items, expl, None)
+    if qtype == 'codeOutput':
+        choices = q.get('choices', [])
+        idx     = q.get('answerIndex')
+        code    = q.get('code', '')
+        if idx is None or not choices:
+            return None
+        # Inline the code snippet into the prompt so ConceptDrill can render it.
+        full_prompt = f"{prompt}\n\n```\n{code}\n```"
+        return mcq(cid, full_prompt, choices, idx, expl, None)
+    # 'match' isn't supported by ConceptDrill — skip.
+    return None
+
+
+def _expand_plan_with_quiz_questions(topic_id: str, body: str, target_count: int = 15) -> str:
+    """If the existing plan has fewer than `target_count` challenges, append
+    additional DrillChallenges mined from the topic's quiz JSON until we
+    hit the target.  Returns the new body string."""
+    meta = PLAN_META.get(topic_id) or {'count': 0}
+    have = meta['count']
+    if have >= target_count:
+        return body  # already rich enough
+    p = _topic_json_path(topic_id)
+    if p is None:
+        return body  # no JSON to mine
+    try:
+        data = json.loads(p.read_text())
+    except Exception:
+        return body
+    questions = data.get('questions') or []
+    needed = target_count - have
+    # Build new DrillChallenge literals.
+    extras = []
+    used = 0
+    for q in questions:
+        if used >= needed:
+            break
+        # Stable id: q.id with a safe suffix so it doesn't clash with the
+        # existing challenge ids in the hand-written plan.
+        raw_id = (q.get('id') or '').strip() or f'auto-{used+1}'
+        cid    = f'{topic_id}-mq-{re.sub(r"[^A-Za-z0-9_-]", "-", raw_id)}'
+        d = _question_to_drill(q, cid)
+        if d is None:
+            continue
+        extras.append(d)
+        used += 1
+    if not extras:
+        return body
+    # Splice extras into the existing body — the body always ends with
+    # "\n  ],\n}".  Insert the extras just before the closing bracket.
+    needle = "\n  ],\n}"
+    if not body.endswith(needle):
+        return body
+    head = body[: -len(needle)]
+    new_body = head + ",\n    " + ",\n    ".join(extras) + needle
+    PLAN_META[topic_id]['count'] = have + len(extras)
+    return new_body
+
+
+# Pass 1: expand drill plans we already have.
+for tid in list(PLANS.keys()):
+    if not _is_drill_topic(tid):
+        continue
+    # Target 20 challenges per drill topic (was 15) so every learner gets
+    # plenty of repetition before the quiz.
+    PLANS[tid] = _expand_plan_with_quiz_questions(tid, PLANS[tid], target_count=20)
+
+# Pass 2: cover any topic that has NO plan at all (e.g. a brand-new topic
+# JSON shipped before its hand-written drill was added) by building a
+# plan purely from the topic's quiz questions.
+for base in TOPIC_JSON_DIRS:
+    for jp in base.rglob('*.json'):
+        try:
+            data = json.loads(jp.read_text())
+        except Exception:
+            continue
+        tid = data.get('id')
+        if not tid or tid in PLANS:
+            continue
+        if not _is_drill_topic(tid):
+            continue
+        # Synthesise a drill plan from the topic's own questions.
+        chs = []
+        for q in (data.get('questions') or []):
+            if len(chs) >= 20:
+                break
+            raw_id = (q.get('id') or '').strip() or f'auto-{len(chs)+1}'
+            cid    = f'{tid}-mq-{re.sub(r"[^A-Za-z0-9_-]", "-", raw_id)}'
+            d = _question_to_drill(q, cid)
+            if d is not None:
+                chs.append(d)
+        if chs:
+            intro = f"Topic-specific drill mined from {data.get('title', tid)} — answer to build quiz confidence."
+            plan(tid, intro, chs)
+
+# ===========================================================================
+# DRILL SUPPLEMENT — every topic (including code/SQL/array/terminal labs)
+# also gets a 15-challenge ConceptDrill mined from its quiz, rendered as
+# an extra "Review drill" section *below* the native lab.  This guarantees
+# RICH practice for every topic, not just drill-eligible ones.
+# ===========================================================================
+SUPPLEMENT = {}  # topic_id -> body string
+
+def _build_supplement(tid: str, data: dict, target_count: int = 15):
+    title = data.get('title', tid)
+    chs = []
+    seen = set()
+    for q in (data.get('questions') or []):
+        if len(chs) >= target_count:
+            break
+        raw_id = (q.get('id') or '').strip() or f'auto-{len(chs)+1}'
+        cid    = f'{tid}-sup-{re.sub(r"[^A-Za-z0-9_-]", "-", raw_id)}'
+        if cid in seen:
+            continue
+        d = _question_to_drill(q, cid)
+        if d is not None:
+            chs.append(d); seen.add(cid)
+    if not chs:
+        return None
+    body = "{\n"
+    body += f"  topicId: {tid!r},\n"
+    intro = f"Review drill — quick MCQ refresher for {title}.  Reinforces the same concepts you'll see in the quiz."
+    body += f"  intro: {intro!r},\n"
+    body += f"  challenges: [\n    " + ",\n    ".join(chs) + "\n  ],\n}"
+    return body
+
+for base in TOPIC_JSON_DIRS:
+    for jp in base.rglob('*.json'):
+        try:
+            data = json.loads(jp.read_text())
+        except Exception:
+            continue
+        tid = data.get('id')
+        if not tid:
+            continue
+        sup = _build_supplement(tid, data, target_count=15)
+        if sup:
+            SUPPLEMENT[tid] = sup
+
+# ===========================================================================
 # Emit the final TS file.
 # ===========================================================================
 HEADER = '''// ============================================================================
@@ -824,13 +1077,30 @@ parts = []
 for tid, body in sorted(PLANS.items()):
     parts.append(f"  {tid!r}: {body},")
 
-FOOTER = '''}
+sup_parts = []
+for tid, body in sorted(SUPPLEMENT.items()):
+    sup_parts.append(f"  {tid!r}: {body},")
 
-export function getPracticePlan(topicId: string, _kind: PracticeKind): AnyPlan | null {
+FOOTER_TMPL = '''}}
+
+// Drill supplements — a 15-MCQ review drill for EVERY topic (including
+// terminal/code/SQL/array labs).  Rendered below the native practice so
+// every topic gets rich, quiz-aligned practice.
+const SUPPLEMENT: Record<string, PracticePlan<DrillChallenge>> = {{
+{sup_body}
+}}
+
+export function getPracticePlan(topicId: string, _kind: PracticeKind): AnyPlan | null {{
   return PLANS[topicId] ?? null
-}
+}}
+
+export function getDrillSupplement(topicId: string): PracticePlan<DrillChallenge> | null {{
+  return SUPPLEMENT[topicId] ?? null
+}}
 '''
 
+FOOTER = FOOTER_TMPL.format(sup_body="\n".join(sup_parts))
+
 OUT.write_text(HEADER + "\n".join(parts) + "\n" + FOOTER)
-print(f'wrote {OUT}  ({OUT.stat().st_size:,} bytes, {len(PLANS)} topics)')
+print(f'wrote {OUT}  ({OUT.stat().st_size:,} bytes, {len(PLANS)} plans, {len(SUPPLEMENT)} supplements)')
 

@@ -52,22 +52,25 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
     <div className="min-h-screen flex flex-col" style={{ background: 'var(--bg-app)', color: 'var(--text-primary)' }}>
       {/* ── Top bar ── */}
       <div className="sticky top-0 z-20 backdrop-blur" style={{ background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)' }}>
-        <div className="w-full px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="w-full px-3 sm:px-4 py-3 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-shrink">
             {back && (
               <button
                 onClick={() => navigate(back)}
-                className="text-sm shrink-0 font-medium hover:opacity-70"
-                style={{ color: 'var(--text-muted)' }}
+                className="text-lg shrink-0 font-medium hover:opacity-70 px-2 py-1 -ml-1 rounded-lg"
+                style={{ color: 'var(--text-muted)', background: 'var(--bg-card2)', border: '1px solid var(--border)' }}
+                aria-label="Back"
               >
                 ←
               </button>
             )}
-            <span className="font-black text-indigo-500 text-base tracking-tight truncate">
+            <span className="font-black text-indigo-500 text-sm sm:text-base tracking-tight truncate">
               {title ?? 'CS Mastery'}
             </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Divider so the back arrow + title don't crowd the XP / Streak / Hearts cluster on iPhone */}
+          <div className="shrink-0 h-6 w-px hidden sm:block" style={{ background: 'var(--border)' }} />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <XPBar />
             <StreakFlame />
             <HeartsBar />

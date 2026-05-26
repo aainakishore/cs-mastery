@@ -6,6 +6,7 @@
 // ============================================================================
 import { useState, useMemo } from 'react'
 import type { DrillChallenge, OnComplete, PracticePlan } from './types'
+import { PracticeNav } from './PracticeNav'
 
 interface Props {
   plan: PracticePlan<DrillChallenge>
@@ -50,6 +51,15 @@ export function ConceptDrillPractice({ plan, onComplete }: Props) {
     setVerdict(ok ? 'pass' : 'fail')
     if (ok && !done.has(ch.id)) {
       const next = new Set(done); next.add(ch.id); setDone(next); onComplete?.([...next])
+      // Auto-advance to the next unsolved challenge after a short pause so
+      // the learner sees the green ✅ but isn't stuck on the same screen.
+      const total = plan.challenges.length
+      setTimeout(() => {
+        for (let off = 1; off <= total; off++) {
+          const i = (activeIdx + off) % total
+          if (!next.has(plan.challenges[i].id)) { pick(i); return }
+        }
+      }, 900)
     }
   }
 
@@ -149,6 +159,14 @@ export function ConceptDrillPractice({ plan, onComplete }: Props) {
           </div>
         )}
       </div>
+
+      <PracticeNav
+        activeIdx={activeIdx}
+        total={plan.challenges.length}
+        doneIds={done}
+        challengeIds={plan.challenges.map(c => c.id)}
+        onPick={pick}
+      />
     </div>
   )
 }

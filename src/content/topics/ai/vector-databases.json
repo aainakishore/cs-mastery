@@ -1,0 +1,451 @@
+{
+  "id": "vector-databases",
+  "unit": 11,
+  "order": 101,
+  "title": "Vector Databases",
+  "summary": "Embedding storage + Approximate Nearest Neighbour search \u2014 the backbone of RAG, semantic search and agent memory.",
+  "prereqs": [
+    "rag"
+  ],
+  "guide": "# Vector Databases\n\nA **vector database** stores high-dimensional embedding vectors and lets you search them by **similarity** (nearest-neighbour) rather than exact match. They are the storage layer underneath RAG, semantic search, recommendations, and many agent memories.\n\n## Why not a regular database?\n\n```\nRelational DB (Postgres):\n  Best at:  exact matches, JOINs, ACID transactions\n  Question: \"WHERE email = 'x@y.com'\"\n\nVector DB (Pinecone / Weaviate / Milvus / Qdrant / pgvector):\n  Best at:  \"find the 10 documents most similar to THIS query\"\n  Question: cosine_similarity(query_vec, every_doc_vec) \u2192 top 10\n```\n\n## Embedding workflow\n\n```\n1. Chunk text         \u2192 ['paragraph 1', 'paragraph 2', ...]\n2. Embed each chunk   \u2192 text-embedding-3-small (OpenAI) / bge-base / e5-small\n                         \u2192 1536-dim float vector\n3. Insert into DB     \u2192 (id, embedding, metadata)\n4. At query time:     embed the user's question \u2192 ANN search \u2192 top-k chunks\n5. Stuff chunks into the LLM prompt \u2192 grounded answer\n```\n\n## ANN vs exact search\n\nExact nearest-neighbour over 10M vectors is O(N\u00b7d) per query \u2014 far too slow. Vector DBs use **Approximate Nearest Neighbour (ANN)** indexes that trade a tiny bit of recall for orders of magnitude in latency:\n\n```\n\u2022 HNSW       \u2014 hierarchical graph; great recall, RAM-heavy, default for many DBs\n\u2022 IVF        \u2014 inverted file (centroid-based clusters); cheap, lower recall\n\u2022 IVF+PQ     \u2014 IVF + product quantisation, compresses vectors 8-32x\n\u2022 ScaNN      \u2014 Google's, mixes anisotropic quantisation\n\u2022 DiskANN    \u2014 keeps the graph on SSD, RAM-friendly for billion-scale\n```\n\n## Distance metrics\n\n```\nCosine    \u2014 angle-only; pick when vectors are L2-normalised (most LLM embeddings)\nDot       \u2014 fastest; correct when vectors aren't normalised\nEuclidean \u2014 L2 distance; classic, fine for image / audio embeddings\n```\n\n## Metadata filters\n\nProduction queries are rarely \"semantic only\" \u2014 you also filter on `tenant_id`, `language`, `date_range`, etc.\n\n```python\nresults = index.query(\n    vector=q_vec, top_k=5,\n    filter={'tenant_id': 'acme', 'lang': {'$eq': 'en'},\n            'created_at': {'$gte': '2024-01-01'}}\n)\n```\n\nTwo strategies inside the DB:\n\u2022 **Pre-filter**: filter rows first \u2192 then ANN over the remainder. Accurate but can underfill top-k.\n\u2022 **Post-filter**: ANN first \u2192 drop rows that fail the filter. Fast but may return fewer than k.\n\n## Hybrid search\n\nPure semantic search misses exact keywords (\"GPT-4o\", error codes, SKUs). Hybrid = combine BM25 (lexical) with dense vectors. **Reciprocal Rank Fusion** or weighted score merges the two ranked lists.\n\n## Common pitfalls\n- **Wrong embedding model** at query vs index time \u2192 garbage results.\n- **No re-embed pipeline** after a model upgrade.\n- **No chunk overlap** \u2192 key facts get split across boundaries.\n- **Forgot to L2-normalise** when using cosine \u2192 silently wrong rankings.\n- **Tiny top_k** \u2192 RAG misses obvious context.\n\n## References & Further Learning\n- \ud83d\udcc4 \"Efficient and robust approximate nearest neighbor search using HNSW\" \u2014 Malkov & Yashunin, 2018\n- \ud83d\udcd6 Pinecone learning center: pinecone.io/learn\n- \ud83d\udcd6 Weaviate vector search docs\n- \ud83c\udfa5 Andrej Karpathy \u2014 \"State of GPT\" (sections on retrieval)\n- \ud83d\udcd6 pgvector extension for Postgres (open source)\n",
+  "questions": [
+    {
+      "id": "vdb-q1",
+      "type": "mcq",
+      "prompt": "What problem does a vector database solve that a relational DB does not?",
+      "choices": [
+        "Storing JSON",
+        "Similarity search (nearest neighbour) over high-dimensional embedding vectors at low latency",
+        "Higher write throughput",
+        "Stronger ACID guarantees"
+      ],
+      "answerIndex": 1,
+      "explanation": "Vector DBs are built for ANN over millions/billions of float vectors. Relational DBs do exact lookups and joins.",
+      "tags": [
+        "vector-db",
+        "fundamentals"
+      ]
+    },
+    {
+      "id": "vdb-q2",
+      "type": "mcq",
+      "prompt": "What does ANN stand for in this context?",
+      "choices": [
+        "Artificial Neural Network",
+        "Approximate Nearest Neighbour \u2014 trades a small recall loss for huge speed-ups vs exact search",
+        "Asynchronous Network Node",
+        "Anchored Numeric Norm"
+      ],
+      "answerIndex": 1,
+      "explanation": "ANN indexes (HNSW, IVF, ScaNN) make billion-scale similarity search feasible.",
+      "tags": [
+        "ann",
+        "search"
+      ]
+    },
+    {
+      "id": "vdb-q3",
+      "type": "mcq",
+      "prompt": "Which index structure is the most common default for high-recall ANN in modern vector DBs?",
+      "choices": [
+        "B-tree",
+        "HNSW (hierarchical small-world graph)",
+        "Hash index",
+        "R-tree"
+      ],
+      "answerIndex": 1,
+      "explanation": "HNSW is the workhorse: ~0.95+ recall at sub-10ms latency on millions of vectors.",
+      "tags": [
+        "index",
+        "hnsw"
+      ]
+    },
+    {
+      "id": "vdb-q4",
+      "type": "mcq",
+      "prompt": "You L2-normalise your embeddings. Which distance metric is appropriate?",
+      "choices": [
+        "Euclidean only",
+        "Cosine (or equivalently dot product) \u2014 angle-only comparison",
+        "Hamming",
+        "Jaccard"
+      ],
+      "answerIndex": 1,
+      "explanation": "Once vectors are unit length, cosine and dot product are equivalent \u2014 both measure angle.",
+      "tags": [
+        "distance",
+        "cosine"
+      ]
+    },
+    {
+      "id": "vdb-q5",
+      "type": "mcq",
+      "prompt": "Why is **pre-filtering** sometimes better than post-filtering on metadata?",
+      "choices": [
+        "It's always faster",
+        "It guarantees the top-k come from the filtered subset \u2014 post-filter can leave you with fewer than k results",
+        "Pre-filter doesn't use the index",
+        "It avoids using metadata"
+      ],
+      "answerIndex": 1,
+      "explanation": "Pre-filter narrows the candidate set before ANN. Post-filter is faster but may return < k.",
+      "tags": [
+        "filter",
+        "metadata"
+      ]
+    },
+    {
+      "id": "vdb-q6",
+      "type": "mcq",
+      "prompt": "What is **hybrid search**?",
+      "choices": [
+        "Search across two databases",
+        "Combine lexical (BM25) and dense vector results, typically merged via Reciprocal Rank Fusion",
+        "Use two embedding models simultaneously",
+        "Mix SQL and NoSQL"
+      ],
+      "answerIndex": 1,
+      "explanation": "Hybrid catches exact tokens (error codes, names) that semantic search alone misses.",
+      "tags": [
+        "hybrid",
+        "search"
+      ]
+    },
+    {
+      "id": "vdb-q7",
+      "type": "mcq",
+      "prompt": "Why MUST you re-embed your corpus when you upgrade the embedding model?",
+      "choices": [
+        "The DB software requires it",
+        "Different models map text to different vector spaces \u2014 mixing them is comparing apples to oranges",
+        "It's a licensing requirement",
+        "Re-embedding is optional"
+      ],
+      "answerIndex": 1,
+      "explanation": "Vectors from `text-embedding-3-small` and `text-embedding-ada-002` are NOT comparable.",
+      "tags": [
+        "embedding",
+        "ops"
+      ]
+    },
+    {
+      "id": "vdb-q8",
+      "type": "mcq",
+      "prompt": "Product Quantisation (PQ) helps by:",
+      "choices": [
+        "Improving recall",
+        "Compressing each vector to a few bytes via subspace codebooks \u2014 massive RAM savings, some recall loss",
+        "Adding metadata filters",
+        "Generating embeddings"
+      ],
+      "answerIndex": 1,
+      "explanation": "IVF+PQ is how billion-scale vector search fits on a single machine.",
+      "tags": [
+        "pq",
+        "compression"
+      ]
+    },
+    {
+      "id": "vdb-q9",
+      "type": "multi",
+      "prompt": "Which of these are valid vector-DB engines / extensions?",
+      "choices": [
+        "Pinecone",
+        "Weaviate",
+        "pgvector (Postgres)",
+        "Redis Cluster (alone)"
+      ],
+      "answerIndexes": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Redis Cluster on its own is not a vector DB; Redis Stack with RediSearch is.",
+      "tags": [
+        "engines"
+      ]
+    },
+    {
+      "id": "vdb-q10",
+      "type": "mcq",
+      "prompt": "Best practice for chunking long documents before embedding:",
+      "choices": [
+        "One chunk per document",
+        "Fixed-size chunks (e.g. 300-800 tokens) with ~10-20% overlap, respecting sentence boundaries",
+        "One sentence per chunk",
+        "Random splits"
+      ],
+      "answerIndex": 1,
+      "explanation": "Overlap preserves context across boundaries; sentence-aware splits avoid mid-thought cuts.",
+      "tags": [
+        "chunking",
+        "rag"
+      ]
+    },
+    {
+      "id": "vdb-q11",
+      "type": "mcq",
+      "prompt": "You see recall of 0.6 from your ANN index. Likely cause?",
+      "choices": [
+        "Index parameters too aggressive (low efSearch / few probes)",
+        "Too many vectors",
+        "Wrong DB engine",
+        "Network latency"
+      ],
+      "answerIndex": 0,
+      "explanation": "HNSW's efSearch / IVF's nprobe trade speed for recall. Raise them until recall is acceptable.",
+      "tags": [
+        "recall",
+        "tuning"
+      ]
+    },
+    {
+      "id": "vdb-q12",
+      "type": "mcq",
+      "prompt": "Why is metadata stored alongside the vector?",
+      "choices": [
+        "For backups",
+        "To filter, partition, and display results \u2014 and to enforce tenancy / ACLs",
+        "It's required by ANN",
+        "To compress"
+      ],
+      "answerIndex": 1,
+      "explanation": "Real apps multi-tenant on `tenant_id`, filter by `lang`/`date`, etc.",
+      "tags": [
+        "metadata"
+      ]
+    },
+    {
+      "id": "vdb-q13",
+      "type": "mcq",
+      "prompt": "What does `top_k` control in a query?",
+      "choices": [
+        "Index size",
+        "How many nearest results to return",
+        "Embedding dimension",
+        "Number of shards"
+      ],
+      "answerIndex": 1,
+      "explanation": "Larger k \u2192 more context for RAG but more tokens / latency.",
+      "tags": [
+        "api"
+      ]
+    },
+    {
+      "id": "vdb-q14",
+      "type": "codeOutput",
+      "prompt": "Given vectors A=[1,0] and B=[0,1], cosine similarity is:",
+      "code": "cos(A,B) = dot(A,B) / (|A|*|B|)",
+      "choices": [
+        "1.0",
+        "0.0",
+        "-1.0",
+        "0.5"
+      ],
+      "answerIndex": 1,
+      "explanation": "Orthogonal vectors have cosine = 0.",
+      "tags": [
+        "math",
+        "cosine"
+      ]
+    },
+    {
+      "id": "vdb-q15",
+      "type": "mcq",
+      "prompt": "DiskANN's main selling point vs HNSW:",
+      "choices": [
+        "Higher recall",
+        "Keeps the graph on SSD with smart caching, so billion-scale fits without huge RAM",
+        "Easier to implement",
+        "Better compression"
+      ],
+      "answerIndex": 1,
+      "explanation": "DiskANN was designed for billion-scale on commodity hardware.",
+      "tags": [
+        "diskann"
+      ]
+    },
+    {
+      "id": "vdb-q16",
+      "type": "mcq",
+      "prompt": "When using cosine, you should normalise vectors **before**:",
+      "choices": [
+        "Querying only",
+        "Both indexing and querying \u2014 otherwise distances are inconsistent",
+        "Inserting only",
+        "Never \u2014 the DB handles it"
+      ],
+      "answerIndex": 1,
+      "explanation": "Both index time and query time must use the same normalisation.",
+      "tags": [
+        "normalisation"
+      ]
+    },
+    {
+      "id": "vdb-q17",
+      "type": "mcq",
+      "prompt": "Reciprocal Rank Fusion combines result lists by:",
+      "choices": [
+        "Multiplying scores",
+        "Summing 1/(k + rank) across each list per doc \u2014 robust to different score scales",
+        "Picking the union",
+        "Voting"
+      ],
+      "answerIndex": 1,
+      "explanation": "RRF is score-scale-free: each doc's contribution depends only on its rank.",
+      "tags": [
+        "hybrid"
+      ]
+    },
+    {
+      "id": "vdb-q18",
+      "type": "mcq",
+      "prompt": "Why is **upsert** more useful than insert-only in a vector DB?",
+      "choices": [
+        "It's faster",
+        "Documents change \u2014 upsert re-embeds and replaces the existing vector by id, keeping data fresh",
+        "It compresses",
+        "It enables ACID"
+      ],
+      "answerIndex": 1,
+      "explanation": "Upsert by stable id keeps the index aligned with the source of truth.",
+      "tags": [
+        "ops"
+      ]
+    },
+    {
+      "id": "vdb-q19",
+      "type": "mcq",
+      "prompt": "A query embedding is 1024-dim but the index is 1536-dim. Likely result:",
+      "choices": [
+        "The DB pads with zeros silently",
+        "Mismatch error \u2014 dimension must match exactly",
+        "Returns random results",
+        "Returns empty"
+      ],
+      "answerIndex": 1,
+      "explanation": "Dimension is part of the index schema; mismatches raise errors.",
+      "tags": [
+        "ops",
+        "errors"
+      ]
+    },
+    {
+      "id": "vdb-q20",
+      "type": "mcq",
+      "prompt": "What is **query expansion** in semantic search?",
+      "choices": [
+        "Adding more dimensions",
+        "Generating paraphrases / sub-queries with an LLM, embedding each, and merging results",
+        "Increasing top_k",
+        "Using larger embeddings"
+      ],
+      "answerIndex": 1,
+      "explanation": "Query expansion (HyDE, multi-query) improves recall for ambiguous queries.",
+      "tags": [
+        "expansion"
+      ]
+    }
+  ],
+  "flashcards": [
+    {
+      "id": "vdb-fc1",
+      "front": "Vector DB in one line",
+      "back": "Storage + ANN index for high-dim embeddings \u2014 answers 'nearest k vectors to this one' in milliseconds.",
+      "tags": [
+        "vector-db"
+      ]
+    },
+    {
+      "id": "vdb-fc2",
+      "front": "HNSW",
+      "back": "Hierarchical small-world graph. Default ANN index in many DBs. Tune via efConstruction (build) and efSearch (query).",
+      "tags": [
+        "hnsw"
+      ]
+    },
+    {
+      "id": "vdb-fc3",
+      "front": "Cosine vs dot",
+      "back": "Normalised vectors \u2192 cosine == dot. If not normalised, pick the one matching your model card.",
+      "tags": [
+        "distance"
+      ]
+    },
+    {
+      "id": "vdb-fc4",
+      "front": "Pre-filter vs post-filter",
+      "back": "Pre = filter then ANN (accurate, slower). Post = ANN then drop (fast, may return < k).",
+      "tags": [
+        "filter"
+      ]
+    },
+    {
+      "id": "vdb-fc5",
+      "front": "Hybrid search",
+      "back": "BM25 + dense merged via Reciprocal Rank Fusion. Recovers exact tokens semantic alone misses.",
+      "tags": [
+        "hybrid"
+      ]
+    },
+    {
+      "id": "vdb-fc6",
+      "front": "Chunking rule of thumb",
+      "back": "~500 tokens, 10-20% overlap, respect sentence boundaries.",
+      "tags": [
+        "chunking"
+      ]
+    },
+    {
+      "id": "vdb-fc7",
+      "front": "Re-embed on model upgrade",
+      "back": "Different models = different vector spaces. Always re-embed the whole corpus.",
+      "tags": [
+        "ops"
+      ]
+    },
+    {
+      "id": "vdb-fc8",
+      "front": "When NOT to use a vector DB",
+      "back": "Pure exact lookups, small (<10k) corpora, or text where lexical search already wins.",
+      "tags": [
+        "fundamentals"
+      ]
+    }
+  ],
+  "project": {
+    "brief": "## Project: Design a Vector-DB-Backed RAG Service\n\nPick a real-world domain (e.g. company wiki, legal docs, customer support tickets) and design the storage + retrieval layer:\n\n1. Embedding model choice and why (cost, dimension, multilingual?)\n2. Chunking strategy + overlap + metadata schema\n3. Index type (HNSW / IVF+PQ) and parameter starting values\n4. Hybrid search? Re-ranker? Why?\n5. Re-embed plan + how you'll monitor recall over time\n",
+    "checklist": [
+      {
+        "id": "vdb-pc1",
+        "text": "Embedding model + chunking strategy justified",
+        "weight": 20
+      },
+      {
+        "id": "vdb-pc2",
+        "text": "Metadata schema for filtering / multi-tenancy",
+        "weight": 20
+      },
+      {
+        "id": "vdb-pc3",
+        "text": "Index choice + 3 tuning parameters with starting values",
+        "weight": 20
+      },
+      {
+        "id": "vdb-pc4",
+        "text": "Hybrid / re-ranking decision with reasoning",
+        "weight": 20
+      },
+      {
+        "id": "vdb-pc5",
+        "text": "Re-embed + monitoring plan for the next model upgrade",
+        "weight": 20
+      }
+    ],
+    "hints": [
+      "Start from the queries you expect \u2014 what filters and what recall do they need?",
+      "If your docs change daily, an upsert-by-id pipeline is mandatory.",
+      "Monitor: p50/p99 latency, recall on a golden eval set, % queries that hit metadata pre-filter."
+    ]
+  }
+}

@@ -11,7 +11,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { Layout } from '../components/Layout'
 import { getTopicById } from '../content'
 import { kindForTopic } from '../lib/practiceRegistry'
-import { getPracticePlan } from '../content/practicePlans'
+import { getPracticePlan, getDrillSupplement } from '../content/practicePlans'
 
 // Lazy load each kind so we ship only what the topic needs.
 const CodeRunner         = lazy(() => import('../components/practice/CodeRunnerPractice').then(m => ({ default: m.CodeRunnerPractice })))
@@ -36,6 +36,11 @@ export function Practice() {
   const topic = id ? getTopicById(id) : undefined
   const kind  = id ? kindForTopic(id) : 'concept-drill'
   const plan  = id ? getPracticePlan(id, kind) : null
+  // Every topic ALSO gets a quiz-mined review drill below the native lab so
+  // even Python/SQL/Array/Terminal topics ship rich MCQ practice.  When the
+  // topic already uses concept-drill as its native kind we skip the
+  // supplement to avoid showing the same questions twice.
+  const supplement = id && kind !== 'concept-drill' ? getDrillSupplement(id) : null
   const [progress, setProgress] = useState<PracticeProgress>(() => id ? loadProgress(id) : { completed: [] })
 
   if (!topic || (!plan && kind !== 'terminal')) {
@@ -73,6 +78,21 @@ export function Practice() {
         <Suspense fallback={<div className="text-center p-6" style={{ color: 'var(--text-muted)' }}>Loading…</div>}>
           {renderKind(kind, effectivePlan, persist)}
         </Suspense>
+
+        {supplement && supplement.challenges.length > 0 && (
+          <div className="pt-2">
+            <div className="rounded-2xl p-3 mb-3" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-xl">🎯</span>
+                <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Review drill · {topic.title}</h2>
+              </div>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{supplement.intro}</p>
+            </div>
+            <Suspense fallback={<div className="text-center p-6" style={{ color: 'var(--text-muted)' }}>Loading…</div>}>
+              <ConceptDrill plan={supplement as never} onComplete={persist} />
+            </Suspense>
+          </div>
+        )}
 
         <button onClick={() => navigate(`/quiz/${id}`)}
           className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-3 rounded-xl font-bold">
