@@ -26,6 +26,7 @@ import { checkChallenge, type Lab } from '../content/practice'
 // ---------------------------------------------------------------------------
 interface Props {
   lab: Lab                                  // which lab (challenges + setup) to run
+  initialDone?: string[]                    // ids the learner has already solved in this lab
   onComplete?: (completedIds: string[]) => void  // callback so parent can save progress
 }
 
@@ -40,7 +41,7 @@ type Line =
   | { kind: 'success'; text: string }  // green "✅ challenge complete" banner
   | { kind: 'system'; text: string }   // grey italic system messages ("— cleared —")
 
-export function TerminalPractice({ lab, onComplete }: Props) {
+export function TerminalPractice({ lab, initialDone, onComplete }: Props) {
   // -------------------------------------------------------------------------
   //  STATE
   //  - fs        : the entire virtual machine (root, cwd, env, history…).
@@ -62,7 +63,7 @@ export function TerminalPractice({ lab, onComplete }: Props) {
   ])
   const [input, setInput] = useState('')
   const [histIdx, setHistIdx] = useState<number | null>(null)
-  const [done, setDone] = useState<Set<string>>(new Set())
+  const [done, setDone] = useState<Set<string>>(() => new Set(initialDone ?? []))
   const [showHint, setShowHint] = useState<Record<string, boolean>>({})
 
   // Refs are React's way to grab a DOM element imperatively.  We need them so

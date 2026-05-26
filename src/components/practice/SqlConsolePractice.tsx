@@ -119,11 +119,11 @@ function matchAny(p: RegExp | RegExp[] | undefined, s: string): boolean | null {
   return arr.some(r => r.test(s))
 }
 
-interface Props { plan: PracticePlan<SqlChallenge>; onComplete?: OnComplete }
+interface Props { plan: PracticePlan<SqlChallenge>; onComplete?: OnComplete; initialDone?: Iterable<string> }
 
-export function SqlConsolePractice({ plan, onComplete }: Props) {
+export function SqlConsolePractice({ plan, onComplete, initialDone }: Props) {
   const [idx, setIdx] = useState(0)
-  const [done, setDone] = useState<Set<string>>(new Set())
+  const [done, setDone] = useState<Set<string>>(() => new Set(initialDone ?? []))
   const ch = plan.challenges[idx]
   const [sql, setSql] = useState(ch?.starter ?? '')
   const [result, setResult] = useState<{ rows: unknown[][]; cols: string[]; error: string | null } | null>(null)

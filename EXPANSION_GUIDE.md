@@ -216,7 +216,17 @@ fully automatic — you do **not** need to hand-author 15 challenges per topic.
 * **Prev lab / Next unfinished lab** pager buttons under the terminal.
 * A **← Back to topic** button that takes you back to the topic page.
 * A **🎉 All labs complete** panel with a single Back-to-topic CTA when every lab is done.
-* Per-lab progress is persisted under `csm:practiceProgress:<topicId>:labs` so completing one lab doesn't reset the others (the "completing everything resets again and again" bug).
+* Per-lab progress is persisted under `csm:practice:<topicId>:labs` via `src/lib/practiceStore.ts` (single source of truth for ALL practice persistence). Completing one lab merges into the existing map — it can never wipe other labs.
+
+### Persistence (across refresh, new tab, lab switch)
+
+`src/lib/practiceStore.ts` owns everything:
+
+* `csm:practice:<topicId>` — flat `{ completed: string[] }` for any topic (used by Concept-Drill / Code / SQL / Array).
+* `csm:practice:<topicId>:labs` — `{ [labId]: string[] }` for terminal topics; the per-topic flat set is auto-derived as the union.
+* Every write uses `addCompleted()` which **MERGES** (set-union) — never overwrites. This eliminates the bug where finishing challenge N wiped challenges 1..N-1.
+* Every read fires through `loadCompleted()` / `loadLabFlatCompleted()` and is wired to the practice components via an `initialDone` prop, so the `done` set is hydrated **at mount time** — refresh or open-new-tab keeps the green ticks.
+* `subscribePracticeChanges(topicId, cb)` listens for the `storage` event (cross-tab) and a custom `csm:practice-changed` event (same-tab), so multiple `<Practice>` views stay in sync automatically.
 
 ### Workflow when you add or edit a topic
 

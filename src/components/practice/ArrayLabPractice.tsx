@@ -13,6 +13,7 @@ import { PracticeNav } from './PracticeNav'
 interface Props {
   plan: PracticePlan<ArrayChallenge>
   onComplete?: OnComplete
+  initialDone?: Iterable<string>
 }
 
 function matchAny(p: RegExp | RegExp[] | undefined, s: string): boolean | null {
@@ -34,9 +35,9 @@ function runOnArray(src: string, start: number[]): { arr: number[]; error: strin
   }
 }
 
-export function ArrayLabPractice({ plan, onComplete }: Props) {
+export function ArrayLabPractice({ plan, onComplete, initialDone }: Props) {
   const [idx, setIdx] = useState(0)
-  const [done, setDone] = useState<Set<string>>(new Set())
+  const [done, setDone] = useState<Set<string>>(() => new Set(initialDone ?? []))
   const ch = plan.challenges[idx]
   const [code, setCode] = useState(ch?.starterCode ?? '// Use `arr` and `print(...)`\n')
   const [state, setState] = useState<number[]>(ch?.starterArray ?? [])

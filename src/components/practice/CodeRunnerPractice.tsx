@@ -24,6 +24,7 @@ interface Props {
   plan: PracticePlan<CodeChallenge>
   language: Language
   onComplete?: OnComplete
+  initialDone?: Iterable<string>
 }
 
 // Run JavaScript in a sandbox and capture console.log output.
@@ -46,9 +47,9 @@ function matchAny(p: RegExp | RegExp[] | undefined, s: string): boolean | null {
   return arr.some(r => r.test(s))
 }
 
-export function CodeRunnerPractice({ plan, language, onComplete }: Props) {
+export function CodeRunnerPractice({ plan, language, onComplete, initialDone }: Props) {
   const [activeIdx, setActiveIdx] = useState(0)
-  const [done, setDone] = useState<Set<string>>(new Set())
+  const [done, setDone] = useState<Set<string>>(() => new Set(initialDone ?? []))
   const ch = plan.challenges[activeIdx]
   const [code, setCode] = useState(ch?.starter ?? '')
   const [output, setOutput] = useState<string>('')

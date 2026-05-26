@@ -11,6 +11,7 @@ import { PracticeNav } from './PracticeNav'
 interface Props {
   plan: PracticePlan<DrillChallenge>
   onComplete?: OnComplete
+  initialDone?: Iterable<string>
 }
 
 function arrEq(a: number[], b: number[]) {
@@ -19,9 +20,9 @@ function arrEq(a: number[], b: number[]) {
   return sa.every((v, i) => v === sb[i])
 }
 
-export function ConceptDrillPractice({ plan, onComplete }: Props) {
+export function ConceptDrillPractice({ plan, onComplete, initialDone }: Props) {
   const [activeIdx, setActiveIdx] = useState(0)
-  const [done, setDone] = useState<Set<string>>(new Set())
+  const [done, setDone] = useState<Set<string>>(() => new Set(initialDone ?? []))
   const ch = plan.challenges[activeIdx]
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [fillText, setFillText] = useState('')
