@@ -6,7 +6,7 @@
 //  the array lab, and every other topic gets a topic-specific concept drill.
 //  No more "Linux terminal for React" madness.
 // ============================================================================
-import { Suspense, lazy, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Layout } from '../components/Layout'
 import { getTopicById } from '../content'
@@ -37,10 +37,14 @@ export function Practice() {
   const kind  = id ? kindForTopic(id) : 'concept-drill'
   const plan  = id ? getPracticePlan(id, kind) : null
   // Every topic ALSO gets a quiz-mined review drill below the native lab so
-  // even Python/SQL/Array/Terminal topics ship rich MCQ practice.  When the
-  // topic already uses concept-drill as its native kind we skip the
-  // supplement to avoid showing the same questions twice.
-  const supplement = id && kind !== 'concept-drill' ? getDrillSupplement(id) : null
+  // even Python/SQL/Array topics ship rich MCQ practice.  When the topic
+  // already uses concept-drill as its native kind we skip the supplement to
+  // avoid showing the same questions twice — and TERMINAL topics also opt
+  // out (the user-facing complaint: "for linux we had section-wise labs,
+  // why are we now seeing drill AND quiz here?").
+  const supplement = id && kind !== 'concept-drill' && kind !== 'terminal'
+    ? getDrillSupplement(id)
+    : null
   const [progress, setProgress] = useState<PracticeProgress>(() => id ? loadProgress(id) : { completed: [] })
 
   if (!topic || (!plan && kind !== 'terminal')) {
@@ -168,22 +172,157 @@ function renderKind(kind: string, plan: { topicId: string; intro: string; challe
   }
 }
 
-// Adapter that mounts the existing TerminalPractice with a lab from the
-// hand-written Linux/Git/Docker labs.  For now we just open the first lab.
+// ---------------------------------------------------------------------------
+// LinuxTerminalAdapter
+//
+// Mounts the legacy <TerminalPractice> with a *picker* on top so the user can
+// switch between every section-wise lab (Filesystem Navigation, Permissions,
+// Pipes, Processes, …) the way Linux Essentials had it originally.  Also
+// surfaces "Next lab" / "Back to topic" / "🎉 All done" buttons so iPhone
+// users never get stuck on lab #1 again.
+// ---------------------------------------------------------------------------
+type AnyLab = {
+  id: string
+  title: string
+  challenges: { id: string }[]
+}
+
 function LinuxTerminalAdapter({ topicId, onComplete }: { topicId: string; onComplete: (ids: string[]) => void }) {
-  const [LabComp, setLabComp] = useState<null | { default: React.ComponentType<{ lab: unknown; onComplete?: (ids: string[]) => void }> }>(null)
-  const [lab, setLab] = useState<unknown | null>(null)
-  useState(() => {
+  const navigate = useNavigate()
+  const [TermComp, setTermComp] = useState<null | { default: React.ComponentType<{ lab: unknown; onComplete?: (ids: string[]) => void }> }>(null)
+  const [labs, setLabs] = useState<AnyLab[]>([])
+  const [activeIdx, setActiveIdx] = useState(0)
+  const [labDone, setLabDone] = useState<Record<string, string[]>>(() => {
+    try { return JSON.parse(localStorage.getItem(`csm:practiceProgress:${topicId}:labs`) ?? '{}') }
+    catch { return {} }
+  })
+
+  // Load the legacy terminal component + the topic's section-wise labs.
+  useEffect(() => {
+    let alive = true
     Promise.all([
       import('../components/TerminalPractice'),
       import('./practiceLinuxBridge'),
     ]).then(([term, bridge]) => {
-      const labs = bridge.linuxLabsFor(topicId)
-      setLabComp({ default: term.TerminalPractice as never })
-      setLab(labs?.[0] ?? null)
+      if (!alive) return
+      const ls = (bridge.linuxLabsFor(topicId) ?? []) as AnyLab[]
+      setTermComp({ default: term.TerminalPractice as never })
+      setLabs(ls)
     })
-  })
-  if (!LabComp || !lab) return <div className="text-center p-6" style={{ color: 'var(--text-muted)' }}>Loading terminal…</div>
-  const C = LabComp.default
-  return <C lab={lab as never} onComplete={onComplete} />
+    return () => { alive = false }
+  }, [topicId])
+
+  const activeLab = labs[activeIdx] ?? null
+  const totalLabs = labs.length
+
+  // Per-lab completion ratios for the picker pills.
+  const ratios = useMemo(() => labs.map(l => {
+    const done = labDone[l.id]?.length ?? 0
+    return { id: l.id, done, total: l.challenges.length, complete: done >= l.challenges.length && l.challenges.length > 0 }
+  }), [labs, labDone])
+
+  const allLabsDone = totalLabs > 0 && ratios.every(r => r.complete)
+
+  function handleLabComplete(ids: string[]) {
+    if (!activeLab) return
+    const next = { ...labDone, [activeLab.id]: ids }
+    setLabDone(next)
+    try { localStorage.setItem(`csm:practiceProgress:${topicId}:labs`, JSON.stringify(next)) } catch { /* ignore */ }
+    // Bubble up the FLAT list of solved challenge ids across every lab.
+    const flat = Object.values(next).flat()
+    onComplete(flat)
+  }
+
+  function gotoNextUnfinished() {
+    for (let off = 1; off <= totalLabs; off++) {
+      const i = (activeIdx + off) % totalLabs
+      if (!ratios[i].complete) { setActiveIdx(i); return }
+    }
+    // Everything done → bounce back to the topic page.
+    navigate(`/topic/${topicId}`)
+  }
+
+  if (!TermComp || totalLabs === 0) {
+    return <div className="text-center p-6" style={{ color: 'var(--text-muted)' }}>Loading terminal labs…</div>
+  }
+
+  const C = TermComp.default
+
+  return (
+    <div className="space-y-3">
+      {/* Lab picker — pill row, scrollable on mobile */}
+      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" style={{ scrollbarWidth: 'thin' }}>
+        {labs.map((l, i) => {
+          const r = ratios[i]
+          const active = i === activeIdx
+          return (
+            <button
+              key={l.id}
+              onClick={() => setActiveIdx(i)}
+              className={`shrink-0 text-xs px-3 py-1.5 rounded-full font-semibold transition ${active ? 'ring-2' : ''}`}
+              style={{
+                background: r.complete ? 'rgba(34,197,94,0.18)' : (active ? 'var(--bg-card2)' : 'var(--bg-card)'),
+                color: r.complete ? 'rgb(22,163,74)' : 'var(--text-primary)',
+                border: '1px solid var(--border)',
+              }}
+              title={`${r.done} / ${r.total} solved`}
+            >
+              {r.complete ? '✓' : `${i + 1}.`} {l.title.replace(/^[^A-Za-z]+/, '')}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* The actual terminal lab */}
+      {activeLab && (
+        <C
+          key={activeLab.id}
+          lab={activeLab as never}
+          onComplete={handleLabComplete}
+        />
+      )}
+
+      {/* Pager + back-to-topic */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <button
+          onClick={() => navigate(`/topic/${topicId}`)}
+          className="text-sm px-3 py-2 rounded-lg font-semibold"
+          style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+        >
+          ← Back to topic
+        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setActiveIdx(i => (i - 1 + totalLabs) % totalLabs)}
+            disabled={totalLabs <= 1}
+            className="text-sm px-3 py-2 rounded-lg font-semibold disabled:opacity-40"
+            style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+          >
+            ← Prev lab
+          </button>
+          <button
+            onClick={gotoNextUnfinished}
+            className="text-sm px-3 py-2 rounded-lg font-semibold text-white bg-indigo-600 hover:bg-indigo-500"
+          >
+            Next unfinished lab →
+          </button>
+        </div>
+      </div>
+
+      {/* 🎉 All-done celebration */}
+      {allLabsDone && (
+        <div className="rounded-2xl p-4 text-center" style={{ background: 'rgba(34,197,94,0.12)', border: '1px solid rgba(34,197,94,0.4)' }}>
+          <div className="text-3xl mb-1">🎉</div>
+          <div className="font-bold mb-1" style={{ color: 'var(--text-primary)' }}>All {totalLabs} labs complete!</div>
+          <div className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>You can take the quiz now or revisit any lab above.</div>
+          <button
+            onClick={() => navigate(`/topic/${topicId}`)}
+            className="text-sm px-4 py-2 rounded-lg font-bold bg-indigo-600 hover:bg-indigo-500 text-white"
+          >
+            ← Back to topic
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }

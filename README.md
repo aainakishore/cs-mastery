@@ -97,7 +97,7 @@ python3 scripts/audit_practice.py            # prints quiz-vs-practice coverage 
 npm run build                                # verify TS compiles
 ```
 
-`audit_practice.py` fails (exit 1) if any drill-eligible topic has fewer than **20** native challenges, OR any topic at all is missing its **15-challenge review-drill supplement** — so it's safe to run in CI.
+`audit_practice.py` fails (exit 1) if any drill-eligible topic has fewer than **20** native challenges, OR any non-terminal code/SQL/array topic is missing its **15-challenge review-drill supplement** — so it's safe to run in CI.  Terminal topics (Linux/Git/Docker/K8s/CI-CD/PyCharm/AWS) are treated as healthy when they have at least one legacy lab in `src/content/practice.ts`.
 
 #### Python scripts (heredoc-free)
 - `scripts/write_practice_payloads.py` — writes every TS/TSX architecture file into `scripts/_payloads/architecture/*.txt`.

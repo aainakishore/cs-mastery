@@ -205,9 +205,18 @@ fully automatic — you do **not** need to hand-author 15 challenges per topic.
 * `code-python` / `code-js` / `code-java` → use `CodeRunnerPractice` (editor + grader)
 * `sql-console` → use `SqlConsolePractice` (mini-SQL engine)
 * `array-lab` → use `ArrayLabPractice` (live visualiser)
-* `terminal` → use the legacy Linux/Git/Docker/K8s/CI-CD/PyCharm/AWS sim
-* These are tracked in `NON_DRILL_TOPICS` / `_is_drill_topic()` inside
-  `write_practice_plans.py`.
+* `terminal` → use the legacy Linux/Git/Docker/K8s/CI-CD/PyCharm/AWS sim, and they additionally **opt out of the MCQ supplement** so the Practice page shows ONLY the section-wise hands-on labs (Filesystem Navigation, Permissions, Pipes, Processes, …) — exactly like the original Linux Essentials experience. The 15-MCQ review-drill that other non-drill topics get rendered underneath is **suppressed** for these topics in both `Practice.tsx` and `scripts/write_practice_plans.py`.
+* These are tracked in `NON_DRILL_TOPICS` / `_is_drill_topic()` / `_is_terminal_topic()` inside `write_practice_plans.py`.
+
+### Terminal topic UX (Linux / Git / Docker / K8s / CI-CD / PyCharm / AWS)
+
+`LinuxTerminalAdapter` in `src/routes/Practice.tsx` mounts the legacy `<TerminalPractice>` with **all** section-wise labs of the topic — not just lab #1.  It adds:
+
+* A horizontal **lab picker** (pill row) at the top — tap any pill to switch labs, completed labs go green with ✓.
+* **Prev lab / Next unfinished lab** pager buttons under the terminal.
+* A **← Back to topic** button that takes you back to the topic page.
+* A **🎉 All labs complete** panel with a single Back-to-topic CTA when every lab is done.
+* Per-lab progress is persisted under `csm:practiceProgress:<topicId>:labs` so completing one lab doesn't reset the others (the "completing everything resets again and again" bug).
 
 ### Workflow when you add or edit a topic
 

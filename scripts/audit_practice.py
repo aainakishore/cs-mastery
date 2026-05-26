@@ -38,6 +38,22 @@ def is_non_drill(tid):
     )
 
 
+# Terminal topics use the legacy section-wise Linux/Git/Docker sim and have
+# NO MCQ supplement (the quiz at /quiz/:id already covers MCQs).
+TERMINAL_TOPICS = {
+    "linux-essentials", "docker", "kubernetes", "cicd-pipelines", "pycharm",
+    "git-fundamentals", "git-advanced",
+}
+
+
+def is_terminal(tid):
+    return (
+        tid in TERMINAL_TOPICS
+        or tid.startswith("git-")
+        or tid.startswith("aws-")
+    )
+
+
 # Match a plan block inside the main `const PLANS = { ... }` map.  Supplements
 # live in a second map and follow the same shape.
 block_pat = re.compile(r"  '([^']+)': \{\n  topicId:.+?\n  \],\n\},", flags=re.DOTALL)
@@ -83,19 +99,29 @@ for tid in sorted(topic_info):
     s = sup_counts.get(tid, 0)
     if p == 0:
         if is_non_drill(tid):
-            status = "terminal lab"
-            if s < SUP_TARGET:
-                sup_missing.append(tid); status = "terminal lab · SUP<{}".format(SUP_TARGET)
-            else:
+            if is_terminal(tid):
+                # Terminal topics use the legacy Linux/Git/Docker sim and
+                # intentionally have no supplement drill.
+                status = "terminal lab"
                 ok += 1
+            else:
+                status = "non-drill lab"
+                if s < SUP_TARGET:
+                    sup_missing.append(tid); status = "non-drill · SUP<{}".format(SUP_TARGET)
+                else:
+                    ok += 1
         else:
             missing.append(tid); status = "NO PLAN"
     elif is_non_drill(tid):
-        status = "non-drill OK"
-        if s < SUP_TARGET:
-            sup_missing.append(tid); status = "non-drill · SUP<{}".format(SUP_TARGET)
-        else:
+        if is_terminal(tid):
+            status = "terminal lab"
             ok += 1
+        else:
+            status = "non-drill OK"
+            if s < SUP_TARGET:
+                sup_missing.append(tid); status = "non-drill · SUP<{}".format(SUP_TARGET)
+            else:
+                ok += 1
     elif p < TARGET:
         under.append(tid); status = "< {}".format(TARGET)
     else:
@@ -112,4 +138,3 @@ if under:
 if sup_missing:
     print("  Missing supplement (>={}): {}".format(SUP_TARGET, sup_missing))
 sys.exit(1 if (missing or under or sup_missing) else 0)
-

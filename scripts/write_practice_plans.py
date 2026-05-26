@@ -1007,7 +1007,45 @@ for base in TOPIC_JSON_DIRS:
 # an extra "Review drill" section *below* the native lab.  This guarantees
 # RICH practice for every topic, not just drill-eligible ones.
 # ===========================================================================
+# ===========================================================================
+# DRILL SUPPLEMENT — every DRILL-ELIGIBLE topic also gets a 15-challenge
+# ConceptDrill mined from its quiz, rendered as an extra "Review drill"
+# section *below* the native lab.  Terminal topics (Linux/Git/Docker/K8s/
+# CI-CD/PyCharm/AWS) and code/SQL/array-lab topics are EXCLUDED — they
+# already have hands-on labs and adding MCQs underneath would mean
+# "drill AND quiz on the same page" which clutters the UI (the quiz lives
+# at /quiz/:id anyway).
+# ===========================================================================
 SUPPLEMENT = {}  # topic_id -> body string
+
+
+def _is_terminal_topic(topic_id: str) -> bool:
+    """True iff Practice.tsx renders the legacy Linux/Git/Docker terminal."""
+    if topic_id == 'linux-essentials':
+        return True
+    if topic_id.startswith('git-') or topic_id == 'git-fundamentals':
+        return True
+    if topic_id in {'docker', 'kubernetes', 'cicd-pipelines', 'pycharm'}:
+        return True
+    if topic_id.startswith('aws-'):
+        return True
+    return False
+
+
+def _is_code_or_sql_topic(topic_id: str) -> bool:
+    """True iff the topic uses a code editor / SQL console / array lab —
+    those already have an integrated grader, no supplement drill needed."""
+    if topic_id.startswith(('python-', 'ts-', 'react-', 'angular-', 'java-')):
+        return True
+    if topic_id in {
+        'relational-databases', 'relational-databases-sql', 'sql-advanced',
+        'embedded-databases', 'database-internals',
+        'dsa-java-arrays', 'dsa-java-strings', 'dsa-java-sorting',
+        'dsa-java-searching', 'dsa-java-sliding-window', 'dsa-java-two-pointers',
+    }:
+        return True
+    return False
+
 
 def _build_supplement(tid: str, data: dict, target_count: int = 15):
     title = data.get('title', tid)
@@ -1040,6 +1078,15 @@ for base in TOPIC_JSON_DIRS:
             continue
         tid = data.get('id')
         if not tid:
+            continue
+        # Skip terminal topics — they show the hands-on Linux/Git/Docker
+        # labs and we don't want a duplicate MCQ drill underneath (that
+        # was the bug the user hit: "we have drill AND quiz for linux").
+        if _is_terminal_topic(tid):
+            continue
+        # Skip topics whose PLAN is already a ConceptDrill — the plan IS
+        # the drill, no second copy needed.
+        if _is_drill_topic(tid):
             continue
         sup = _build_supplement(tid, data, target_count=15)
         if sup:
