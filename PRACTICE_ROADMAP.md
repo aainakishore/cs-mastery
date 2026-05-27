@@ -66,23 +66,46 @@ Each phase regenerates one folder, runs the audit, runs the build, and commits +
 - `react-server-components` — **2 labs / 6 challenges** (find `"use client"` / `async function Page()` / `await`, add a `"use server"` actions file).
 - Audit: 123 / 123 healthy. Build clean.
 
-### Phase 5 — `angular/` (9 topics)
-- Each Angular topic gets labs around its key APIs: directives, signals, RxJS operators, forms validators, DI tokens, routing configs, standalone bootstrap.
+### Phase 5 — `angular/` (9 topics) ✅ DONE
+- `angular-fundamentals` — **3 labs / 11 challenges** (explore project, find `@Component`/`selector`/`template`/`standalone`, add `<app-banner>`).
+- `angular-data-binding` — **2 labs / 6 challenges** (find `{{ }}` / `[prop]=` / `(event)=` / `[(ngModel)]`, add `[hidden]=`).
+- `angular-directives` — **1 lab / 6 challenges** (find `*ngFor`/`*ngIf`/`*ngSwitch`/`[class.x]`/`<ng-template>`).
+- `angular-forms` — **1 lab / 5 challenges** (anatomy of reactive form: `FormBuilder`/`formControlName`/`Validators.*`/`(ngSubmit)`).
+- `angular-services-di` — **1 lab / 4 challenges** (find `@Injectable`/`providedIn: 'root'`/`inject(`).
+- `angular-rxjs` — **1 lab / 6 challenges** (`Subject`/`debounceTime`/`distinctUntilChanged`/`switchMap`).
+- `angular-routing` — **1 lab / 5 challenges** (find `path:`/`canActivate`/`loadComponent`/`**`).
+- `angular-signals` — **2 labs / 6 challenges** (find `signal()`/`computed()`/`effect()`/`.update()`, add `clear()` using `.set([])`).
+- `angular-standalone` — **1 lab / 5 challenges** (find `bootstrapApplication`/`standalone: true`/`providers`/`provideRouter`).
+- Audit: 123 / 123 healthy. Build clean.
 
-### Phase 6 — `java/` (2) + `dsa-java/` (19)
-- `java-multithreading`, `java-concurrency-advanced` — find `synchronized` / `Lock` / `volatile` / `ExecutorService`.
-- DSA topics — read a `Solution.java`, check for sort/hash/two-pointer/sliding-window patterns; build tiny input files and `wc -l` them.
+### Phase 6 — `java/` (2) + `dsa-java/` (19) ✅ DONE
+- `java-multithreading` — **2 labs / 8 challenges** (find `Thread`/`synchronized`/`volatile`/`join()`, switch to `AtomicInteger`).
+- `java-concurrency-advanced` — **2 labs / 8 challenges** (find `ExecutorService`/`ReentrantLock`/`CompletableFuture`/`.submit(`, add `CountDownLatch`).
+- All 19 `dsa-java-*` topics — **3 labs / 11 challenges each** (inspect Solution.java + input.txt; find topic-specific patterns: two-pointer, sliding window, hashmap, dfs/bfs, dp recurrence, etc.; extend with a topic-specific TODO marker).
+- Per-topic algorithms seeded: arrays prefix-sum, strings palindrome+StringBuilder, linked-list reverse, stacks valid-parens, queues `firstNegatives` with deque, hashing two-sum HashMap, sorting Arrays.sort+Comparator, searching binary search, recursion fact/fib, two-pointers maxArea, sliding-window longestSubstr with HashSet, trees height, binary-trees inorder DFS, tries kids[26], heaps kth-largest PriorityQueue, graphs BFS, advanced-graphs Dijkstra, dp-intro climbing stairs, dp-sequences LIS.
+- Audit: 123 / 123 healthy. Build clean.
 
-### Phase 7 — `networking/` (9 topics)
-- `firewalls` — grep `nft` / `iptables` rules; check `firewall.rules`.
-- `load-balancing` — inspect `haproxy.cfg` / `nginx.conf` upstream blocks.
-- `proxies`, `rate-limiting`, `rpc`, `websockets`, `long-polling`, `qps-capacity`, `ftp` — each topic gets file inspection + config-tweak labs.
+### Phase 7 — `networking/` (9 topics) ✅ DONE
+- `firewalls` — **2 labs / 8 challenges** (grep iptables/nftables DROP/ACCEPT defaults, audit log, add UDP rule).
+- `load-balancing` — **2 labs / 7 challenges** (nginx upstream + haproxy backend, weights/backup, add 4th server).
+- `proxies` — **1 lab / 5 challenges** (forward vs reverse, `proxy_pass`/`X-Forwarded-For`/acl).
+- `rate-limiting` — **1 lab / 6 challenges** (nginx `limit_req_zone` token-bucket + Redis sliding window + 429 in access.log).
+- `rpc` — **1 lab / 7 challenges** (`users.proto` services/rpc/stream/message + gRPC python client).
+- `websockets` — **1 lab / 6 challenges** (`onopen`/`onmessage`/`onclose`/`send` + Python `websockets.serve`).
+- `long-polling` — **1 lab / 5 challenges** (compare `setInterval` short vs `/messages/wait` long with AbortSignal).
+- `qps-capacity` — **1 lab / 6 challenges** (read `load.txt` worksheet + `bench.log` p50/p95/p99, count ok rows).
+- `ftp` — **1 lab / 7 challenges** (trace `USER`→`PASS`→`PASV`→`RETR`→`QUIT` session + `vsftpd.conf` `ssl_enable`).
+- Audit: 123 / 123 healthy. Build clean.
 
-### Phase 8 — `cloud-devops/` (7 topics)
-- `docker`, `kubernetes`, `cicd-pipelines` — already hand-written domain practice (Dockerfile / compose / k8s manifest / pipeline.yml).
-- `pycharm` — file navigation & shortcuts via terminal proxies (cat / find / grep).
-- `serverless-patterns` — `lambda.py` + `serverless.yml` inspection.
-- `cloud-fundamentals`, `error-logging` — config + log file labs.
+### Phase 8 — `cloud-devops/` (7 topics) ✅ DONE
+- `docker` — **3 labs / 12 challenges** (inspect multi-stage Dockerfile, docker-compose API+Postgres, add redis service).
+- `kubernetes` — **2 labs / 8 challenges** (Deployment/Service/ConfigMap manifests, scale replicas 3→5 via sed).
+- `cicd-pipelines` — **2 labs / 8 challenges** (GitHub Actions + GitLab CI: triggers/jobs/secrets/needs, add lint step).
+- `cloud-fundamentals` — **1 lab / 6 challenges** (regions, AZ note, shared-responsibility, pricing.csv).
+- `error-logging` — **1 lab / 6 challenges** (app.log INFO/WARN/ERROR, retries, Prometheus-style alerts.yml).
+- `pycharm` — **1 lab / 6 challenges** (`.idea/` run config XML, shortcuts md, project TODOs).
+- `serverless-patterns` — **1 lab / 8 challenges** (`serverless.yml` S3 + httpApi triggers, `handler.py` resize/thumbnail).
+- Audit: 123 / 123 healthy. Build clean.
 
 ### Phase 9 — `aws/` (7 topics)
 - Each AWS topic gets domain configs (CloudFormation/SAM/IAM JSON, VPC YAML, SQS queue config) to inspect and tweak.

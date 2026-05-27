@@ -433,374 +433,118 @@
     "hints": []
   },
   "practice": {
-    "intro": "Practise the universal command-line skills with files themed for DevOps. Your scratch directory is pre-seeded with DevOps sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Docker.  Type `help` in the terminal to list all ~80 commands.",
+    "intro": "Docker packages your app and its dependencies into a portable image.  Inspect a real multi-stage `Dockerfile`, a `docker-compose.yml` that wires an API to Postgres, and a `.dockerignore`.",
     "labs": [
       {
-        "id": "core-nav",
-        "title": "\ud83e\udded Lab A \u00b7 Find your way around the DevOps scratch dir",
-        "description": "## Goal\nLearn the core navigation commands while exploring the DevOps scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "id": "inspect-dockerfile",
+        "title": "\ud83d\udc33 Lab 1 \u00b7 Inspect the Dockerfile",
+        "description": "## Goal\nGrep `FROM`, `WORKDIR`, `RUN`, `CMD`, `HEALTHCHECK`.\n\n**Commands:** `cat`, `grep`, `grep -c`",
         "setup": {
-          "scratchDir": "/home/student/devops-lab",
+          "scratchDir": "/home/student/docker-lab",
           "files": {
-            "Dockerfile": "FROM node:20\nWORKDIR /app\nCOPY . .\nRUN npm install\nCMD [\"node\", \"server.js\"]\n# TODO: multi-stage\n",
-            "docker-compose.yml": "version: \"3\"\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n",
-            "deployment.yml": "apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: web }\nspec: { replicas: 3 }\n",
-            "pipeline.yml": "stages:\n  - build\n  - test\n  - deploy\n# FIXME: secrets\n"
+            "Dockerfile": "# Multi-stage Dockerfile for a Node app\nFROM node:20-alpine AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM node:20-alpine AS runtime\nWORKDIR /app\nCOPY --from=build /app/dist ./dist\nCOPY package*.json ./\nRUN npm ci --omit=dev\nEXPOSE 8080\nUSER node\nHEALTHCHECK --interval=30s CMD wget -qO- http://localhost:8080/health || exit 1\nCMD [\"node\", \"dist/server.js\"]\n",
+            "docker-compose.yml": "version: '3'\nservices:\n  api:\n    build: .\n    ports: ['8080:8080']\n    environment:\n      DB_URL: postgres://db:5432/app\n    depends_on: [db]\n  db:\n    image: postgres:16\n    volumes: ['pgdata:/var/lib/postgresql/data']\nvolumes:\n  pgdata:\n",
+            ".dockerignore": "node_modules\n.git\n.env\n*.log\n"
           }
         },
         "challenges": [
           {
-            "id": "a-pwd",
-            "prompt": "Print the current directory.",
-            "expectCommand": "^pwd$"
-          },
-          {
-            "id": "a-cd",
-            "prompt": "Go to your scratch dir `/home/student/devops-lab`.",
+            "id": "dk-cd",
+            "prompt": "Move into the Docker lab at `/home/student/docker-lab`.",
             "expectFs": {
               "kind": "cwd",
-              "path": "/home/student/devops-lab"
+              "path": "/home/student/docker-lab"
             }
           },
           {
-            "id": "a-ls",
-            "prompt": "List the files there (`ls`).",
-            "expectCommand": "^ls(\\s.*)?$"
+            "id": "dk-cat",
+            "prompt": "Print the `Dockerfile`.",
+            "expectCommand": "^cat\\s+.*Dockerfile"
           },
           {
-            "id": "a-ls-l",
-            "prompt": "Long listing (`ls -l`).",
-            "expectCommand": "ls\\s+-l"
+            "id": "dk-from",
+            "prompt": "Find every `FROM` line (`grep`).",
+            "expectCommand": "grep\\s+.*\\bFROM\\b.*Dockerfile"
           },
           {
-            "id": "a-tree",
-            "prompt": "Show a tree view of the current directory.",
-            "expectCommand": "^tree(\\s.*)?$"
+            "id": "dk-count-from",
+            "prompt": "COUNT `FROM` lines (multi-stage = >1).",
+            "expectCommand": "grep\\s+-c\\s+\\bFROM\\b.*Dockerfile"
           },
           {
-            "id": "a-stat",
-            "prompt": "Run `stat` on `Dockerfile`.",
-            "expectCommand": "stat\\s+.*Dockerfile"
+            "id": "dk-stage",
+            "prompt": "Find every `AS` build-stage label.",
+            "expectCommand": "grep\\s+.*\\bAS\\s+\\w+.*Dockerfile"
           },
           {
-            "id": "a-file",
-            "prompt": "Identify the type of `Dockerfile` with `file`.",
-            "expectCommand": "^file\\s+.*Dockerfile"
+            "id": "dk-cmd",
+            "prompt": "Find the final `CMD` instruction.",
+            "expectCommand": "grep\\s+.*\\bCMD\\b.*Dockerfile"
+          },
+          {
+            "id": "dk-health",
+            "prompt": "Find the `HEALTHCHECK` directive.",
+            "expectCommand": "grep\\s+.*HEALTHCHECK.*Dockerfile"
           }
         ]
       },
       {
-        "id": "core-files",
-        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
-        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "id": "compose-services",
+        "title": "\ud83e\udde9 Lab 2 \u00b7 Inspect docker-compose",
+        "description": "## Goal\nGrep services, volumes, depends_on.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/devops-lab",
+          "scratchDir": "/home/student/docker-lab",
           "files": {
-            "Dockerfile": "FROM node:20\nWORKDIR /app\nCOPY . .\nRUN npm install\nCMD [\"node\", \"server.js\"]\n# TODO: multi-stage\n",
-            "docker-compose.yml": "version: \"3\"\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n",
-            "deployment.yml": "apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: web }\nspec: { replicas: 3 }\n",
-            "pipeline.yml": "stages:\n  - build\n  - test\n  - deploy\n# FIXME: secrets\n"
+            "Dockerfile": "# Multi-stage Dockerfile for a Node app\nFROM node:20-alpine AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM node:20-alpine AS runtime\nWORKDIR /app\nCOPY --from=build /app/dist ./dist\nCOPY package*.json ./\nRUN npm ci --omit=dev\nEXPOSE 8080\nUSER node\nHEALTHCHECK --interval=30s CMD wget -qO- http://localhost:8080/health || exit 1\nCMD [\"node\", \"dist/server.js\"]\n",
+            "docker-compose.yml": "version: '3'\nservices:\n  api:\n    build: .\n    ports: ['8080:8080']\n    environment:\n      DB_URL: postgres://db:5432/app\n    depends_on: [db]\n  db:\n    image: postgres:16\n    volumes: ['pgdata:/var/lib/postgresql/data']\nvolumes:\n  pgdata:\n",
+            ".dockerignore": "node_modules\n.git\n.env\n*.log\n"
           }
         },
         "challenges": [
           {
-            "id": "b-mkdir",
-            "prompt": "Create a directory called `backup` inside `/home/student/devops-lab`.",
-            "expectFs": {
-              "kind": "dirExists",
-              "path": "/home/student/devops-lab/backup"
-            }
+            "id": "co-cat",
+            "prompt": "Print `docker-compose.yml`.",
+            "expectCommand": "^cat\\s+.*docker-compose\\.yml"
           },
           {
-            "id": "b-touch",
-            "prompt": "Create an empty file `backup/log.yml`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/devops-lab/backup/log.yml"
-            }
+            "id": "co-services",
+            "prompt": "Find the `services:` block.",
+            "expectCommand": "grep\\s+.*\\bservices:.*docker-compose\\.yml"
           },
           {
-            "id": "b-cp",
-            "prompt": "Copy `Dockerfile` to `backup/Dockerfile.bak`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/devops-lab/backup/Dockerfile.bak"
-            }
+            "id": "co-deps",
+            "prompt": "Find the `depends_on:` line.",
+            "expectCommand": "grep\\s+.*depends_on.*docker-compose\\.yml"
           },
           {
-            "id": "b-mv",
-            "prompt": "Rename `backup/log.yml` to `backup/old.log`.",
-            "expectFs": {
-              "kind": "and",
-              "checks": [
-                {
-                  "kind": "fileExists",
-                  "path": "/home/student/devops-lab/backup/old.log"
-                },
-                {
-                  "kind": "fileMissing",
-                  "path": "/home/student/devops-lab/backup/log.yml"
-                }
-              ]
-            }
-          },
-          {
-            "id": "b-rm",
-            "prompt": "Delete `backup/old.log`.",
-            "expectFs": {
-              "kind": "fileMissing",
-              "path": "/home/student/devops-lab/backup/old.log"
-            }
-          },
-          {
-            "id": "b-mkdir-p",
-            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
-            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+            "id": "co-volume",
+            "prompt": "Find the `pgdata` volume mount.",
+            "expectCommand": "grep\\s+.*pgdata.*docker-compose\\.yml"
           }
         ]
       },
       {
-        "id": "core-read",
-        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Docker notes",
-        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "id": "add-redis",
+        "title": "\u2795 Lab 3 \u00b7 Add a redis service",
+        "description": "## Goal\nAppend a Redis service block to `docker-compose.yml`.\n\n**Commands:** `echo >>`",
         "setup": {
-          "scratchDir": "/home/student/devops-lab",
+          "scratchDir": "/home/student/docker-lab",
           "files": {
-            "Dockerfile": "FROM node:20\nWORKDIR /app\nCOPY . .\nRUN npm install\nCMD [\"node\", \"server.js\"]\n# TODO: multi-stage\n",
-            "docker-compose.yml": "version: \"3\"\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n",
-            "deployment.yml": "apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: web }\nspec: { replicas: 3 }\n",
-            "pipeline.yml": "stages:\n  - build\n  - test\n  - deploy\n# FIXME: secrets\n"
+            "Dockerfile": "# Multi-stage Dockerfile for a Node app\nFROM node:20-alpine AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM node:20-alpine AS runtime\nWORKDIR /app\nCOPY --from=build /app/dist ./dist\nCOPY package*.json ./\nRUN npm ci --omit=dev\nEXPOSE 8080\nUSER node\nHEALTHCHECK --interval=30s CMD wget -qO- http://localhost:8080/health || exit 1\nCMD [\"node\", \"dist/server.js\"]\n",
+            "docker-compose.yml": "version: '3'\nservices:\n  api:\n    build: .\n    ports: ['8080:8080']\n    environment:\n      DB_URL: postgres://db:5432/app\n    depends_on: [db]\n  db:\n    image: postgres:16\n    volumes: ['pgdata:/var/lib/postgresql/data']\nvolumes:\n  pgdata:\n",
+            ".dockerignore": "node_modules\n.git\n.env\n*.log\n"
           }
         },
         "challenges": [
           {
-            "id": "c-cat",
-            "prompt": "Print `Dockerfile` with `cat`.",
-            "expectCommand": "cat\\s+.*Dockerfile"
-          },
-          {
-            "id": "c-cat-n",
-            "prompt": "Print `Dockerfile` WITH line numbers (`cat -n`).",
-            "expectCommand": "cat\\s+-n\\s+.*Dockerfile"
-          },
-          {
-            "id": "c-head",
-            "prompt": "First 3 lines of `Dockerfile` (`head -n 3`).",
-            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*Dockerfile"
-          },
-          {
-            "id": "c-tail",
-            "prompt": "Last 2 lines of `Dockerfile` (`tail -n 2`).",
-            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*Dockerfile"
-          },
-          {
-            "id": "c-wc",
-            "prompt": "Count lines of `Dockerfile` (`wc -l`).",
-            "expectCommand": "wc\\s+-l\\s+.*Dockerfile"
-          },
-          {
-            "id": "c-grep",
-            "prompt": "Find lines containing `Docker` in `Dockerfile`.",
-            "expectCommand": "grep\\s+.*Docker.*Dockerfile"
-          },
-          {
-            "id": "c-grep-i",
-            "prompt": "Case-insensitive search for `docker` recursively (`grep -ri`).",
-            "expectCommand": "grep\\s+-[ri]+\\s+"
-          },
-          {
-            "id": "c-grep-c",
-            "prompt": "Count matches of `Docker` in `Dockerfile` with `grep -c`.",
-            "expectCommand": "grep\\s+-c\\s+Docker"
-          }
-        ]
-      },
-      {
-        "id": "core-pipe",
-        "title": "\u26a1 Lab D \u00b7 Pipe & transform Docker files",
-        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
-        "setup": {
-          "scratchDir": "/home/student/devops-lab",
-          "files": {
-            "Dockerfile": "FROM node:20\nWORKDIR /app\nCOPY . .\nRUN npm install\nCMD [\"node\", \"server.js\"]\n# TODO: multi-stage\n",
-            "docker-compose.yml": "version: \"3\"\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n",
-            "deployment.yml": "apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: web }\nspec: { replicas: 3 }\n",
-            "pipeline.yml": "stages:\n  - build\n  - test\n  - deploy\n# FIXME: secrets\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "d-redirect",
-            "prompt": "Write \"DevOps practice\" into `note.txt` in your scratch dir.",
+            "id": "ad-redis",
+            "prompt": "Append a `redis:` service using `image: redis:7` to `docker-compose.yml`.",
             "expectFs": {
               "kind": "fileContent",
-              "path": "/home/student/devops-lab/note.txt",
-              "matches": "DevOps"
+              "path": "/home/student/docker-lab/docker-compose.yml",
+              "matches": "redis:[^\\n]*\\n\\s+image:\\s+redis",
+              "flags": "s"
             }
-          },
-          {
-            "id": "d-append",
-            "prompt": "Append a second line \"line two\" to that file (`>>`).",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/devops-lab/note.txt",
-              "matches": "line two"
-            }
-          },
-          {
-            "id": "d-pipe",
-            "prompt": "Pipe `cat Dockerfile` into `grep Docker`.",
-            "expectCommand": "cat\\s+.*Dockerfile\\s*\\|\\s*grep\\s+.*Docker"
-          },
-          {
-            "id": "d-sort",
-            "prompt": "Pipe `ls` through `sort -r`.",
-            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
-          },
-          {
-            "id": "d-uniq",
-            "prompt": "Pipe `cat Dockerfile | sort | uniq` to dedupe lines.",
-            "expectCommand": "cat.*Dockerfile.*\\|\\s*sort.*\\|\\s*uniq"
-          },
-          {
-            "id": "d-cut",
-            "prompt": "Cut the first field of any file using `cut -d`.",
-            "expectCommand": "cut\\s+-d"
-          },
-          {
-            "id": "d-tr",
-            "prompt": "Pipe `Dockerfile` through `tr a-z A-Z` to uppercase it.",
-            "expectCommand": "cat.*Dockerfile.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
-          },
-          {
-            "id": "d-sed",
-            "prompt": "Use `sed` to replace `Docker` with DONE in `Dockerfile`.",
-            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Docker/DONE"
-          },
-          {
-            "id": "d-awk",
-            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
-            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
-          },
-          {
-            "id": "d-tee",
-            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
-            "expectCommand": "ls.*\\|\\s*tee\\s+"
-          }
-        ]
-      },
-      {
-        "id": "core-sys",
-        "title": "\ud83d\udda5 Lab E \u00b7 Docker \u00b7 system & tooling tour",
-        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
-        "setup": {
-          "scratchDir": "/home/student/devops-lab",
-          "files": {
-            "Dockerfile": "FROM node:20\nWORKDIR /app\nCOPY . .\nRUN npm install\nCMD [\"node\", \"server.js\"]\n# TODO: multi-stage\n",
-            "docker-compose.yml": "version: \"3\"\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n",
-            "deployment.yml": "apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: web }\nspec: { replicas: 3 }\n",
-            "pipeline.yml": "stages:\n  - build\n  - test\n  - deploy\n# FIXME: secrets\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "e-ps",
-            "prompt": "List processes with `ps`.",
-            "expectCommand": "^ps(\\s.*)?$"
-          },
-          {
-            "id": "e-df",
-            "prompt": "Disk usage with `df`.",
-            "expectCommand": "^df(\\s.*)?$"
-          },
-          {
-            "id": "e-du",
-            "prompt": "Disk usage of `/home/student/devops-lab` (`du`).",
-            "expectCommand": "du\\s+.*\\/home\\/student\\/devops-lab"
-          },
-          {
-            "id": "e-free",
-            "prompt": "Memory with `free`.",
-            "expectCommand": "^free(\\s.*)?$"
-          },
-          {
-            "id": "e-uptime",
-            "prompt": "Show uptime.",
-            "expectCommand": "^uptime$"
-          },
-          {
-            "id": "e-date",
-            "prompt": "Current date.",
-            "expectCommand": "^date$"
-          },
-          {
-            "id": "e-id",
-            "prompt": "Your user id (`id`).",
-            "expectCommand": "^id$"
-          },
-          {
-            "id": "e-uname",
-            "prompt": "Kernel info (`uname -a`).",
-            "expectCommand": "^uname\\s+-a"
-          },
-          {
-            "id": "e-chmod",
-            "prompt": "Chmod `Dockerfile` to 644.",
-            "expectCommand": "chmod\\s+644\\s+.*Dockerfile"
-          },
-          {
-            "id": "e-tar",
-            "prompt": "Create a tar.gz of `/home/student/devops-lab` called `bundle.tgz`.",
-            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
-          },
-          {
-            "id": "e-curl",
-            "prompt": "Run `curl https://example.com`.",
-            "expectCommand": "^curl\\s+https?:"
-          },
-          {
-            "id": "e-ssh",
-            "prompt": "Run `ssh user@host` (simulated).",
-            "expectCommand": "^ssh\\s+\\S+@\\S+"
-          },
-          {
-            "id": "e-find",
-            "prompt": "Find files named `*.yml` under your scratch dir.",
-            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.yml"
-          },
-          {
-            "id": "e-history",
-            "prompt": "Show your command history.",
-            "expectCommand": "^history$"
-          },
-          {
-            "id": "e-which",
-            "prompt": "Find which `grep` you would run.",
-            "expectCommand": "^which\\s+grep"
-          },
-          {
-            "id": "e-man",
-            "prompt": "Open the manual for `find`.",
-            "expectCommand": "^man\\s+find"
-          },
-          {
-            "id": "e-export",
-            "prompt": "Export an env var (`export TOPIC=demo`).",
-            "expectCommand": "^export\\s+TOPIC=",
-            "expectFs": {
-              "kind": "envHas",
-              "name": "TOPIC"
-            }
-          },
-          {
-            "id": "e-echo-var",
-            "prompt": "Echo the TOPIC env var.",
-            "expectCommand": "^echo\\s+\\$TOPIC"
-          },
-          {
-            "id": "e-alias",
-            "prompt": "List aliases.",
-            "expectCommand": "^alias$"
           }
         ]
       }

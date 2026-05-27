@@ -470,369 +470,48 @@
     ]
   },
   "practice": {
-    "intro": "Practise the universal command-line skills with files themed for Networking. Your scratch directory is pre-seeded with Networking sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Proxies - Forward and Reverse.  Type `help` in the terminal to list all ~80 commands.",
+    "intro": "Forward proxies sit in front of clients; reverse proxies sit in front of servers.  Inspect both kinds and find the `X-Forwarded-*` headers and the corporate ACL.",
     "labs": [
       {
-        "id": "core-nav",
-        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Networking scratch dir",
-        "description": "## Goal\nLearn the core navigation commands while exploring the Networking scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "id": "find-proxy-config",
+        "title": "\ud83d\udd01 Lab 1 \u00b7 Forward vs reverse",
+        "description": "## Goal\nGrep both configs and pick out the directional clues.\n\n**Commands:** `grep`, `grep -r`",
         "setup": {
-          "scratchDir": "/home/student/net-lab",
+          "scratchDir": "/home/student/proxy-lab",
           "files": {
-            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
-            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
-            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+            "reverse.conf": "# Reverse proxy (client -> proxy -> internal backends)\nserver {\n    listen 443 ssl;\n    server_name api.example.com;\n    location / {\n        proxy_pass http://backend:8080;\n        proxy_set_header X-Forwarded-For $remote_addr;\n        proxy_set_header X-Real-IP $remote_addr;\n    }\n}\n",
+            "forward.conf": "# Forward proxy (corporate users -> proxy -> internet)\nhttp_access allow internal_users\nhttp_port 3128\nacl internal_users src 10.0.0.0/8\n",
+            "README.md": "# Forward vs reverse\nTODO: add caching.\n"
           }
         },
         "challenges": [
           {
-            "id": "a-pwd",
-            "prompt": "Print the current directory.",
-            "expectCommand": "^pwd$"
-          },
-          {
-            "id": "a-cd",
-            "prompt": "Go to your scratch dir `/home/student/net-lab`.",
+            "id": "p-cd",
+            "prompt": "Move into the proxy lab at `/home/student/proxy-lab`.",
             "expectFs": {
               "kind": "cwd",
-              "path": "/home/student/net-lab"
+              "path": "/home/student/proxy-lab"
             }
           },
           {
-            "id": "a-ls",
-            "prompt": "List the files there (`ls`).",
-            "expectCommand": "^ls(\\s.*)?$"
+            "id": "p-proxypass",
+            "prompt": "Find every `proxy_pass` directive.",
+            "expectCommand": "grep\\s+.*proxy_pass.*reverse\\.conf"
           },
           {
-            "id": "a-ls-l",
-            "prompt": "Long listing (`ls -l`).",
-            "expectCommand": "ls\\s+-l"
+            "id": "p-xff",
+            "prompt": "Find the `X-Forwarded-For` header.",
+            "expectCommand": "grep\\s+.*X-Forwarded-For.*reverse\\.conf"
           },
           {
-            "id": "a-tree",
-            "prompt": "Show a tree view of the current directory.",
-            "expectCommand": "^tree(\\s.*)?$"
+            "id": "p-acl",
+            "prompt": "Find the corporate ACL in `forward.conf`.",
+            "expectCommand": "grep\\s+.*\\bacl\\b.*forward\\.conf"
           },
           {
-            "id": "a-stat",
-            "prompt": "Run `stat` on `nginx.conf`.",
-            "expectCommand": "stat\\s+.*nginx\\.conf"
-          },
-          {
-            "id": "a-file",
-            "prompt": "Identify the type of `nginx.conf` with `file`.",
-            "expectCommand": "^file\\s+.*nginx\\.conf"
-          }
-        ]
-      },
-      {
-        "id": "core-files",
-        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
-        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
-        "setup": {
-          "scratchDir": "/home/student/net-lab",
-          "files": {
-            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
-            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
-            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "b-mkdir",
-            "prompt": "Create a directory called `backup` inside `/home/student/net-lab`.",
-            "expectFs": {
-              "kind": "dirExists",
-              "path": "/home/student/net-lab/backup"
-            }
-          },
-          {
-            "id": "b-touch",
-            "prompt": "Create an empty file `backup/log.conf`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/net-lab/backup/log.conf"
-            }
-          },
-          {
-            "id": "b-cp",
-            "prompt": "Copy `nginx.conf` to `backup/nginx.conf.bak`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/net-lab/backup/nginx.conf.bak"
-            }
-          },
-          {
-            "id": "b-mv",
-            "prompt": "Rename `backup/log.conf` to `backup/old.log`.",
-            "expectFs": {
-              "kind": "and",
-              "checks": [
-                {
-                  "kind": "fileExists",
-                  "path": "/home/student/net-lab/backup/old.log"
-                },
-                {
-                  "kind": "fileMissing",
-                  "path": "/home/student/net-lab/backup/log.conf"
-                }
-              ]
-            }
-          },
-          {
-            "id": "b-rm",
-            "prompt": "Delete `backup/old.log`.",
-            "expectFs": {
-              "kind": "fileMissing",
-              "path": "/home/student/net-lab/backup/old.log"
-            }
-          },
-          {
-            "id": "b-mkdir-p",
-            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
-            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
-          }
-        ]
-      },
-      {
-        "id": "core-read",
-        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Proxies - Forward and Reverse notes",
-        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
-        "setup": {
-          "scratchDir": "/home/student/net-lab",
-          "files": {
-            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
-            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
-            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "c-cat",
-            "prompt": "Print `nginx.conf` with `cat`.",
-            "expectCommand": "cat\\s+.*nginx\\.conf"
-          },
-          {
-            "id": "c-cat-n",
-            "prompt": "Print `nginx.conf` WITH line numbers (`cat -n`).",
-            "expectCommand": "cat\\s+-n\\s+.*nginx\\.conf"
-          },
-          {
-            "id": "c-head",
-            "prompt": "First 3 lines of `nginx.conf` (`head -n 3`).",
-            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*nginx\\.conf"
-          },
-          {
-            "id": "c-tail",
-            "prompt": "Last 2 lines of `nginx.conf` (`tail -n 2`).",
-            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*nginx\\.conf"
-          },
-          {
-            "id": "c-wc",
-            "prompt": "Count lines of `nginx.conf` (`wc -l`).",
-            "expectCommand": "wc\\s+-l\\s+.*nginx\\.conf"
-          },
-          {
-            "id": "c-grep",
-            "prompt": "Find lines containing `Proxies` in `nginx.conf`.",
-            "expectCommand": "grep\\s+.*Proxies.*nginx\\.conf"
-          },
-          {
-            "id": "c-grep-i",
-            "prompt": "Case-insensitive search for `proxies` recursively (`grep -ri`).",
-            "expectCommand": "grep\\s+-[ri]+\\s+"
-          },
-          {
-            "id": "c-grep-c",
-            "prompt": "Count matches of `Proxies` in `nginx.conf` with `grep -c`.",
-            "expectCommand": "grep\\s+-c\\s+Proxies"
-          }
-        ]
-      },
-      {
-        "id": "core-pipe",
-        "title": "\u26a1 Lab D \u00b7 Pipe & transform Proxies - Forward and Reverse files",
-        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
-        "setup": {
-          "scratchDir": "/home/student/net-lab",
-          "files": {
-            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
-            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
-            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "d-redirect",
-            "prompt": "Write \"Networking practice\" into `note.txt` in your scratch dir.",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/net-lab/note.txt",
-              "matches": "Networking"
-            }
-          },
-          {
-            "id": "d-append",
-            "prompt": "Append a second line \"line two\" to that file (`>>`).",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/net-lab/note.txt",
-              "matches": "line two"
-            }
-          },
-          {
-            "id": "d-pipe",
-            "prompt": "Pipe `cat nginx.conf` into `grep Proxies`.",
-            "expectCommand": "cat\\s+.*nginx\\.conf\\s*\\|\\s*grep\\s+.*Proxies"
-          },
-          {
-            "id": "d-sort",
-            "prompt": "Pipe `ls` through `sort -r`.",
-            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
-          },
-          {
-            "id": "d-uniq",
-            "prompt": "Pipe `cat nginx.conf | sort | uniq` to dedupe lines.",
-            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*sort.*\\|\\s*uniq"
-          },
-          {
-            "id": "d-cut",
-            "prompt": "Cut the first field of any file using `cut -d`.",
-            "expectCommand": "cut\\s+-d"
-          },
-          {
-            "id": "d-tr",
-            "prompt": "Pipe `nginx.conf` through `tr a-z A-Z` to uppercase it.",
-            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
-          },
-          {
-            "id": "d-sed",
-            "prompt": "Use `sed` to replace `Proxies` with DONE in `nginx.conf`.",
-            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Proxies/DONE"
-          },
-          {
-            "id": "d-awk",
-            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
-            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
-          },
-          {
-            "id": "d-tee",
-            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
-            "expectCommand": "ls.*\\|\\s*tee\\s+"
-          }
-        ]
-      },
-      {
-        "id": "core-sys",
-        "title": "\ud83d\udda5 Lab E \u00b7 Proxies - Forward and Reverse \u00b7 system & tooling tour",
-        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
-        "setup": {
-          "scratchDir": "/home/student/net-lab",
-          "files": {
-            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
-            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
-            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "e-ps",
-            "prompt": "List processes with `ps`.",
-            "expectCommand": "^ps(\\s.*)?$"
-          },
-          {
-            "id": "e-df",
-            "prompt": "Disk usage with `df`.",
-            "expectCommand": "^df(\\s.*)?$"
-          },
-          {
-            "id": "e-du",
-            "prompt": "Disk usage of `/home/student/net-lab` (`du`).",
-            "expectCommand": "du\\s+.*\\/home\\/student\\/net-lab"
-          },
-          {
-            "id": "e-free",
-            "prompt": "Memory with `free`.",
-            "expectCommand": "^free(\\s.*)?$"
-          },
-          {
-            "id": "e-uptime",
-            "prompt": "Show uptime.",
-            "expectCommand": "^uptime$"
-          },
-          {
-            "id": "e-date",
-            "prompt": "Current date.",
-            "expectCommand": "^date$"
-          },
-          {
-            "id": "e-id",
-            "prompt": "Your user id (`id`).",
-            "expectCommand": "^id$"
-          },
-          {
-            "id": "e-uname",
-            "prompt": "Kernel info (`uname -a`).",
-            "expectCommand": "^uname\\s+-a"
-          },
-          {
-            "id": "e-chmod",
-            "prompt": "Chmod `nginx.conf` to 644.",
-            "expectCommand": "chmod\\s+644\\s+.*nginx\\.conf"
-          },
-          {
-            "id": "e-tar",
-            "prompt": "Create a tar.gz of `/home/student/net-lab` called `bundle.tgz`.",
-            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
-          },
-          {
-            "id": "e-curl",
-            "prompt": "Run `curl https://example.com`.",
-            "expectCommand": "^curl\\s+https?:"
-          },
-          {
-            "id": "e-ssh",
-            "prompt": "Run `ssh user@host` (simulated).",
-            "expectCommand": "^ssh\\s+\\S+@\\S+"
-          },
-          {
-            "id": "e-find",
-            "prompt": "Find files named `*.conf` under your scratch dir.",
-            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.conf"
-          },
-          {
-            "id": "e-history",
-            "prompt": "Show your command history.",
-            "expectCommand": "^history$"
-          },
-          {
-            "id": "e-which",
-            "prompt": "Find which `grep` you would run.",
-            "expectCommand": "^which\\s+grep"
-          },
-          {
-            "id": "e-man",
-            "prompt": "Open the manual for `find`.",
-            "expectCommand": "^man\\s+find"
-          },
-          {
-            "id": "e-export",
-            "prompt": "Export an env var (`export TOPIC=demo`).",
-            "expectCommand": "^export\\s+TOPIC=",
-            "expectFs": {
-              "kind": "envHas",
-              "name": "TOPIC"
-            }
-          },
-          {
-            "id": "e-echo-var",
-            "prompt": "Echo the TOPIC env var.",
-            "expectCommand": "^echo\\s+\\$TOPIC"
-          },
-          {
-            "id": "e-alias",
-            "prompt": "List aliases.",
-            "expectCommand": "^alias$"
+            "id": "p-port",
+            "prompt": "Find the `http_port` of the forward proxy.",
+            "expectCommand": "grep\\s+.*http_port.*forward\\.conf"
           }
         ]
       }

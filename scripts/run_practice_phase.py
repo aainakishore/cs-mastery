@@ -38,9 +38,13 @@ KNOWN_FOLDERS = [
     "python",
     "typescript",
     "react",
-    # phase 5+ will append: 'angular', 'java', 'dsa-java', 'networking',
-    # 'cloud-devops', 'aws', 'ai', 'scaling', 'security', 'system-design',
-    # 'finance', 'advanced'.
+    "angular",
+    "java",
+    "dsa-java",
+    "networking",
+    "cloud-devops",
+    # phase 9+ will append: 'aws', 'ai', 'scaling', 'security',
+    # 'system-design', 'finance', 'advanced'.
 ]
 
 
@@ -68,9 +72,12 @@ def main() -> int:
         print(f"!! src/content/topics/{args.folder}/ does not exist", file=sys.stderr)
         return 2
 
-    # Import the folder's generator module.
+    # Import the folder's generator module. Folder names may contain hyphens
+    # (e.g. "dsa-java") which aren't valid in Python module names — map them
+    # to underscored module names automatically.
     sys.path.insert(0, str(ROOT))
-    mod = importlib.import_module(f"{GEN_PKG}.{args.folder}")
+    module_name = args.folder.replace("-", "_")
+    mod = importlib.import_module(f"{GEN_PKG}.{module_name}")
     gens: dict = getattr(mod, "TOPIC_GENERATORS")
 
     print(f"=== Phase: {args.folder} ===")
