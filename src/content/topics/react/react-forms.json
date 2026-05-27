@@ -7,7 +7,7 @@
   "prereqs": [
     "react-router"
   ],
-  "guide": "# React Forms\n\n## Controlled vs Uncontrolled — The Core Choice\n\n```\nControlled input — React owns the value:\n  <input value={state} onChange={e => setState(e.target.value)} />\n                ▲                      │\n                └──────────────────────┘\n           React sets it            React reads it\n  Single source of truth = React state\n\nUncontrolled input — DOM owns the value:\n  <input ref={inputRef} defaultValue='initial' />\n  Value lives in the DOM, read via inputRef.current.value on submit\n  React doesn't track every keystroke\n```\n\n### When to use each\n\n```\nControlled:\n  ✓ Real-time validation (error on every keystroke)\n  ✓ Dependent fields (select A changes options for select B)\n  ✓ Formatting as-you-type (phone number masking)\n  ✓ Disable submit button until valid\n  ✗ Many fields + fast typing = many re-renders\n\nUncontrolled:\n  ✓ Simple forms — just need values on submit\n  ✓ Integrating with non-React DOM libraries\n  ✓ Large forms where per-keystroke renders are expensive\n  ✗ Hard to validate in real-time\n```\n\n## Basic Controlled Form\n\n```tsx\nfunction LoginForm() {\n  const [email, setEmail] = useState('');\n  const [password, setPassword] = useState('');\n  const [errors, setErrors] = useState<Record<string, string>>({});\n\n  function validate() {\n    const errs: Record<string, string> = {};\n    if (!email.includes('@')) errs.email = 'Invalid email';\n    if (password.length < 8)  errs.password = 'Min 8 characters';\n    return errs;\n  }\n\n  async function handleSubmit(e: React.FormEvent) {\n    e.preventDefault();\n    const errs = validate();\n    if (Object.keys(errs).length > 0) { setErrors(errs); return; }\n    await login({ email, password });\n  }\n\n  return (\n    <form onSubmit={handleSubmit}>\n      <input type='email' value={email} onChange={e => setEmail(e.target.value)} />\n      {errors.email && <span>{errors.email}</span>}\n      <input type='password' value={password} onChange={e => setPassword(e.target.value)} />\n      {errors.password && <span>{errors.password}</span>}\n      <button type='submit'>Login</button>\n    </form>\n  );\n}\n```\n\n## Uncontrolled with useRef\n\n```tsx\nfunction SimpleSearchForm() {\n  const queryRef = useRef<HTMLInputElement>(null);\n\n  function handleSubmit(e: React.FormEvent) {\n    e.preventDefault();\n    const query = queryRef.current?.value ?? '';\n    doSearch(query);\n  }\n\n  return (\n    <form onSubmit={handleSubmit}>\n      <input ref={queryRef} defaultValue='' />\n      <button type='submit'>Search</button>\n    </form>\n  );\n  // No re-renders on every keystroke — input value lives in DOM\n}\n```\n\n## React Hook Form — controlled performance\n\nReact Hook Form uses uncontrolled inputs internally but provides a controlled-like API. It re-renders components only when necessary.\n\n```tsx\nimport { useForm, SubmitHandler } from 'react-hook-form';\n\ntype Inputs = { email: string; password: string };\n\nfunction LoginForm() {\n  const {\n    register,      // connect input to RHF\n    handleSubmit,  // wraps onSubmit, prevents default, validates\n    watch,         // subscribe to field values\n    formState: { errors, isSubmitting },\n  } = useForm<Inputs>();\n\n  const onSubmit: SubmitHandler<Inputs> = async (data) => {\n    await login(data);\n  };\n\n  return (\n    <form onSubmit={handleSubmit(onSubmit)}>\n      <input type='email' {...register('email', {\n        required: 'Email required',\n        pattern: { value: /\\S+@\\S+/, message: 'Invalid email' },\n      })} />\n      {errors.email && <span>{errors.email.message}</span>}\n      <button disabled={isSubmitting}>Login</button>\n    </form>\n  );\n}\n```\n\n```\nRHF under the hood:\n  register() attaches ref + event listeners to input\n  Tracks values in internal ref (not state) → NO re-renders on type\n  Re-renders only on: submit, error state change, watch()\n  10x fewer renders than pure controlled form for large forms\n```\n\n## Form Validation Strategies\n\n```\nStrategy 1: Validate on submit only\n  Simple. No live error feedback.\n  Use for: short forms, good defaults.\n\nStrategy 2: Validate on blur (field touched)\n  Errors appear after user leaves field.\n  Less noisy than validate-on-change.\n\nStrategy 3: Validate on change\n  Real-time feedback. Most renders.\n  Use for: password strength, search autocomplete.\n\nZod schema validation (library):\n  const schema = z.object({\n    email: z.string().email(),\n    age:   z.number().min(18),\n  });\n  const result = schema.safeParse(formData);\n  if (!result.success) { /* result.error.flatten() */ }\n\nRHF + Zod resolver:\n  useForm({ resolver: zodResolver(schema) })\n  → automatic type inference + validation in one step\n```\n\n## Difficult Input Types\n\n```tsx\n// Checkbox\nconst [agreed, setAgreed] = useState(false);\n<input type='checkbox' checked={agreed} onChange={e => setAgreed(e.target.checked)} />\n//                      ^^^^^ not value!  ^^^^^^^^^^^^^^ .checked not .value\n\n// Select\nconst [role, setRole] = useState('user');\n<select value={role} onChange={e => setRole(e.target.value)}>\n  <option value='user'>User</option>\n  <option value='admin'>Admin</option>\n</select>\n\n// File input — always uncontrolled\n<input type='file' ref={fileRef} />\n// fileRef.current.files[0] on submit\n// Cannot set value on file input (browser security)\n```\n\n## Dynamic Fields (Field Arrays)\n\n```tsx\n// Problem: adding/removing fields in a form\nconst [items, setItems] = useState([{ name: '', qty: 1 }]);\n\nfunction addItem() {\n  setItems(prev => [...prev, { name: '', qty: 1 }]);\n}\n\nreturn items.map((item, i) => (\n  <div key={i}>  {/* ← ideally use stable id */}\n    <input value={item.name} onChange={e => {\n      setItems(prev => prev.map((it, j) =>\n        j === i ? { ...it, name: e.target.value } : it\n      ));\n    }} />\n  </div>\n));\n// RHF's useFieldArray is much cleaner for this pattern\n```\n\n## Common Pitfalls\n- Using `value` without `onChange` — React renders input as read-only (controlled, no setter)\n- Mixing `value` and `defaultValue` on the same input — undefined to defined transition (uncontrolled → controlled warning)\n- `e.target.value` vs `e.target.checked` for checkboxes\n- File inputs cannot be controlled — always use ref\n- Using array index as key for dynamic fields — reorder breaks input state\n\n## Connections\n- **react-state-effects** — useState drives controlled inputs; useReducer for complex form state\n- **ts-utility-types** — Partial/Required for form field types\n- **react-hooks** — useRef for uncontrolled inputs, custom hooks for form logic extraction",
+  "guide": "# React Forms\n\n## Controlled vs Uncontrolled \u2014 The Core Choice\n\n```\nControlled input \u2014 React owns the value:\n  <input value={state} onChange={e => setState(e.target.value)} />\n                \u25b2                      \u2502\n                \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n           React sets it            React reads it\n  Single source of truth = React state\n\nUncontrolled input \u2014 DOM owns the value:\n  <input ref={inputRef} defaultValue='initial' />\n  Value lives in the DOM, read via inputRef.current.value on submit\n  React doesn't track every keystroke\n```\n\n### When to use each\n\n```\nControlled:\n  \u2713 Real-time validation (error on every keystroke)\n  \u2713 Dependent fields (select A changes options for select B)\n  \u2713 Formatting as-you-type (phone number masking)\n  \u2713 Disable submit button until valid\n  \u2717 Many fields + fast typing = many re-renders\n\nUncontrolled:\n  \u2713 Simple forms \u2014 just need values on submit\n  \u2713 Integrating with non-React DOM libraries\n  \u2713 Large forms where per-keystroke renders are expensive\n  \u2717 Hard to validate in real-time\n```\n\n## Basic Controlled Form\n\n```tsx\nfunction LoginForm() {\n  const [email, setEmail] = useState('');\n  const [password, setPassword] = useState('');\n  const [errors, setErrors] = useState<Record<string, string>>({});\n\n  function validate() {\n    const errs: Record<string, string> = {};\n    if (!email.includes('@')) errs.email = 'Invalid email';\n    if (password.length < 8)  errs.password = 'Min 8 characters';\n    return errs;\n  }\n\n  async function handleSubmit(e: React.FormEvent) {\n    e.preventDefault();\n    const errs = validate();\n    if (Object.keys(errs).length > 0) { setErrors(errs); return; }\n    await login({ email, password });\n  }\n\n  return (\n    <form onSubmit={handleSubmit}>\n      <input type='email' value={email} onChange={e => setEmail(e.target.value)} />\n      {errors.email && <span>{errors.email}</span>}\n      <input type='password' value={password} onChange={e => setPassword(e.target.value)} />\n      {errors.password && <span>{errors.password}</span>}\n      <button type='submit'>Login</button>\n    </form>\n  );\n}\n```\n\n## Uncontrolled with useRef\n\n```tsx\nfunction SimpleSearchForm() {\n  const queryRef = useRef<HTMLInputElement>(null);\n\n  function handleSubmit(e: React.FormEvent) {\n    e.preventDefault();\n    const query = queryRef.current?.value ?? '';\n    doSearch(query);\n  }\n\n  return (\n    <form onSubmit={handleSubmit}>\n      <input ref={queryRef} defaultValue='' />\n      <button type='submit'>Search</button>\n    </form>\n  );\n  // No re-renders on every keystroke \u2014 input value lives in DOM\n}\n```\n\n## React Hook Form \u2014 controlled performance\n\nReact Hook Form uses uncontrolled inputs internally but provides a controlled-like API. It re-renders components only when necessary.\n\n```tsx\nimport { useForm, SubmitHandler } from 'react-hook-form';\n\ntype Inputs = { email: string; password: string };\n\nfunction LoginForm() {\n  const {\n    register,      // connect input to RHF\n    handleSubmit,  // wraps onSubmit, prevents default, validates\n    watch,         // subscribe to field values\n    formState: { errors, isSubmitting },\n  } = useForm<Inputs>();\n\n  const onSubmit: SubmitHandler<Inputs> = async (data) => {\n    await login(data);\n  };\n\n  return (\n    <form onSubmit={handleSubmit(onSubmit)}>\n      <input type='email' {...register('email', {\n        required: 'Email required',\n        pattern: { value: /\\S+@\\S+/, message: 'Invalid email' },\n      })} />\n      {errors.email && <span>{errors.email.message}</span>}\n      <button disabled={isSubmitting}>Login</button>\n    </form>\n  );\n}\n```\n\n```\nRHF under the hood:\n  register() attaches ref + event listeners to input\n  Tracks values in internal ref (not state) \u2192 NO re-renders on type\n  Re-renders only on: submit, error state change, watch()\n  10x fewer renders than pure controlled form for large forms\n```\n\n## Form Validation Strategies\n\n```\nStrategy 1: Validate on submit only\n  Simple. No live error feedback.\n  Use for: short forms, good defaults.\n\nStrategy 2: Validate on blur (field touched)\n  Errors appear after user leaves field.\n  Less noisy than validate-on-change.\n\nStrategy 3: Validate on change\n  Real-time feedback. Most renders.\n  Use for: password strength, search autocomplete.\n\nZod schema validation (library):\n  const schema = z.object({\n    email: z.string().email(),\n    age:   z.number().min(18),\n  });\n  const result = schema.safeParse(formData);\n  if (!result.success) { /* result.error.flatten() */ }\n\nRHF + Zod resolver:\n  useForm({ resolver: zodResolver(schema) })\n  \u2192 automatic type inference + validation in one step\n```\n\n## Difficult Input Types\n\n```tsx\n// Checkbox\nconst [agreed, setAgreed] = useState(false);\n<input type='checkbox' checked={agreed} onChange={e => setAgreed(e.target.checked)} />\n//                      ^^^^^ not value!  ^^^^^^^^^^^^^^ .checked not .value\n\n// Select\nconst [role, setRole] = useState('user');\n<select value={role} onChange={e => setRole(e.target.value)}>\n  <option value='user'>User</option>\n  <option value='admin'>Admin</option>\n</select>\n\n// File input \u2014 always uncontrolled\n<input type='file' ref={fileRef} />\n// fileRef.current.files[0] on submit\n// Cannot set value on file input (browser security)\n```\n\n## Dynamic Fields (Field Arrays)\n\n```tsx\n// Problem: adding/removing fields in a form\nconst [items, setItems] = useState([{ name: '', qty: 1 }]);\n\nfunction addItem() {\n  setItems(prev => [...prev, { name: '', qty: 1 }]);\n}\n\nreturn items.map((item, i) => (\n  <div key={i}>  {/* \u2190 ideally use stable id */}\n    <input value={item.name} onChange={e => {\n      setItems(prev => prev.map((it, j) =>\n        j === i ? { ...it, name: e.target.value } : it\n      ));\n    }} />\n  </div>\n));\n// RHF's useFieldArray is much cleaner for this pattern\n```\n\n## Common Pitfalls\n- Using `value` without `onChange` \u2014 React renders input as read-only (controlled, no setter)\n- Mixing `value` and `defaultValue` on the same input \u2014 undefined to defined transition (uncontrolled \u2192 controlled warning)\n- `e.target.value` vs `e.target.checked` for checkboxes\n- File inputs cannot be controlled \u2014 always use ref\n- Using array index as key for dynamic fields \u2014 reorder breaks input state\n\n## Connections\n- **react-state-effects** \u2014 useState drives controlled inputs; useReducer for complex form state\n- **ts-utility-types** \u2014 Partial/Required for form field types\n- **react-hooks** \u2014 useRef for uncontrolled inputs, custom hooks for form logic extraction",
   "questions": [
     {
       "id": "rfrm-q1",
@@ -15,12 +15,12 @@
       "prompt": "In a controlled input, which is the single source of truth for the input's value?",
       "choices": [
         "The browser DOM",
-        "React state — the value prop sets the input, onChange updates state",
+        "React state \u2014 the value prop sets the input, onChange updates state",
         "The form element",
         "A global variable"
       ],
       "answerIndex": 1,
-      "explanation": "Controlled input: React state sets the `value` prop. User types → onChange fires → setState updates → React re-renders → input shows new value. State is always the source of truth. The flow is cyclic: state → DOM → event → state.",
+      "explanation": "Controlled input: React state sets the `value` prop. User types \u2192 onChange fires \u2192 setState updates \u2192 React re-renders \u2192 input shows new value. State is always the source of truth. The flow is cyclic: state \u2192 DOM \u2192 event \u2192 state.",
       "tags": [
         "forms",
         "controlled-input"
@@ -32,7 +32,7 @@
       "prompt": "Setting `value` on an input without an `onChange` handler makes the input:",
       "choices": [
         "Editable with auto-save",
-        "Read-only — controlled with no way to update the value, so the user can't type in it",
+        "Read-only \u2014 controlled with no way to update the value, so the user can't type in it",
         "Uncontrolled",
         "Throws an error immediately"
       ],
@@ -55,7 +55,7 @@
         "When using TypeScript"
       ],
       "answerIndex": 1,
-      "explanation": "Uncontrolled inputs store their value in the DOM — no React state updates on each keystroke. You read `ref.current.value` on submit. Best for simple forms without live validation. React Hook Form uses this pattern internally for performance.",
+      "explanation": "Uncontrolled inputs store their value in the DOM \u2014 no React state updates on each keystroke. You read `ref.current.value` on submit. Best for simple forms without live validation. React Hook Form uses this pattern internally for performance.",
       "tags": [
         "forms",
         "uncontrolled-input",
@@ -87,7 +87,7 @@
       "prompt": "React Hook Form's main performance advantage over pure controlled forms is:",
       "choices": [
         "It's built with WebAssembly",
-        "It uses refs (uncontrolled) internally — the form only re-renders on validation changes, not on every keystroke",
+        "It uses refs (uncontrolled) internally \u2014 the form only re-renders on validation changes, not on every keystroke",
         "It skips validation entirely",
         "It requires less code"
       ],
@@ -123,12 +123,12 @@
       "prompt": "Why can't you control a file input with `value`?",
       "choices": [
         "React doesn't support file inputs",
-        "Browser security policy — you can read a selected file but cannot programmatically set a file input's value",
+        "Browser security policy \u2014 you can read a selected file but cannot programmatically set a file input's value",
         "File inputs use a different event name",
         "TypeScript doesn't allow it"
       ],
       "answerIndex": 1,
-      "explanation": "Browsers prevent scripts from setting a file input's value — it would be a security vulnerability (silently selecting files to upload without user action). File inputs must always be uncontrolled; access selected files via `ref.current.files` or from the change event.",
+      "explanation": "Browsers prevent scripts from setting a file input's value \u2014 it would be a security vulnerability (silently selecting files to upload without user action). File inputs must always be uncontrolled; access selected files via `ref.current.files` or from the change event.",
       "tags": [
         "forms",
         "file-input"
@@ -166,7 +166,7 @@
         "The form is submitted"
       ],
       "answerIndex": 1,
-      "explanation": "React tracks whether an input is controlled (has value prop) or uncontrolled. If `value` starts as a string then becomes `undefined`, React sees it switching from controlled to uncontrolled. Fix: always provide a fallback — `value={state ?? ''}` ensures the input stays controlled.",
+      "explanation": "React tracks whether an input is controlled (has value prop) or uncontrolled. If `value` starts as a string then becomes `undefined`, React sees it switching from controlled to uncontrolled. Fix: always provide a fallback \u2014 `value={state ?? ''}` ensures the input stays controlled.",
       "tags": [
         "forms",
         "controlled-input",
@@ -179,7 +179,7 @@
       "prompt": "When using Zod with React Hook Form (`zodResolver`), what is the key benefit?",
       "choices": [
         "Server-side validation",
-        "Single schema definition provides both TypeScript types AND runtime validation — no duplication",
+        "Single schema definition provides both TypeScript types AND runtime validation \u2014 no duplication",
         "Eliminates all re-renders",
         "Auto-generates form UI"
       ],
@@ -197,12 +197,12 @@
       "prompt": "To handle a 'dependent select' (choice in field A changes options in field B), you need:",
       "choices": [
         "Uncontrolled inputs only",
-        "Controlled inputs — watch field A's state to compute field B's options reactively",
+        "Controlled inputs \u2014 watch field A's state to compute field B's options reactively",
         "Two separate forms",
         "Context API"
       ],
       "answerIndex": 1,
-      "explanation": "Dependent fields require controlled inputs — you need to know field A's current value to compute field B's options. With uncontrolled inputs you'd have to read the DOM on every change. With RHF: use `watch('fieldA')` to subscribe to field A's value.",
+      "explanation": "Dependent fields require controlled inputs \u2014 you need to know field A's current value to compute field B's options. With uncontrolled inputs you'd have to read the DOM on every change. With RHF: use `watch('fieldA')` to subscribe to field A's value.",
       "tags": [
         "forms",
         "controlled-input",
@@ -215,8 +215,8 @@
       "prompt": "What does `handleSubmit(onSubmit)` from React Hook Form do that raw `onSubmit` doesn't?",
       "code": "<form onSubmit={handleSubmit(onSubmit)}>",
       "choices": [
-        "Nothing extra — it's the same",
-        "It runs all field validations, prevents default browser submit, and only calls your onSubmit if validation passes — passing the typed data object",
+        "Nothing extra \u2014 it's the same",
+        "It runs all field validations, prevents default browser submit, and only calls your onSubmit if validation passes \u2014 passing the typed data object",
         "It serializes form to JSON automatically",
         "It adds network retry logic"
       ],
@@ -234,12 +234,12 @@
       "prompt": "Why should you use a stable ID (not array index) as `key` for dynamic form fields?",
       "choices": [
         "IDs render faster",
-        "When fields are removed or reordered, index keys cause React to attach the wrong input state to the wrong field — the input at index 0 keeps its old value when items before it are deleted",
+        "When fields are removed or reordered, index keys cause React to attach the wrong input state to the wrong field \u2014 the input at index 0 keeps its old value when items before it are deleted",
         "Required by React Hook Form",
         "Required for form submission"
       ],
       "answerIndex": 1,
-      "explanation": "If items=[A,B,C] with keys [0,1,2] and you remove B: arr becomes [A,C] with keys [0,1]. React sees key=1 still present and maps it to C — but C was key=2. The internal state (input value, focus, cursor position) gets confused. Always generate stable IDs for dynamic list items.",
+      "explanation": "If items=[A,B,C] with keys [0,1,2] and you remove B: arr becomes [A,C] with keys [0,1]. React sees key=1 still present and maps it to C \u2014 but C was key=2. The internal state (input value, focus, cursor position) gets confused. Always generate stable IDs for dynamic list items.",
       "tags": [
         "forms",
         "keys",
@@ -252,7 +252,7 @@
       "prompt": "A `<select>` controlled by React state and bound to `e.target.value` initially shows the first option regardless of the state value. Why?",
       "choices": [
         "select needs defaultValue instead",
-        "The value prop on select must match one of the option values exactly — if state doesn't match any option, browser defaults to first option",
+        "The value prop on select must match one of the option values exactly \u2014 if state doesn't match any option, browser defaults to first option",
         "select elements are always uncontrolled",
         "onChange doesn't fire for select elements"
       ],
@@ -279,7 +279,7 @@
         1,
         3
       ],
-      "explanation": "RHF advantages: uncontrolled-based performance (A), built-in validation (B), schema validation adapters (D). It still requires JavaScript — it's a JavaScript library (C is false).",
+      "explanation": "RHF advantages: uncontrolled-based performance (A), built-in validation (B), schema validation adapters (D). It still requires JavaScript \u2014 it's a JavaScript library (C is false).",
       "tags": [
         "forms",
         "react-hook-form"
@@ -291,7 +291,7 @@
       "prompt": "What is `formState.isSubmitting` in React Hook Form?",
       "choices": [
         "True while the user is filling out the form",
-        "True while the async onSubmit function is executing — use to disable the submit button during the API call",
+        "True while the async onSubmit function is executing \u2014 use to disable the submit button during the API call",
         "True if there are validation errors",
         "True if the form has been touched"
       ],
@@ -309,7 +309,7 @@
       "prompt": "To reset a form to initial values after successful submission:",
       "choices": [
         "Unmount and remount the form",
-        "Call `reset()` from useForm() — resets all values to defaultValues and clears errors",
+        "Call `reset()` from useForm() \u2014 resets all values to defaultValues and clears errors",
         "Set each useState back to initial value manually",
         "Reload the page"
       ],
@@ -350,7 +350,7 @@
         "Adds a regex pattern to email"
       ],
       "answerIndex": 1,
-      "explanation": "`watch('email')` returns the live value of the field — and causes a re-render when it changes (unlike the default uncontrolled behavior). Use it when you need to read a field value to compute something else (like dependent options). Be careful: calling watch() without arguments watches ALL fields and re-renders on any change.",
+      "explanation": "`watch('email')` returns the live value of the field \u2014 and causes a re-render when it changes (unlike the default uncontrolled behavior). Use it when you need to read a field value to compute something else (like dependent options). Be careful: calling watch() without arguments watches ALL fields and re-renders on any change.",
       "tags": [
         "forms",
         "react-hook-form",
@@ -368,7 +368,7 @@
         "value is for server-side rendering only"
       ],
       "answerIndex": 1,
-      "explanation": "`defaultValue` tells the DOM what to start with — then the user can type freely, React doesn't interfere. `value` makes React control the input every render cycle. Using both together creates the 'switching between controlled and uncontrolled' warning.",
+      "explanation": "`defaultValue` tells the DOM what to start with \u2014 then the user can type freely, React doesn't interfere. `value` makes React control the input every render cycle. Using both together creates the 'switching between controlled and uncontrolled' warning.",
       "tags": [
         "forms",
         "controlled-input",
@@ -396,7 +396,7 @@
     },
     {
       "id": "rfrm-fc3",
-      "front": "File input — always uncontrolled",
+      "front": "File input \u2014 always uncontrolled",
       "back": "Browser security prevents setting file input value. Use ref. Read files via `ref.current.files` or `e.target.files` in onChange.",
       "tags": [
         "forms",
@@ -414,7 +414,7 @@
     },
     {
       "id": "rfrm-fc5",
-      "front": "Controlled→uncontrolled warning fix",
+      "front": "Controlled\u2192uncontrolled warning fix",
       "back": "Ensure value never becomes undefined: `value={state ?? ''}`. Transition from defined to undefined = React switches mode = warning.",
       "tags": [
         "forms",
@@ -455,17 +455,17 @@
     "checklist": [
       {
         "id": "c1",
-        "text": "Each step has its own Zod schema — validates only that step's fields on Next click",
+        "text": "Each step has its own Zod schema \u2014 validates only that step's fields on Next click",
         "weight": 1
       },
       {
         "id": "c2",
-        "text": "RHF with zodResolver per step — or single RHF instance with mode: 'onChange'",
+        "text": "RHF with zodResolver per step \u2014 or single RHF instance with mode: 'onChange'",
         "weight": 1
       },
       {
         "id": "c3",
-        "text": "Step state stored in parent component or useReducer — passed as defaultValues to each step",
+        "text": "Step state stored in parent component or useReducer \u2014 passed as defaultValues to each step",
         "weight": 1
       },
       {
@@ -475,15 +475,384 @@
       },
       {
         "id": "c5",
-        "text": "CVV: validated and submitted immediately — never stored in state after the API call completes (clear with reset())",
+        "text": "CVV: validated and submitted immediately \u2014 never stored in state after the API call completes (clear with reset())",
         "weight": 1
       }
     ],
     "hints": [
-      "One RHF instance at parent level with all fields — use trigger(['field1','field2']) to validate only step fields before advancing.",
+      "One RHF instance at parent level with all fields \u2014 use trigger(['field1','field2']) to validate only step fields before advancing.",
       "Or separate RHF per step, accumulate validated data in parent state.",
-      "prefill: async useEffect loads profile → call form.reset(profile) when data arrives.",
+      "prefill: async useEffect loads profile \u2192 call form.reset(profile) when data arrives.",
       "CVV: validate on step 2, include in submit payload, then reset payment fields via reset({...currentValues, cvv: ''})."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for React. Your scratch directory is pre-seeded with React sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for React Forms.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the React scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the React scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/react-lab",
+          "files": {
+            "App.tsx": "import { useState } from \"react\"\nexport function App() {\n  const [n, setN] = useState(0)\n  return <button onClick={() => setN(n + 1)}>{n}</button>\n}\n// TODO: extract hook\n",
+            "hooks.ts": "import { useEffect } from \"react\"\nexport function useTitle(t: string) {\n  useEffect(() => { document.title = t }, [t])\n}\n",
+            "package.json": "{\"name\":\"react-lab\",\"scripts\":{\"build\":\"vite build\"}}\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/react-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/react-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `App.tsx`.",
+            "expectCommand": "stat\\s+.*App\\.tsx"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `App.tsx` with `file`.",
+            "expectCommand": "^file\\s+.*App\\.tsx"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/react-lab",
+          "files": {
+            "App.tsx": "import { useState } from \"react\"\nexport function App() {\n  const [n, setN] = useState(0)\n  return <button onClick={() => setN(n + 1)}>{n}</button>\n}\n// TODO: extract hook\n",
+            "hooks.ts": "import { useEffect } from \"react\"\nexport function useTitle(t: string) {\n  useEffect(() => { document.title = t }, [t])\n}\n",
+            "package.json": "{\"name\":\"react-lab\",\"scripts\":{\"build\":\"vite build\"}}\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/react-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/react-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.tsx`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/react-lab/backup/log.tsx"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `App.tsx` to `backup/App.tsx.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/react-lab/backup/App.tsx.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.tsx` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/react-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/react-lab/backup/log.tsx"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/react-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search React Forms notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/react-lab",
+          "files": {
+            "App.tsx": "import { useState } from \"react\"\nexport function App() {\n  const [n, setN] = useState(0)\n  return <button onClick={() => setN(n + 1)}>{n}</button>\n}\n// TODO: extract hook\n",
+            "hooks.ts": "import { useEffect } from \"react\"\nexport function useTitle(t: string) {\n  useEffect(() => { document.title = t }, [t])\n}\n",
+            "package.json": "{\"name\":\"react-lab\",\"scripts\":{\"build\":\"vite build\"}}\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `App.tsx` with `cat`.",
+            "expectCommand": "cat\\s+.*App\\.tsx"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `App.tsx` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*App\\.tsx"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `App.tsx` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*App\\.tsx"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `App.tsx` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*App\\.tsx"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `App.tsx` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*App\\.tsx"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `React` in `App.tsx`.",
+            "expectCommand": "grep\\s+.*React.*App\\.tsx"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `react` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `React` in `App.tsx` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+React"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform React Forms files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/react-lab",
+          "files": {
+            "App.tsx": "import { useState } from \"react\"\nexport function App() {\n  const [n, setN] = useState(0)\n  return <button onClick={() => setN(n + 1)}>{n}</button>\n}\n// TODO: extract hook\n",
+            "hooks.ts": "import { useEffect } from \"react\"\nexport function useTitle(t: string) {\n  useEffect(() => { document.title = t }, [t])\n}\n",
+            "package.json": "{\"name\":\"react-lab\",\"scripts\":{\"build\":\"vite build\"}}\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"React practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/react-lab/note.txt",
+              "matches": "React"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/react-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat App.tsx` into `grep React`.",
+            "expectCommand": "cat\\s+.*App\\.tsx\\s*\\|\\s*grep\\s+.*React"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat App.tsx | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*App\\.tsx.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `App.tsx` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*App\\.tsx.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `React` with DONE in `App.tsx`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/React/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 React Forms \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/react-lab",
+          "files": {
+            "App.tsx": "import { useState } from \"react\"\nexport function App() {\n  const [n, setN] = useState(0)\n  return <button onClick={() => setN(n + 1)}>{n}</button>\n}\n// TODO: extract hook\n",
+            "hooks.ts": "import { useEffect } from \"react\"\nexport function useTitle(t: string) {\n  useEffect(() => { document.title = t }, [t])\n}\n",
+            "package.json": "{\"name\":\"react-lab\",\"scripts\":{\"build\":\"vite build\"}}\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/react-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/react-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `App.tsx` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*App\\.tsx"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/react-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.tsx` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.tsx"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

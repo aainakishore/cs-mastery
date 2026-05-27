@@ -7,7 +7,7 @@
   "prereqs": [
     "aws-practitioner"
   ],
-  "guide": "# AWS VPC & Networking — Build Your Network in the Cloud\n\n## Mental Model\nA VPC (Virtual Private Cloud) is your own isolated network inside AWS. Think of it as renting a section of a datacenter where you control all the networking rules.\n\n```\nAWS Region\n└── VPC (10.0.0.0/16 — 65,536 IPs)\n    ├── Availability Zone A\n    │   ├── Public Subnet  (10.0.1.0/24 — 256 IPs)  ← has route to Internet Gateway\n    │   └── Private Subnet (10.0.2.0/24 — 256 IPs)  ← no direct internet access\n    └── Availability Zone B\n        ├── Public Subnet  (10.0.3.0/24)\n        └── Private Subnet (10.0.4.0/24)\n```\n\n## Key VPC Components\n\n### Subnets\n```\nPublic subnet:  has a route to an Internet Gateway (0.0.0.0/0 → igw-xxx)\n                Resources get public IPs, reachable from internet\n\nPrivate subnet: no direct internet route\n                Resources have only private IPs\n                Need NAT Gateway to initiate outbound internet connections\n```\n\n### Internet Gateway (IGW)\n- Allows bidirectional internet traffic for public subnets\n- Attached to the VPC, not the subnet\n\n### NAT Gateway\n```\nPrivate subnet resource → NAT Gateway (in public subnet) → Internet\n                      ↑ outbound only — internet can't initiate connections to private resources\n```\nNAT Gateway costs money per hour + per GB transferred. Use NAT Instance (EC2) for dev environments to save cost.\n\n### Route Tables\n```\nPublic subnet route table:\n  10.0.0.0/16  → local     (all VPC traffic stays internal)\n  0.0.0.0/0    → igw-xxx   (everything else goes to internet)\n\nPrivate subnet route table:\n  10.0.0.0/16  → local\n  0.0.0.0/0    → nat-xxx   (outbound internet via NAT)\n```\n\n## Security Groups vs NACLs\n\n```\nSecurity Group:                      NACL (Network ACL):\n─────────────────────────────────    ─────────────────────────────\nStateful (tracks connections)        Stateless (no connection tracking)\nApplied at INSTANCE level            Applied at SUBNET level\nAllow rules only (no deny)           Allow AND deny rules\nEvaluates ALL rules before deciding  Processes rules in number order\nDefault: deny all in, allow all out  Default: allow all in and out\n```\n\n### Security Group example\n```\nWeb server SG:\n  Inbound:  TCP 80, 443 from 0.0.0.0/0  (public HTTP/S)\n  Inbound:  TCP 22 from 10.0.0.0/16     (SSH from VPC only)\n  Outbound: All traffic (default)\n\nDB server SG:\n  Inbound:  TCP 5432 from web-server-sg  (only from web servers)\n  Outbound: All traffic\n```\n**Security group chaining:** Reference other SGs as source/destination. The DB SG accepts traffic FROM the web server SG — no IP addresses needed. Scales automatically.\n\n### NACL use case\nNACLs are useful for BLOCKING specific IPs (explicit deny):\n```\nNACL Rule 100: DENY TCP from 1.2.3.4/32 to any port  ← block attacker IP\nNACL Rule 200: ALLOW all inbound\n```\n\n## VPC Flow Logs\nCapture info about IP traffic going to/from network interfaces. Published to CloudWatch Logs or S3.\n```\nFormat: version account-id interface-id srcaddr dstaddr srcport dstport protocol packets bytes\nUsage:  Security auditing, traffic analysis, troubleshooting\n```\n\n## VPC Peering — Connect Two VPCs\n```\nVPC A (10.0.0.0/16) ←→ VPC A-B peering ←→ VPC B (172.16.0.0/16)\n```\n- No transitive peering: A↔B and B↔C doesn't mean A↔C\n- CIDR ranges must not overlap\n- Works cross-account and cross-region\n\n## AWS PrivateLink — Service Endpoints\nAccess AWS services (S3, DynamoDB) without going through the internet:\n```\nEC2 in private subnet → VPC Endpoint (Gateway type) → S3\n                      ↑ traffic stays within AWS network — faster, no NAT Gateway cost\n```\nInterface endpoints (Powered by PrivateLink): put an ENI in your subnet for services like SSM, Secrets Manager, etc.\n\n## Bastion Host Pattern\n```\nDeveloper (internet) → Bastion Host (public subnet, SSH allowed)\n                              → Private EC2 (private subnet, SSH from bastion only)\n```\nThe bastion is the only instance with a public IP. Everything else is private.\n\n## Common Patterns\n\n### 3-Tier Architecture\n```\nInternet → ALB (public subnets, AZ A+B)\n               → Web servers (private subnets, AZ A+B)\n                    → RDS (private subnets, isolated, AZ A+B)\n```\nEach tier has its own security group with rules only allowing traffic from the tier above.\n\n### VPN/Direct Connect\n```\nCorporate network ←→ VPN Gateway (encrypted tunnel over internet) ←→ VPC\nCorporate network ←→ Direct Connect (dedicated fiber, 1-10Gbps) ←→ VPC\n```\n\n## Common Pitfalls\n- **Overlapping CIDR blocks in peered VPCs**: peering fails if CIDRs overlap. Plan IP space early.\n- **Missing outbound rules on security groups**: default allows all outbound — explicitly restrict for sensitive instances.\n- **Using a single AZ**: design subnets and resources across at least 2 AZs for high availability.\n- **Forgetting ephemeral ports in NACLs**: NACLs are stateless. Return traffic uses ephemeral ports (1024-65535) — your NACL must allow outbound 1024-65535.\n- **One NAT Gateway for multi-AZ**: if the AZ with your NAT Gateway goes down, all private subnets lose internet access. Use one NAT Gateway per AZ.\n\n## Connections\n- `aws-practitioner` — foundational: VPC overview, regions, AZs\n- `cloud-fundamentals` — IaaS networking concepts\n- `security-fundamentals` — defense in depth, network security layers\n- `system-design-fundamentals` — network topology affects system design\n",
+  "guide": "# AWS VPC & Networking \u2014 Build Your Network in the Cloud\n\n## Mental Model\nA VPC (Virtual Private Cloud) is your own isolated network inside AWS. Think of it as renting a section of a datacenter where you control all the networking rules.\n\n```\nAWS Region\n\u2514\u2500\u2500 VPC (10.0.0.0/16 \u2014 65,536 IPs)\n    \u251c\u2500\u2500 Availability Zone A\n    \u2502   \u251c\u2500\u2500 Public Subnet  (10.0.1.0/24 \u2014 256 IPs)  \u2190 has route to Internet Gateway\n    \u2502   \u2514\u2500\u2500 Private Subnet (10.0.2.0/24 \u2014 256 IPs)  \u2190 no direct internet access\n    \u2514\u2500\u2500 Availability Zone B\n        \u251c\u2500\u2500 Public Subnet  (10.0.3.0/24)\n        \u2514\u2500\u2500 Private Subnet (10.0.4.0/24)\n```\n\n## Key VPC Components\n\n### Subnets\n```\nPublic subnet:  has a route to an Internet Gateway (0.0.0.0/0 \u2192 igw-xxx)\n                Resources get public IPs, reachable from internet\n\nPrivate subnet: no direct internet route\n                Resources have only private IPs\n                Need NAT Gateway to initiate outbound internet connections\n```\n\n### Internet Gateway (IGW)\n- Allows bidirectional internet traffic for public subnets\n- Attached to the VPC, not the subnet\n\n### NAT Gateway\n```\nPrivate subnet resource \u2192 NAT Gateway (in public subnet) \u2192 Internet\n                      \u2191 outbound only \u2014 internet can't initiate connections to private resources\n```\nNAT Gateway costs money per hour + per GB transferred. Use NAT Instance (EC2) for dev environments to save cost.\n\n### Route Tables\n```\nPublic subnet route table:\n  10.0.0.0/16  \u2192 local     (all VPC traffic stays internal)\n  0.0.0.0/0    \u2192 igw-xxx   (everything else goes to internet)\n\nPrivate subnet route table:\n  10.0.0.0/16  \u2192 local\n  0.0.0.0/0    \u2192 nat-xxx   (outbound internet via NAT)\n```\n\n## Security Groups vs NACLs\n\n```\nSecurity Group:                      NACL (Network ACL):\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500    \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nStateful (tracks connections)        Stateless (no connection tracking)\nApplied at INSTANCE level            Applied at SUBNET level\nAllow rules only (no deny)           Allow AND deny rules\nEvaluates ALL rules before deciding  Processes rules in number order\nDefault: deny all in, allow all out  Default: allow all in and out\n```\n\n### Security Group example\n```\nWeb server SG:\n  Inbound:  TCP 80, 443 from 0.0.0.0/0  (public HTTP/S)\n  Inbound:  TCP 22 from 10.0.0.0/16     (SSH from VPC only)\n  Outbound: All traffic (default)\n\nDB server SG:\n  Inbound:  TCP 5432 from web-server-sg  (only from web servers)\n  Outbound: All traffic\n```\n**Security group chaining:** Reference other SGs as source/destination. The DB SG accepts traffic FROM the web server SG \u2014 no IP addresses needed. Scales automatically.\n\n### NACL use case\nNACLs are useful for BLOCKING specific IPs (explicit deny):\n```\nNACL Rule 100: DENY TCP from 1.2.3.4/32 to any port  \u2190 block attacker IP\nNACL Rule 200: ALLOW all inbound\n```\n\n## VPC Flow Logs\nCapture info about IP traffic going to/from network interfaces. Published to CloudWatch Logs or S3.\n```\nFormat: version account-id interface-id srcaddr dstaddr srcport dstport protocol packets bytes\nUsage:  Security auditing, traffic analysis, troubleshooting\n```\n\n## VPC Peering \u2014 Connect Two VPCs\n```\nVPC A (10.0.0.0/16) \u2190\u2192 VPC A-B peering \u2190\u2192 VPC B (172.16.0.0/16)\n```\n- No transitive peering: A\u2194B and B\u2194C doesn't mean A\u2194C\n- CIDR ranges must not overlap\n- Works cross-account and cross-region\n\n## AWS PrivateLink \u2014 Service Endpoints\nAccess AWS services (S3, DynamoDB) without going through the internet:\n```\nEC2 in private subnet \u2192 VPC Endpoint (Gateway type) \u2192 S3\n                      \u2191 traffic stays within AWS network \u2014 faster, no NAT Gateway cost\n```\nInterface endpoints (Powered by PrivateLink): put an ENI in your subnet for services like SSM, Secrets Manager, etc.\n\n## Bastion Host Pattern\n```\nDeveloper (internet) \u2192 Bastion Host (public subnet, SSH allowed)\n                              \u2192 Private EC2 (private subnet, SSH from bastion only)\n```\nThe bastion is the only instance with a public IP. Everything else is private.\n\n## Common Patterns\n\n### 3-Tier Architecture\n```\nInternet \u2192 ALB (public subnets, AZ A+B)\n               \u2192 Web servers (private subnets, AZ A+B)\n                    \u2192 RDS (private subnets, isolated, AZ A+B)\n```\nEach tier has its own security group with rules only allowing traffic from the tier above.\n\n### VPN/Direct Connect\n```\nCorporate network \u2190\u2192 VPN Gateway (encrypted tunnel over internet) \u2190\u2192 VPC\nCorporate network \u2190\u2192 Direct Connect (dedicated fiber, 1-10Gbps) \u2190\u2192 VPC\n```\n\n## Common Pitfalls\n- **Overlapping CIDR blocks in peered VPCs**: peering fails if CIDRs overlap. Plan IP space early.\n- **Missing outbound rules on security groups**: default allows all outbound \u2014 explicitly restrict for sensitive instances.\n- **Using a single AZ**: design subnets and resources across at least 2 AZs for high availability.\n- **Forgetting ephemeral ports in NACLs**: NACLs are stateless. Return traffic uses ephemeral ports (1024-65535) \u2014 your NACL must allow outbound 1024-65535.\n- **One NAT Gateway for multi-AZ**: if the AZ with your NAT Gateway goes down, all private subnets lose internet access. Use one NAT Gateway per AZ.\n\n## Connections\n- `aws-practitioner` \u2014 foundational: VPC overview, regions, AZs\n- `cloud-fundamentals` \u2014 IaaS networking concepts\n- `security-fundamentals` \u2014 defense in depth, network security layers\n- `system-design-fundamentals` \u2014 network topology affects system design\n",
   "questions": [
     {
       "id": "vpc-q1",
@@ -15,7 +15,7 @@
       "prompt": "What makes a subnet 'public' in AWS?",
       "choices": [
         "It has a public IP assigned to every instance",
-        "It has a route in its route table pointing to an Internet Gateway (0.0.0.0/0 → igw)",
+        "It has a route in its route table pointing to an Internet Gateway (0.0.0.0/0 \u2192 igw)",
         "It has less security restrictions",
         "It's in a specific AWS region"
       ],
@@ -79,10 +79,10 @@
     {
       "id": "vpc-q5",
       "type": "mcq",
-      "prompt": "Does VPC peering support transitive routing (A↔B and B↔C means A↔C)?",
+      "prompt": "Does VPC peering support transitive routing (A\u2194B and B\u2194C means A\u2194C)?",
       "choices": [
         "Yes",
-        "No — transitive routing is not supported. Each pair needs its own peering connection.",
+        "No \u2014 transitive routing is not supported. Each pair needs its own peering connection.",
         "Only in the same region",
         "Only with Transit Gateway"
       ],
@@ -103,7 +103,7 @@
         "A VPN connection"
       ],
       "answerIndex": 1,
-      "explanation": "Gateway VPC Endpoints (free) route S3 and DynamoDB traffic within AWS network — no internet, no NAT Gateway, faster and cheaper.",
+      "explanation": "Gateway VPC Endpoints (free) route S3 and DynamoDB traffic within AWS network \u2014 no internet, no NAT Gateway, faster and cheaper.",
       "tags": [
         "vpc-endpoints"
       ]
@@ -153,7 +153,7 @@
         "DNS names only"
       ],
       "answerIndex": 1,
-      "explanation": "Referencing another SG as source means 'allow traffic from any instance that has this SG attached'. This is more maintainable than IP ranges — as instances are replaced, the SG reference automatically covers them.",
+      "explanation": "Referencing another SG as source means 'allow traffic from any instance that has this SG attached'. This is more maintainable than IP ranges \u2014 as instances are replaced, the SG reference automatically covers them.",
       "tags": [
         "security-groups"
       ]
@@ -164,12 +164,12 @@
       "prompt": "What does a NACL rule with action DENY do that a Security Group cannot?",
       "choices": [
         "Nothing extra",
-        "Explicitly block specific IPs — Security Groups can only ALLOW traffic (implicit deny for everything else)",
+        "Explicitly block specific IPs \u2014 Security Groups can only ALLOW traffic (implicit deny for everything else)",
         "Encrypt traffic",
         "Log traffic"
       ],
       "answerIndex": 1,
-      "explanation": "Security Groups have no deny rules — they allow or implicitly deny. NACLs can explicitly deny specific IP ranges, useful for blocking known malicious IPs.",
+      "explanation": "Security Groups have no deny rules \u2014 they allow or implicitly deny. NACLs can explicitly deny specific IP ranges, useful for blocking known malicious IPs.",
       "tags": [
         "nacl",
         "security-groups"
@@ -203,7 +203,7 @@
         "A VPN connection"
       ],
       "answerIndex": 2,
-      "explanation": "Private subnet → outbound internet: need NAT Gateway in public subnet, and route `0.0.0.0/0 → nat-gateway` in the private subnet's route table.",
+      "explanation": "Private subnet \u2192 outbound internet: need NAT Gateway in public subnet, and route `0.0.0.0/0 \u2192 nat-gateway` in the private subnet's route table.",
       "tags": [
         "nat-gateway",
         "routing"
@@ -258,7 +258,7 @@
         "NACLs don't support TCP"
       ],
       "answerIndex": 1,
-      "explanation": "A client connects on port 443 → your server responds from port 443 to the client's ephemeral port (e.g., 54321). Your outbound NACL must allow 1024-65535 for this to work.",
+      "explanation": "A client connects on port 443 \u2192 your server responds from port 443 to the client's ephemeral port (e.g., 54321). Your outbound NACL must allow 1024-65535 for this to work.",
       "tags": [
         "nacl",
         "stateless"
@@ -270,7 +270,7 @@
       "prompt": "What is the 3-tier architecture pattern in AWS VPC?",
       "choices": [
         "3 VPCs connected by peering",
-        "Web tier (public ALB) → App tier (private EC2) → Data tier (private RDS), each in different subnets with SGs allowing traffic only from the tier above",
+        "Web tier (public ALB) \u2192 App tier (private EC2) \u2192 Data tier (private RDS), each in different subnets with SGs allowing traffic only from the tier above",
         "3 availability zones only",
         "3 regions"
       ],
@@ -292,7 +292,7 @@
         "Direct Connect uses the internet"
       ],
       "answerIndex": 1,
-      "explanation": "Direct Connect: physical fiber from your datacenter to AWS — predictable bandwidth and latency. VPN: encrypted IPsec tunnel over internet — cheaper but variable performance.",
+      "explanation": "Direct Connect: physical fiber from your datacenter to AWS \u2014 predictable bandwidth and latency. VPN: encrypted IPsec tunnel over internet \u2014 cheaper but variable performance.",
       "tags": [
         "direct-connect",
         "vpn"
@@ -304,12 +304,12 @@
       "prompt": "What is an Elastic Network Interface (ENI)?",
       "choices": [
         "A physical network card",
-        "A virtual network interface attachable to EC2 instances — has a private IP, optional public IP, security groups, and MAC address",
+        "A virtual network interface attachable to EC2 instances \u2014 has a private IP, optional public IP, security groups, and MAC address",
         "A DNS entry",
         "A load balancer"
       ],
       "answerIndex": 1,
-      "explanation": "An ENI is a virtual NIC. You can attach multiple ENIs to an EC2 instance (for multiple IPs/SGs). ENIs can be moved between instances, preserving IP and MAC — useful for failover.",
+      "explanation": "An ENI is a virtual NIC. You can attach multiple ENIs to an EC2 instance (for multiple IPs/SGs). ENIs can be moved between instances, preserving IP and MAC \u2014 useful for failover.",
       "tags": [
         "eni",
         "networking"
@@ -321,7 +321,7 @@
       "prompt": "Can two VPCs with overlapping CIDR blocks be peered?",
       "choices": [
         "Yes",
-        "No — overlapping CIDRs cause routing ambiguity and peering will fail",
+        "No \u2014 overlapping CIDRs cause routing ambiguity and peering will fail",
         "Yes, with a NAT Gateway between them",
         "Yes, if they are in different regions"
       ],
@@ -337,7 +337,7 @@
       "type": "multi",
       "prompt": "Which statements about Security Groups are true?",
       "choices": [
-        "Stateful — return traffic is automatically allowed",
+        "Stateful \u2014 return traffic is automatically allowed",
         "Applied at the instance/ENI level",
         "Support both allow and deny rules",
         "Multiple SGs can be attached to one instance",
@@ -348,7 +348,7 @@
         1,
         3
       ],
-      "explanation": "SGs are stateful (0 true), instance-level (1 true), support only allow rules (2 false — NACLs do deny), multiple SGs allowed per instance (3 true), all rules evaluated at once — no ordering (4 false).",
+      "explanation": "SGs are stateful (0 true), instance-level (1 true), support only allow rules (2 false \u2014 NACLs do deny), multiple SGs allowed per instance (3 true), all rules evaluated at once \u2014 no ordering (4 false).",
       "tags": [
         "security-groups"
       ]
@@ -358,14 +358,14 @@
     {
       "id": "vpc-fc1",
       "front": "Public vs Private subnet",
-      "back": "Public: route table has 0.0.0.0/0 → Internet Gateway. Resources can have public IPs. Private: no IGW route. Outbound internet via NAT Gateway only.",
+      "back": "Public: route table has 0.0.0.0/0 \u2192 Internet Gateway. Resources can have public IPs. Private: no IGW route. Outbound internet via NAT Gateway only.",
       "tags": [
         "subnets"
       ]
     },
     {
       "id": "vpc-fc2",
-      "front": "Security Group vs NACL — stateful vs stateless",
+      "front": "Security Group vs NACL \u2014 stateful vs stateless",
       "back": "SG: stateful (return traffic auto-allowed), instance-level, allow only. NACL: stateless (must allow return traffic explicitly), subnet-level, allow + deny.",
       "tags": [
         "security-groups",
@@ -383,7 +383,7 @@
     {
       "id": "vpc-fc4",
       "front": "VPC Peering limitation",
-      "back": "Non-transitive. A↔B and B↔C does NOT mean A↔C. No overlapping CIDRs. Use AWS Transit Gateway for hub-and-spoke with transitive routing.",
+      "back": "Non-transitive. A\u2194B and B\u2194C does NOT mean A\u2194C. No overlapping CIDRs. Use AWS Transit Gateway for hub-and-spoke with transitive routing.",
       "tags": [
         "vpc-peering"
       ]
@@ -415,7 +415,7 @@
     {
       "id": "vpc-fc8",
       "front": "3-tier VPC architecture",
-      "back": "ALB (public subnets) → App EC2 (private, allowed from ALB SG) → RDS (private isolated, allowed from App SG). Each tier has its own SG allowing only the tier above.",
+      "back": "ALB (public subnets) \u2192 App EC2 (private, allowed from ALB SG) \u2192 RDS (private isolated, allowed from App SG). Each tier has its own SG allowing only the tier above.",
       "tags": [
         "architecture"
       ]
@@ -453,8 +453,377 @@
     "hints": [
       "CIDR: VPC 10.0.0.0/16. Public: /24 each. Private app: /22 (more IPs for scaling). Private DB: /24.",
       "ALB SG: allow 80/443 from 0.0.0.0/0. App SG: allow 8080 from ALB SG. RDS SG: allow 5432 from App SG only.",
-      "2 NAT Gateways (one per AZ). Private subnets route to their AZ's NAT. ~$64/month each — weigh against HA requirement.",
+      "2 NAT Gateways (one per AZ). Private subnets route to their AZ's NAT. ~$64/month each \u2014 weigh against HA requirement.",
       "VPC Endpoint for S3/ECR eliminates NAT Gateway data transfer costs and keeps traffic in AWS network. Essential for CI/CD pulling large container images."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for AWS. Your scratch directory is pre-seeded with AWS sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for AWS VPC & Networking.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the AWS scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the AWS scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/aws-lab",
+          "files": {
+            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
+            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
+            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/aws-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/aws-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `cloudformation.yml`.",
+            "expectCommand": "stat\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `cloudformation.yml` with `file`.",
+            "expectCommand": "^file\\s+.*cloudformation\\.yml"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/aws-lab",
+          "files": {
+            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
+            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
+            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/aws-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/aws-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.yml`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/aws-lab/backup/log.yml"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `cloudformation.yml` to `backup/cloudformation.yml.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/aws-lab/backup/cloudformation.yml.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.yml` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/aws-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/aws-lab/backup/log.yml"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/aws-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search AWS VPC & Networking notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/aws-lab",
+          "files": {
+            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
+            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
+            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `cloudformation.yml` with `cat`.",
+            "expectCommand": "cat\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `cloudformation.yml` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `cloudformation.yml` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `cloudformation.yml` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `cloudformation.yml` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `AWS` in `cloudformation.yml`.",
+            "expectCommand": "grep\\s+.*AWS.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `aws` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `AWS` in `cloudformation.yml` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+AWS"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform AWS VPC & Networking files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/aws-lab",
+          "files": {
+            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
+            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
+            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"AWS practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/aws-lab/note.txt",
+              "matches": "AWS"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/aws-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat cloudformation.yml` into `grep AWS`.",
+            "expectCommand": "cat\\s+.*cloudformation\\.yml\\s*\\|\\s*grep\\s+.*AWS"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat cloudformation.yml | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `cloudformation.yml` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `AWS` with DONE in `cloudformation.yml`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/AWS/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 AWS VPC & Networking \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/aws-lab",
+          "files": {
+            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
+            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
+            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/aws-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/aws-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `cloudformation.yml` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/aws-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.yml` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.yml"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

@@ -7,20 +7,20 @@
   "prereqs": [
     "prompting-fundamentals"
   ],
-  "guide": "# Advanced Prompt Engineering\n\n## Beyond Basic Prompting\n\nBasic prompting: 'Summarise this text.'\nAdvanced prompting: structured outputs, function calling, chain-of-thought,\nDSPy optimisation, and systematic evaluation.\n\nThe difference matters at scale: a poorly designed prompt wastes tokens,\nreturns unparseable output, and fails silently.\n\n---\n\n## Structured Outputs / JSON Mode\n\n```\nPROBLEM: LLM returns free text. Your code needs JSON.\n\nBad approach:  'Return JSON with name, age, email'\n  LLM might return: 'Sure! Here is the JSON: {\"name\": ...'\n  Or: 'name: Alice, age: 30'  (not JSON)\n  Or: JSON buried in a paragraph\n\nSOLUTION 1: JSON mode (OpenAI, Anthropic, Gemini)\n  response_format={ 'type': 'json_object' }\n  LLM constrained to output valid JSON only.\n  Still need to tell model WHAT JSON structure to output!\n\nSOLUTION 2: Structured output with schema (OpenAI GPT-4o, Jun 2024+)\n  response_format=Person.model_json_schema()  # Pydantic schema\n  Guaranteed to match your schema exactly.\n  Uses constrained decoding — model can ONLY generate tokens that form valid schema.\n\nSOLUTION 3: Instructor library (Python)\n  from pydantic import BaseModel\n  from instructor import patch\n  from openai import OpenAI\n\n  class Person(BaseModel):\n      name: str\n      age: int\n      email: str\n\n  client = patch(OpenAI())\n  person = client.chat.completions.create(\n      model='gpt-4o-mini',\n      response_model=Person,\n      messages=[{'role': 'user', 'content': 'Alice is 30, alice@example.com'}]\n  )\n  print(person.name)  # 'Alice'  — typed Python object, not JSON string\n```\n\n---\n\n## Function Calling (Tool Use)\n\n```\nCONCEPT: Tell the LLM about tools it can use.\nLLM decides WHEN to call a tool and with WHAT arguments.\nYour code executes the actual tool, returns results to LLM.\n\nFlow:\n  User: 'What is the weather in Tokyo and Paris?'\n  LLM: [decides to call get_weather('Tokyo') and get_weather('Paris')]\n  Your code: calls real weather API for both cities\n  Your code: returns results to LLM\n  LLM: synthesises response: 'Tokyo is 22°C, Paris is 15°C'\n\nOpenAI tool definition:\n  tools = [\n    {\n      'type': 'function',\n      'function': {\n        'name': 'get_weather',\n        'description': 'Get current weather for a city',\n        'parameters': {\n          'type': 'object',\n          'properties': {\n            'city': {'type': 'string', 'description': 'City name'},\n            'units': {'type': 'string', 'enum': ['celsius', 'fahrenheit']}\n          },\n          'required': ['city']\n        }\n      }\n    }\n  ]\n\nKey insight: LLM never actually executes the function.\nIt returns structured JSON specifying WHAT to call.\nYou execute it and send result back in a follow-up message.\n```\n\n---\n\n## Chain-of-Thought and Reasoning Strategies\n\n```\nZERO-SHOT CoT: add 'Let's think step by step'\n  Works for: math, logic, multi-step problems\n  Without CoT: LLM guesses answer directly\n  With CoT: LLM reasons aloud then answers — significantly better accuracy\n\nFEW-SHOT CoT: provide examples with reasoning\n  Q: If John has 5 apples and gives 2 to Mary...\n  A: [reasoning] John starts with 5. Gives 2. 5-2=3. Answer: 3\n  Now ask your question. LLM follows the reasoning format.\n\nSELF-CONSISTENCY: sample same question multiple times\n  Run same prompt 5 times with temperature>0\n  Take majority vote on final answer\n  Improves accuracy by 10-20% for reasoning tasks\n\nTREE OF THOUGHTS (ToT):\n  Instead of one chain, explore multiple reasoning paths simultaneously\n  Prune bad branches, continue promising ones\n  Expensive but better for complex planning problems\n\nREACT (Reason + Act):\n  Thought: I need to find X\n  Action: search[X]\n  Observation: [result]\n  Thought: Now I know X, I need to find Y\n  ... repeat until answer found\n  Used in agents for tool use with reasoning\n```\n\n---\n\n## DSPy — Programmatic Prompt Optimisation\n\n```\nPROBLEM: Prompts are brittle. Switching model = rewrite prompts.\n         Improve accuracy = manually tweak wording for hours.\n\nDSPy (Stanford, 2024): treat prompts as programs, not strings.\n  Define: WHAT you want (signature)\n  Define: HOW to evaluate it (metric)\n  DSPy: automatically optimises the prompt + few-shot examples\n\nDSPy signature:\n  class QA(dspy.Signature):\n      question: str = dspy.InputField()\n      answer: str = dspy.OutputField(desc='short factual answer')\n\nDSPy module:\n  class RAGAnswerer(dspy.Module):\n      def __init__(self):\n          self.retrieve = dspy.Retrieve(k=3)\n          self.generate = dspy.ChainOfThought(QA)\n\n      def forward(self, question):\n          context = self.retrieve(question)\n          return self.generate(context=context, question=question)\n\nOptimise:\n  optimizer = dspy.BootstrapFewShot(metric=exact_match, max_labeled=10)\n  compiled = optimizer.compile(RAGAnswerer(), trainset=train_examples)\n  # DSPy automatically finds best few-shot examples and instruction\n\nModel switch: change dspy.settings.configure(lm=new_model)\nSame program, new model — prompts auto-adapt.\n```\n\n---\n\n## Prompt Design Patterns\n\n```\nROLE PROMPTING:\n  'You are an expert SQL query optimiser with 10 years of PostgreSQL experience.'\n  Sets LLM persona, improves domain-specific output quality.\n\nDELIMITERS:\n  Use XML tags to separate instructions from content:\n  'Summarise the article between <article> tags.'\n  '<article>{user_content}</article>'\n  Prevents prompt injection: user can't escape their content block.\n\nCHAIN PROMPTS:\n  Split complex task into smaller prompts:\n  Prompt 1: Extract requirements from spec → JSON\n  Prompt 2: Given requirements JSON, draft test cases → JSON\n  Prompt 3: Given test cases JSON, write code\n  More reliable than one 'do everything' mega-prompt.\n\nOUTPUT FORMAT SPECIFICATION:\n  'Respond ONLY with a JSON object with keys: summary, sentiment, keywords[]'\n  'Do not include any text before or after the JSON.'\n  Explicit format = parseable output.\n\nTEMPERATURE GUIDE:\n  0.0: deterministic, same output each time (facts, structured data, code)\n  0.7: balanced (general question answering)\n  1.0: creative, varied (brainstorming, creative writing)\n  1.5+: random/experimental (usually too noisy)\n```\n\n---\n\n## Mind Map\n\n```\nADVANCED PROMPT ENGINEERING\n|\n+-- STRUCTURED OUTPUT\n|   +-- JSON mode (constrained generation)\n|   +-- Pydantic + Instructor\n|   +-- OpenAI structured outputs (schema enforcement)\n|\n+-- FUNCTION CALLING\n|   +-- Define tools as JSON schemas\n|   +-- LLM decides when/what to call\n|   +-- You execute, return result to LLM\n|\n+-- REASONING\n|   +-- CoT: 'let's think step by step'\n|   +-- Self-consistency (majority vote)\n|   +-- ReAct (reason + tool use)\n|\n+-- DSPY\n|   +-- Signatures (type-annotated I/O)\n|   +-- Modules (combine signatures)\n|   +-- Optimisers (auto few-shot)\n|\n+-- PATTERNS\n    +-- Role prompting\n    +-- XML delimiters (prevent injection)\n    +-- Chain prompts (split complex tasks)\n    +-- Temperature control\n```\n\n---\n\n## References\n\n### Videos\n- **Prompt Engineering Guide** by DAIR.AI: https://www.youtube.com/watch?v=dOxUroR57xs\n- **DSPy Framework** by the creators: https://www.youtube.com/watch?v=41EfOY0Ldkc\n\n### Articles\n- **Prompt Engineering Guide**: https://www.promptingguide.ai/\n- **DSPy docs**: https://dspy-docs.vercel.app/\n- **OpenAI Cookbook**: https://cookbook.openai.com/",
+  "guide": "# Advanced Prompt Engineering\n\n## Beyond Basic Prompting\n\nBasic prompting: 'Summarise this text.'\nAdvanced prompting: structured outputs, function calling, chain-of-thought,\nDSPy optimisation, and systematic evaluation.\n\nThe difference matters at scale: a poorly designed prompt wastes tokens,\nreturns unparseable output, and fails silently.\n\n---\n\n## Structured Outputs / JSON Mode\n\n```\nPROBLEM: LLM returns free text. Your code needs JSON.\n\nBad approach:  'Return JSON with name, age, email'\n  LLM might return: 'Sure! Here is the JSON: {\"name\": ...'\n  Or: 'name: Alice, age: 30'  (not JSON)\n  Or: JSON buried in a paragraph\n\nSOLUTION 1: JSON mode (OpenAI, Anthropic, Gemini)\n  response_format={ 'type': 'json_object' }\n  LLM constrained to output valid JSON only.\n  Still need to tell model WHAT JSON structure to output!\n\nSOLUTION 2: Structured output with schema (OpenAI GPT-4o, Jun 2024+)\n  response_format=Person.model_json_schema()  # Pydantic schema\n  Guaranteed to match your schema exactly.\n  Uses constrained decoding \u2014 model can ONLY generate tokens that form valid schema.\n\nSOLUTION 3: Instructor library (Python)\n  from pydantic import BaseModel\n  from instructor import patch\n  from openai import OpenAI\n\n  class Person(BaseModel):\n      name: str\n      age: int\n      email: str\n\n  client = patch(OpenAI())\n  person = client.chat.completions.create(\n      model='gpt-4o-mini',\n      response_model=Person,\n      messages=[{'role': 'user', 'content': 'Alice is 30, alice@example.com'}]\n  )\n  print(person.name)  # 'Alice'  \u2014 typed Python object, not JSON string\n```\n\n---\n\n## Function Calling (Tool Use)\n\n```\nCONCEPT: Tell the LLM about tools it can use.\nLLM decides WHEN to call a tool and with WHAT arguments.\nYour code executes the actual tool, returns results to LLM.\n\nFlow:\n  User: 'What is the weather in Tokyo and Paris?'\n  LLM: [decides to call get_weather('Tokyo') and get_weather('Paris')]\n  Your code: calls real weather API for both cities\n  Your code: returns results to LLM\n  LLM: synthesises response: 'Tokyo is 22\u00b0C, Paris is 15\u00b0C'\n\nOpenAI tool definition:\n  tools = [\n    {\n      'type': 'function',\n      'function': {\n        'name': 'get_weather',\n        'description': 'Get current weather for a city',\n        'parameters': {\n          'type': 'object',\n          'properties': {\n            'city': {'type': 'string', 'description': 'City name'},\n            'units': {'type': 'string', 'enum': ['celsius', 'fahrenheit']}\n          },\n          'required': ['city']\n        }\n      }\n    }\n  ]\n\nKey insight: LLM never actually executes the function.\nIt returns structured JSON specifying WHAT to call.\nYou execute it and send result back in a follow-up message.\n```\n\n---\n\n## Chain-of-Thought and Reasoning Strategies\n\n```\nZERO-SHOT CoT: add 'Let's think step by step'\n  Works for: math, logic, multi-step problems\n  Without CoT: LLM guesses answer directly\n  With CoT: LLM reasons aloud then answers \u2014 significantly better accuracy\n\nFEW-SHOT CoT: provide examples with reasoning\n  Q: If John has 5 apples and gives 2 to Mary...\n  A: [reasoning] John starts with 5. Gives 2. 5-2=3. Answer: 3\n  Now ask your question. LLM follows the reasoning format.\n\nSELF-CONSISTENCY: sample same question multiple times\n  Run same prompt 5 times with temperature>0\n  Take majority vote on final answer\n  Improves accuracy by 10-20% for reasoning tasks\n\nTREE OF THOUGHTS (ToT):\n  Instead of one chain, explore multiple reasoning paths simultaneously\n  Prune bad branches, continue promising ones\n  Expensive but better for complex planning problems\n\nREACT (Reason + Act):\n  Thought: I need to find X\n  Action: search[X]\n  Observation: [result]\n  Thought: Now I know X, I need to find Y\n  ... repeat until answer found\n  Used in agents for tool use with reasoning\n```\n\n---\n\n## DSPy \u2014 Programmatic Prompt Optimisation\n\n```\nPROBLEM: Prompts are brittle. Switching model = rewrite prompts.\n         Improve accuracy = manually tweak wording for hours.\n\nDSPy (Stanford, 2024): treat prompts as programs, not strings.\n  Define: WHAT you want (signature)\n  Define: HOW to evaluate it (metric)\n  DSPy: automatically optimises the prompt + few-shot examples\n\nDSPy signature:\n  class QA(dspy.Signature):\n      question: str = dspy.InputField()\n      answer: str = dspy.OutputField(desc='short factual answer')\n\nDSPy module:\n  class RAGAnswerer(dspy.Module):\n      def __init__(self):\n          self.retrieve = dspy.Retrieve(k=3)\n          self.generate = dspy.ChainOfThought(QA)\n\n      def forward(self, question):\n          context = self.retrieve(question)\n          return self.generate(context=context, question=question)\n\nOptimise:\n  optimizer = dspy.BootstrapFewShot(metric=exact_match, max_labeled=10)\n  compiled = optimizer.compile(RAGAnswerer(), trainset=train_examples)\n  # DSPy automatically finds best few-shot examples and instruction\n\nModel switch: change dspy.settings.configure(lm=new_model)\nSame program, new model \u2014 prompts auto-adapt.\n```\n\n---\n\n## Prompt Design Patterns\n\n```\nROLE PROMPTING:\n  'You are an expert SQL query optimiser with 10 years of PostgreSQL experience.'\n  Sets LLM persona, improves domain-specific output quality.\n\nDELIMITERS:\n  Use XML tags to separate instructions from content:\n  'Summarise the article between <article> tags.'\n  '<article>{user_content}</article>'\n  Prevents prompt injection: user can't escape their content block.\n\nCHAIN PROMPTS:\n  Split complex task into smaller prompts:\n  Prompt 1: Extract requirements from spec \u2192 JSON\n  Prompt 2: Given requirements JSON, draft test cases \u2192 JSON\n  Prompt 3: Given test cases JSON, write code\n  More reliable than one 'do everything' mega-prompt.\n\nOUTPUT FORMAT SPECIFICATION:\n  'Respond ONLY with a JSON object with keys: summary, sentiment, keywords[]'\n  'Do not include any text before or after the JSON.'\n  Explicit format = parseable output.\n\nTEMPERATURE GUIDE:\n  0.0: deterministic, same output each time (facts, structured data, code)\n  0.7: balanced (general question answering)\n  1.0: creative, varied (brainstorming, creative writing)\n  1.5+: random/experimental (usually too noisy)\n```\n\n---\n\n## Mind Map\n\n```\nADVANCED PROMPT ENGINEERING\n|\n+-- STRUCTURED OUTPUT\n|   +-- JSON mode (constrained generation)\n|   +-- Pydantic + Instructor\n|   +-- OpenAI structured outputs (schema enforcement)\n|\n+-- FUNCTION CALLING\n|   +-- Define tools as JSON schemas\n|   +-- LLM decides when/what to call\n|   +-- You execute, return result to LLM\n|\n+-- REASONING\n|   +-- CoT: 'let's think step by step'\n|   +-- Self-consistency (majority vote)\n|   +-- ReAct (reason + tool use)\n|\n+-- DSPY\n|   +-- Signatures (type-annotated I/O)\n|   +-- Modules (combine signatures)\n|   +-- Optimisers (auto few-shot)\n|\n+-- PATTERNS\n    +-- Role prompting\n    +-- XML delimiters (prevent injection)\n    +-- Chain prompts (split complex tasks)\n    +-- Temperature control\n```\n\n---\n\n## References\n\n### Videos\n- **Prompt Engineering Guide** by DAIR.AI: https://www.youtube.com/watch?v=dOxUroR57xs\n- **DSPy Framework** by the creators: https://www.youtube.com/watch?v=41EfOY0Ldkc\n\n### Articles\n- **Prompt Engineering Guide**: https://www.promptingguide.ai/\n- **DSPy docs**: https://dspy-docs.vercel.app/\n- **OpenAI Cookbook**: https://cookbook.openai.com/",
   "questions": [
     {
       "id": "peadv-q1",
       "type": "mcq",
-      "prompt": "OpenAI JSON mode vs structured outputs — key difference?",
+      "prompt": "OpenAI JSON mode vs structured outputs \u2014 key difference?",
       "choices": [
         "They are identical",
-        "JSON mode: guarantees valid JSON output, but not a specific schema. Structured outputs (Jun 2024+): guarantees output matches exact Pydantic/JSON schema — constrained decoding ensures field names and types match precisely.",
+        "JSON mode: guarantees valid JSON output, but not a specific schema. Structured outputs (Jun 2024+): guarantees output matches exact Pydantic/JSON schema \u2014 constrained decoding ensures field names and types match precisely.",
         "Structured outputs don't use JSON",
         "JSON mode is deprecated"
       ],
       "answerIndex": 1,
-      "explanation": "JSON mode: model outputs valid JSON syntax, but might include wrong fields or wrong types. Structured outputs: constrained decoding — model can only generate token sequences that are valid according to the provided JSON schema. Eliminates schema mismatch entirely.",
+      "explanation": "JSON mode: model outputs valid JSON syntax, but might include wrong fields or wrong types. Structured outputs: constrained decoding \u2014 model can only generate token sequences that are valid according to the provided JSON schema. Eliminates schema mismatch entirely.",
       "tags": [
         "structured-output",
         "json-mode"
@@ -32,7 +32,7 @@
       "prompt": "Function calling: the LLM returns {name: 'get_weather', arguments: {city: 'Tokyo'}}. What happens next?",
       "choices": [
         "LLM calls the function internally",
-        "YOUR application code executes the actual function with those arguments, then sends the result back to the LLM in a follow-up message. LLM never directly executes code — it just decides what to call.",
+        "YOUR application code executes the actual function with those arguments, then sends the result back to the LLM in a follow-up message. LLM never directly executes code \u2014 it just decides what to call.",
         "The function result is ignored",
         "LLM generates a JSON string that you parse"
       ],
@@ -49,7 +49,7 @@
       "prompt": "'Let's think step by step' improves LLM accuracy because:",
       "choices": [
         "It makes responses longer",
-        "Chain-of-thought: forces the model to externalise intermediate reasoning steps in the output. LLMs are auto-regressive — each token conditions the next. Visible reasoning steps improve subsequent token predictions significantly for multi-step problems.",
+        "Chain-of-thought: forces the model to externalise intermediate reasoning steps in the output. LLMs are auto-regressive \u2014 each token conditions the next. Visible reasoning steps improve subsequent token predictions significantly for multi-step problems.",
         "It's a magic phrase",
         "Models are trained to respond to this phrase only"
       ],
@@ -98,7 +98,7 @@
     {
       "id": "peadv-q6",
       "type": "mcq",
-      "prompt": "DSPy signature class — what does it define?",
+      "prompt": "DSPy signature class \u2014 what does it define?",
       "choices": [
         "A database schema",
         "The typed input and output fields of an LLM module, like a function signature: what goes in, what comes out, and optional descriptions. DSPy uses this to automatically write and optimise the actual prompt instructions.",
@@ -106,7 +106,7 @@
         "A Python dataclass"
       ],
       "answerIndex": 1,
-      "explanation": "DSPy signature: class QA(dspy.Signature): question: str = InputField(); answer: str = OutputField(desc='...'). This is the WHAT — what information flows. DSPy generates the HOW (the actual prompt text) automatically and optimises it given examples. Decouple logic from prompt strings.",
+      "explanation": "DSPy signature: class QA(dspy.Signature): question: str = InputField(); answer: str = OutputField(desc='...'). This is the WHAT \u2014 what information flows. DSPy generates the HOW (the actual prompt text) automatically and optimises it given examples. Decouple logic from prompt strings.",
       "tags": [
         "dspy",
         "signatures"
@@ -115,7 +115,7 @@
     {
       "id": "peadv-q7",
       "type": "mcq",
-      "prompt": "Temperature 0.0 vs 1.0 — when to use each?",
+      "prompt": "Temperature 0.0 vs 1.0 \u2014 when to use each?",
       "choices": [
         "1.0 always for best quality",
         "0.0: deterministic (same input = same output every time). Use for: structured JSON extraction, code generation, factual Q&A, anything requiring consistency. 1.0: creative, varied. Use for: brainstorming, creative writing, diverse options.",
@@ -140,7 +140,7 @@
         "Reduces hallucination to zero"
       ],
       "answerIndex": 1,
-      "explanation": "Complex tasks often span multiple subtasks. Single prompt: model must hold all context and make all decisions simultaneously. Chain: Step 1 extracts facts → Step 2 reasons about facts → Step 3 writes output. Each step's output is validated. Failures caught early. Each prompt is simpler and more reliable.",
+      "explanation": "Complex tasks often span multiple subtasks. Single prompt: model must hold all context and make all decisions simultaneously. Chain: Step 1 extracts facts \u2192 Step 2 reasons about facts \u2192 Step 3 writes output. Each step's output is validated. Failures caught early. Each prompt is simpler and more reliable.",
       "tags": [
         "chain-prompting",
         "reliability"
@@ -149,7 +149,7 @@
     {
       "id": "peadv-q9",
       "type": "mcq",
-      "prompt": "Instructor Python library — what does it add to OpenAI's API?",
+      "prompt": "Instructor Python library \u2014 what does it add to OpenAI's API?",
       "choices": [
         "SSL encryption",
         "Automatic retry with validation: define Pydantic model, call API with response_model=YourModel. If LLM returns invalid structure, Instructor automatically retries with error feedback. Returns typed Python objects, not raw JSON strings.",
@@ -167,7 +167,7 @@
     {
       "id": "peadv-q10",
       "type": "mcq",
-      "prompt": "ReAct prompting pattern — what does it stand for?",
+      "prompt": "ReAct prompting pattern \u2014 what does it stand for?",
       "choices": [
         "Recursive Action",
         "Reason + Act: LLM alternates between Thought (reasoning about what to do next) and Action (calling a tool). After each action, LLM receives Observation (result) and reasons again. Enables reliable multi-step tool use with explicit reasoning.",
@@ -205,12 +205,12 @@
       "prompt": "Why does providing explicit output format instructions improve LLM reliability?",
       "choices": [
         "LLMs are trained only on JSON",
-        "Without format specification, LLM chooses its own format — might include preamble text ('Sure! Here is...'), different field names, or nest data differently. Explicit: 'Return ONLY a JSON object with keys X, Y, Z' = parseable output every time.",
+        "Without format specification, LLM chooses its own format \u2014 might include preamble text ('Sure! Here is...'), different field names, or nest data differently. Explicit: 'Return ONLY a JSON object with keys X, Y, Z' = parseable output every time.",
         "Format instructions are required",
         "Format only matters for GPT-4"
       ],
       "answerIndex": 1,
-      "explanation": "LLMs are trained to be helpful and conversational. Without format instructions: 'Sure! Here is the information you requested: {json}' — your parser breaks on the preamble. Explicit instructions: 'Do not include any text before or after the JSON. Return exactly: {field1, field2}'. Eliminates parsing failures.",
+      "explanation": "LLMs are trained to be helpful and conversational. Without format instructions: 'Sure! Here is the information you requested: {json}' \u2014 your parser breaks on the preamble. Explicit instructions: 'Do not include any text before or after the JSON. Return exactly: {field1, field2}'. Eliminates parsing failures.",
       "tags": [
         "output-format",
         "reliability"
@@ -219,7 +219,7 @@
     {
       "id": "peadv-q13",
       "type": "mcq",
-      "prompt": "Few-shot prompting vs zero-shot — when does few-shot help most?",
+      "prompt": "Few-shot prompting vs zero-shot \u2014 when does few-shot help most?",
       "choices": [
         "Few-shot always helps",
         "Few-shot helps most for: specific output format (show examples of desired format), classification with nuanced categories (show borderline examples), domain-specific tasks where model needs calibration. For simple factual questions: zero-shot is fine.",
@@ -227,7 +227,7 @@
         "Few-shot only works for code generation"
       ],
       "answerIndex": 1,
-      "explanation": "Few-shot: provide 2-5 input/output examples before the real question. High-value cases: 1) Show exact JSON format you want. 2) Show reasoning style for complex problems. 3) Calibrate ambiguous categories (is this email spam?). Low-value cases: simple factual questions, code completion — zero-shot works fine.",
+      "explanation": "Few-shot: provide 2-5 input/output examples before the real question. High-value cases: 1) Show exact JSON format you want. 2) Show reasoning style for complex problems. 3) Calibrate ambiguous categories (is this email spam?). Low-value cases: simple factual questions, code completion \u2014 zero-shot works fine.",
       "tags": [
         "few-shot",
         "zero-shot",
@@ -254,10 +254,10 @@
     {
       "id": "peadv-q15",
       "type": "mcq",
-      "prompt": "DSPy optimizer BootstrapFewShot — what does it do automatically?",
+      "prompt": "DSPy optimizer BootstrapFewShot \u2014 what does it do automatically?",
       "choices": [
         "Trains the LLM weights",
-        "Given labeled examples and a metric function, automatically searches for the best few-shot examples to include in the prompt and the best instruction phrasing. No manual prompt engineering needed — DSPy finds it.",
+        "Given labeled examples and a metric function, automatically searches for the best few-shot examples to include in the prompt and the best instruction phrasing. No manual prompt engineering needed \u2014 DSPy finds it.",
         "Generates test data",
         "Monitors model performance"
       ],
@@ -289,10 +289,10 @@
     {
       "id": "peadv-q17",
       "type": "mcq",
-      "prompt": "Role prompting 'you are an expert X' — does it work?",
+      "prompt": "Role prompting 'you are an expert X' \u2014 does it work?",
       "choices": [
         "No effect",
-        "Yes — research shows role prompting measurably improves domain-specific task quality. Mechanism: it sets context that activates relevant training data patterns. 'Expert SQL' primes the model toward precise technical language vs colloquial explanations.",
+        "Yes \u2014 research shows role prompting measurably improves domain-specific task quality. Mechanism: it sets context that activates relevant training data patterns. 'Expert SQL' primes the model toward precise technical language vs colloquial explanations.",
         "Only for GPT-4",
         "Only if model was trained with that role"
       ],
@@ -306,7 +306,7 @@
     {
       "id": "peadv-q18",
       "type": "mcq",
-      "prompt": "Context window management — what happens when conversation history exceeds limits?",
+      "prompt": "Context window management \u2014 what happens when conversation history exceeds limits?",
       "choices": [
         "Model automatically summarises",
         "You must implement windowing: either truncate oldest messages, summarise old context into a system message, or use retrieval (RAG) to fetch relevant history rather than keeping all history in context. LLM APIs simply reject inputs over context limit.",
@@ -323,7 +323,7 @@
     {
       "id": "peadv-q19",
       "type": "mcq",
-      "prompt": "Multimodal prompting with vision — what can modern LLMs do with images?",
+      "prompt": "Multimodal prompting with vision \u2014 what can modern LLMs do with images?",
       "choices": [
         "Only describe image colors",
         "GPT-4V, Claude 3, Gemini: analyse image content, answer visual questions, extract text (OCR), identify objects, describe scenes, compare images, read charts/diagrams, analyse code screenshots. Image + text prompt in same message.",
@@ -341,7 +341,7 @@
     {
       "id": "peadv-q20",
       "type": "mcq",
-      "prompt": "Hypothetical Document Embeddings (HyDE) — what is it?",
+      "prompt": "Hypothetical Document Embeddings (HyDE) \u2014 what is it?",
       "choices": [
         "A document storage system",
         "For RAG: instead of embedding the user query, ask the LLM to generate a hypothetical answer, then embed THAT. The hypothetical answer is semantically closer to real documents than the question alone. Improves retrieval accuracy significantly.",
@@ -349,7 +349,7 @@
         "A prompt caching technique"
       ],
       "answerIndex": 1,
-      "explanation": "RAG problem: query 'What is the boiling point of water?' has different embedding than documents containing '100°C at sea level'. HyDE: LLM generates 'The boiling point of water is 100°C...', embed that hypothesis, use it to retrieve relevant passages. The generated answer vocabulary matches document vocabulary better.",
+      "explanation": "RAG problem: query 'What is the boiling point of water?' has different embedding than documents containing '100\u00b0C at sea level'. HyDE: LLM generates 'The boiling point of water is 100\u00b0C...', embed that hypothesis, use it to retrieve relevant passages. The generated answer vocabulary matches document vocabulary better.",
       "tags": [
         "hyde",
         "rag",
@@ -394,7 +394,7 @@
     {
       "id": "peadv-fc5",
       "front": "DSPy key components",
-      "back": "Signature: typed I/O definition. Module: dspy.ChainOfThought / dspy.ReAct / dspy.Predict. Optimizer: BootstrapFewShot / MIPROv2. Settings: dspy.configure(lm=OpenAI('gpt-4o')). Metric: function(example, pred) → bool. Compile: optimizer.compile(module, trainset=data).",
+      "back": "Signature: typed I/O definition. Module: dspy.ChainOfThought / dspy.ReAct / dspy.Predict. Optimizer: BootstrapFewShot / MIPROv2. Settings: dspy.configure(lm=OpenAI('gpt-4o')). Metric: function(example, pred) \u2192 bool. Compile: optimizer.compile(module, trainset=data).",
       "tags": [
         "dspy"
       ]
@@ -411,7 +411,7 @@
     {
       "id": "peadv-fc7",
       "front": "ReAct agent pattern",
-      "back": "Interleave: Thought (reason) → Action (tool call) → Observation (result). Repeat until answer found. Prevents: jumping to conclusions, hallucinating tool results, losing track across multiple steps. Base of most LLM agent frameworks (LangChain, AutoGPT).",
+      "back": "Interleave: Thought (reason) \u2192 Action (tool call) \u2192 Observation (result). Repeat until answer found. Prevents: jumping to conclusions, hallucinating tool results, losing track across multiple steps. Base of most LLM agent frameworks (LangChain, AutoGPT).",
       "tags": [
         "react",
         "agents"
@@ -420,7 +420,7 @@
     {
       "id": "peadv-fc8",
       "front": "Context window strategy",
-      "back": "Short conversation: keep full history. Long: sliding window (last N messages) OR periodic summary (compress old messages to one system message). Very long: RAG over conversation history (embed messages, retrieve relevant). Cost: tokens × price/token. Optimise for task.",
+      "back": "Short conversation: keep full history. Long: sliding window (last N messages) OR periodic summary (compress old messages to one system message). Very long: RAG over conversation history (embed messages, retrieve relevant). Cost: tokens \u00d7 price/token. Optimise for task.",
       "tags": [
         "context-window",
         "memory"
@@ -457,9 +457,378 @@
       }
     ],
     "hints": [
-      "Use Instructor's response_model for both classifier and final response — auto-retry handles the occasional schema violation.",
+      "Use Instructor's response_model for both classifier and final response \u2014 auto-retry handles the occasional schema violation.",
       "For the tool call: check if LLM returned a tool_call in finish_reason, execute it, then make second API call with the result appended.",
-      "Chain: classify → route to specialist → (optionally call get_account_info) → generate structured response. Each step validates before proceeding."
+      "Chain: classify \u2192 route to specialist \u2192 (optionally call get_account_info) \u2192 generate structured response. Each step validates before proceeding."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for AI/ML. Your scratch directory is pre-seeded with AI/ML sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Advanced Prompt Engineering.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the AI/ML scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the AI/ML scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/ai-lab",
+          "files": {
+            "train.py": "import torch\nmodel = torch.nn.Linear(10, 1)\n# TODO: training loop\n",
+            "prompt.txt": "You are a helpful assistant.\nUser: explain transformers in one line.\n",
+            "config.yml": "model: gpt-4\ntemperature: 0.7\nmax_tokens: 500\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/ai-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/ai-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `train.py`.",
+            "expectCommand": "stat\\s+.*train\\.py"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `train.py` with `file`.",
+            "expectCommand": "^file\\s+.*train\\.py"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/ai-lab",
+          "files": {
+            "train.py": "import torch\nmodel = torch.nn.Linear(10, 1)\n# TODO: training loop\n",
+            "prompt.txt": "You are a helpful assistant.\nUser: explain transformers in one line.\n",
+            "config.yml": "model: gpt-4\ntemperature: 0.7\nmax_tokens: 500\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/ai-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/ai-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.py`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ai-lab/backup/log.py"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `train.py` to `backup/train.py.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ai-lab/backup/train.py.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.py` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/ai-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/ai-lab/backup/log.py"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/ai-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Advanced Prompt Engineering notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/ai-lab",
+          "files": {
+            "train.py": "import torch\nmodel = torch.nn.Linear(10, 1)\n# TODO: training loop\n",
+            "prompt.txt": "You are a helpful assistant.\nUser: explain transformers in one line.\n",
+            "config.yml": "model: gpt-4\ntemperature: 0.7\nmax_tokens: 500\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `train.py` with `cat`.",
+            "expectCommand": "cat\\s+.*train\\.py"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `train.py` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*train\\.py"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `train.py` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*train\\.py"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `train.py` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*train\\.py"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `train.py` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*train\\.py"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Advanced` in `train.py`.",
+            "expectCommand": "grep\\s+.*Advanced.*train\\.py"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `advanced` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Advanced` in `train.py` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Advanced"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Advanced Prompt Engineering files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/ai-lab",
+          "files": {
+            "train.py": "import torch\nmodel = torch.nn.Linear(10, 1)\n# TODO: training loop\n",
+            "prompt.txt": "You are a helpful assistant.\nUser: explain transformers in one line.\n",
+            "config.yml": "model: gpt-4\ntemperature: 0.7\nmax_tokens: 500\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"AI/ML practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ai-lab/note.txt",
+              "matches": "AI/ML"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ai-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat train.py` into `grep Advanced`.",
+            "expectCommand": "cat\\s+.*train\\.py\\s*\\|\\s*grep\\s+.*Advanced"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat train.py | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*train\\.py.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `train.py` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*train\\.py.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Advanced` with DONE in `train.py`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Advanced/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Advanced Prompt Engineering \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/ai-lab",
+          "files": {
+            "train.py": "import torch\nmodel = torch.nn.Linear(10, 1)\n# TODO: training loop\n",
+            "prompt.txt": "You are a helpful assistant.\nUser: explain transformers in one line.\n",
+            "config.yml": "model: gpt-4\ntemperature: 0.7\nmax_tokens: 500\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/ai-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/ai-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `train.py` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*train\\.py"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/ai-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.py` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.py"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

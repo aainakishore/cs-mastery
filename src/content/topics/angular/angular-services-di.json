@@ -7,7 +7,7 @@
   "prereqs": [
     "angular-directives"
   ],
-  "guide": "# Angular Services and Dependency Injection\n\nA **service** is a class that holds shared logic or data — API calls, state, utilities — separated from components. **Dependency Injection (DI)** is Angular's mechanism for automatically creating and providing those services wherever they're needed.\n\nThink of DI as a **vending machine in a building**. Instead of every employee making their own coffee machine (constructors that `new` dependencies), they walk to the vending machine (the injector) and get an instance. The building (Angular) manages the inventory.\n\n```\nWithout DI (tightly coupled, hard to test):\n  class DataComponent {\n    private service = new UserService();  // tightly coupled\n  }\n\nWith DI (loosely coupled, testable):\n  class DataComponent {\n    constructor(private userService: UserService) {}  // injected\n  }\n  // Angular creates UserService and provides it — you don't manage instances\n```\n\n## Creating a Service\n\n```typescript\nimport { Injectable } from '@angular/core';\nimport { HttpClient } from '@angular/common/http';\nimport { Observable } from 'rxjs';\n\n@Injectable({\n  providedIn: 'root'  // singleton across the whole app\n})\nexport class UserService {\n  private readonly API = '/api/users';\n\n  constructor(private http: HttpClient) {}  // injected into the service!\n\n  getUsers(): Observable<User[]> {\n    return this.http.get<User[]>(this.API);\n  }\n\n  getUserById(id: string): Observable<User> {\n    return this.http.get<User>(`${this.API}/${id}`);\n  }\n}\n```\n\n## providedIn — Where Is the Service Singleton Created?\n\n```\nprovidedIn: 'root'\n  ├── ONE instance for the entire application\n  ├── Tree-shakeable (if never injected, not bundled)\n  └── Most common choice — use this by default\n\nprovidedIn: 'platform'\n  └── Shared across multiple Angular apps on the same page (rare)\n\nprovidedIn: 'any'\n  └── Unique instance per lazy-loaded module (deprecated)\n\nNo providedIn — in providers: [] array:\n  ├── Module-level: providers: [UserService] in NgModule\n  │     └── ONE instance per module and its children\n  └── Component-level: providers: [UserService] in @Component\n        └── NEW instance per component instance (and its children)\n```\n\n## The Injector Hierarchy\n\nAngular has a **tree of injectors** matching the component tree:\n\n```\nRoot Injector (providedIn: 'root')\n  │\n  ├── Module Injector (providers: [] in NgModule)\n  │     │\n  │     └── Component Injector (providers: [] in @Component)\n  │           │\n  │           └── Child Component Injector\n  │\n  └── Environment Injectors (lazy-loaded routes)\n\nResolution order: Angular walks UP the tree from the requesting\ncomponent until it finds the service.\n\n     ComponentC needs UserService\n          │\n          ↑ not in ComponentC providers\n     ComponentB (parent)\n          │\n          ↑ not in ComponentB providers\n     Root Injector\n          │\n          ✓ found! Returns the root singleton\n```\n\n## Component-Level Providers — Scoped Instances\n\n```typescript\n@Component({\n  selector: 'app-cart',\n  providers: [CartService]  // NEW CartService instance per cart component\n})\nexport class CartComponent {\n  constructor(private cart: CartService) {}\n}\n```\n\n```\nTwo CartComponents on the same page get SEPARATE CartService instances:\n\n<app-cart>  ← CartService instance A\n<app-cart>  ← CartService instance B (different!)\n\nThis is useful for:\n  - Wizard steps (each step owns its own state service)\n  - Popup/dialog with isolated state\n  - Re-usable forms with separate form state\n```\n\n## Injecting Services\n\n```typescript\n// Method 1: Constructor injection (classic)\n@Component({ ... })\nexport class ProfileComponent {\n  constructor(\n    private userService: UserService,\n    private authService: AuthService\n  ) {}\n}\n\n// Method 2: inject() function (Angular 14+ — works anywhere, even outside constructor)\nimport { inject } from '@angular/core';\n\n@Component({ ... })\nexport class ProfileComponent {\n  private userService = inject(UserService);\n  private authService = inject(AuthService);\n}\n```\n\n`inject()` is more powerful — it works in standalone functions, factory providers, and signals setup.\n\n## Injection Tokens — When There's No Class to Inject\n\n```typescript\nimport { InjectionToken } from '@angular/core';\n\n// Define a token for a config object\nexport const APP_CONFIG = new InjectionToken<AppConfig>('app.config');\n\n// Provide it in root or component:\n@NgModule({\n  providers: [\n    { provide: APP_CONFIG, useValue: { apiUrl: 'https://api.example.com', debug: false } }\n  ]\n})\n\n// Inject it:\nexport class ApiService {\n  private config = inject(APP_CONFIG);\n  // config.apiUrl is available\n}\n```\n\n## Provider Recipes\n\n```typescript\nproviders: [\n  // useClass — provide a different implementation:\n  { provide: UserService, useClass: MockUserService },  // useful for testing\n\n  // useValue — provide a constant:\n  { provide: API_URL, useValue: 'https://prod.api.com' },\n\n  // useFactory — compute the value:\n  {\n    provide: LogLevel,\n    useFactory: () => environment.production ? 'error' : 'debug'\n  },\n\n  // useExisting — alias one token to another:\n  { provide: LegacyService, useExisting: NewService }\n]\n```\n\n## @Optional, @Self, @SkipSelf, @Host\n\n```typescript\nclass MyComponent {\n  constructor(\n    @Optional() private cache?: CacheService,  // don't error if not provided\n    @Self() private myService: MyService,       // only look in this component's injector\n    @SkipSelf() private parent: ParentService,  // skip this, look in parent injector\n    @Host() private host: HostService           // only look up to host element\n  ) {}\n}\n```\n\n## Common Pitfalls\n- **Multiple instances when expecting a singleton** — if you add a service to both `providers: []` in a module AND in a component, the component gets its own instance, not the root singleton.\n- **`new MyService()` in tests** — don't. Use Angular's TestBed to inject so DI works correctly.\n- **Circular dependencies** — ServiceA injecting ServiceB that injects ServiceA. Extract shared logic into a third service.\n- **providedIn: 'root' but the test can't override it** — in tests, override with `{ provide: UserService, useClass: MockUserService }` in TestBed providers.\n- **forget to import HttpClientModule** — if a service uses HttpClient, the consuming module needs `HttpClientModule` (or `provideHttpClient()` in standalone apps).\n\n## Connections\n- **angular-rxjs** — services typically return Observables; components subscribe to them\n- **angular-forms** — FormBuilder is an injectable service\n- **angular-routing** — Router and ActivatedRoute are injectable services",
+  "guide": "# Angular Services and Dependency Injection\n\nA **service** is a class that holds shared logic or data \u2014 API calls, state, utilities \u2014 separated from components. **Dependency Injection (DI)** is Angular's mechanism for automatically creating and providing those services wherever they're needed.\n\nThink of DI as a **vending machine in a building**. Instead of every employee making their own coffee machine (constructors that `new` dependencies), they walk to the vending machine (the injector) and get an instance. The building (Angular) manages the inventory.\n\n```\nWithout DI (tightly coupled, hard to test):\n  class DataComponent {\n    private service = new UserService();  // tightly coupled\n  }\n\nWith DI (loosely coupled, testable):\n  class DataComponent {\n    constructor(private userService: UserService) {}  // injected\n  }\n  // Angular creates UserService and provides it \u2014 you don't manage instances\n```\n\n## Creating a Service\n\n```typescript\nimport { Injectable } from '@angular/core';\nimport { HttpClient } from '@angular/common/http';\nimport { Observable } from 'rxjs';\n\n@Injectable({\n  providedIn: 'root'  // singleton across the whole app\n})\nexport class UserService {\n  private readonly API = '/api/users';\n\n  constructor(private http: HttpClient) {}  // injected into the service!\n\n  getUsers(): Observable<User[]> {\n    return this.http.get<User[]>(this.API);\n  }\n\n  getUserById(id: string): Observable<User> {\n    return this.http.get<User>(`${this.API}/${id}`);\n  }\n}\n```\n\n## providedIn \u2014 Where Is the Service Singleton Created?\n\n```\nprovidedIn: 'root'\n  \u251c\u2500\u2500 ONE instance for the entire application\n  \u251c\u2500\u2500 Tree-shakeable (if never injected, not bundled)\n  \u2514\u2500\u2500 Most common choice \u2014 use this by default\n\nprovidedIn: 'platform'\n  \u2514\u2500\u2500 Shared across multiple Angular apps on the same page (rare)\n\nprovidedIn: 'any'\n  \u2514\u2500\u2500 Unique instance per lazy-loaded module (deprecated)\n\nNo providedIn \u2014 in providers: [] array:\n  \u251c\u2500\u2500 Module-level: providers: [UserService] in NgModule\n  \u2502     \u2514\u2500\u2500 ONE instance per module and its children\n  \u2514\u2500\u2500 Component-level: providers: [UserService] in @Component\n        \u2514\u2500\u2500 NEW instance per component instance (and its children)\n```\n\n## The Injector Hierarchy\n\nAngular has a **tree of injectors** matching the component tree:\n\n```\nRoot Injector (providedIn: 'root')\n  \u2502\n  \u251c\u2500\u2500 Module Injector (providers: [] in NgModule)\n  \u2502     \u2502\n  \u2502     \u2514\u2500\u2500 Component Injector (providers: [] in @Component)\n  \u2502           \u2502\n  \u2502           \u2514\u2500\u2500 Child Component Injector\n  \u2502\n  \u2514\u2500\u2500 Environment Injectors (lazy-loaded routes)\n\nResolution order: Angular walks UP the tree from the requesting\ncomponent until it finds the service.\n\n     ComponentC needs UserService\n          \u2502\n          \u2191 not in ComponentC providers\n     ComponentB (parent)\n          \u2502\n          \u2191 not in ComponentB providers\n     Root Injector\n          \u2502\n          \u2713 found! Returns the root singleton\n```\n\n## Component-Level Providers \u2014 Scoped Instances\n\n```typescript\n@Component({\n  selector: 'app-cart',\n  providers: [CartService]  // NEW CartService instance per cart component\n})\nexport class CartComponent {\n  constructor(private cart: CartService) {}\n}\n```\n\n```\nTwo CartComponents on the same page get SEPARATE CartService instances:\n\n<app-cart>  \u2190 CartService instance A\n<app-cart>  \u2190 CartService instance B (different!)\n\nThis is useful for:\n  - Wizard steps (each step owns its own state service)\n  - Popup/dialog with isolated state\n  - Re-usable forms with separate form state\n```\n\n## Injecting Services\n\n```typescript\n// Method 1: Constructor injection (classic)\n@Component({ ... })\nexport class ProfileComponent {\n  constructor(\n    private userService: UserService,\n    private authService: AuthService\n  ) {}\n}\n\n// Method 2: inject() function (Angular 14+ \u2014 works anywhere, even outside constructor)\nimport { inject } from '@angular/core';\n\n@Component({ ... })\nexport class ProfileComponent {\n  private userService = inject(UserService);\n  private authService = inject(AuthService);\n}\n```\n\n`inject()` is more powerful \u2014 it works in standalone functions, factory providers, and signals setup.\n\n## Injection Tokens \u2014 When There's No Class to Inject\n\n```typescript\nimport { InjectionToken } from '@angular/core';\n\n// Define a token for a config object\nexport const APP_CONFIG = new InjectionToken<AppConfig>('app.config');\n\n// Provide it in root or component:\n@NgModule({\n  providers: [\n    { provide: APP_CONFIG, useValue: { apiUrl: 'https://api.example.com', debug: false } }\n  ]\n})\n\n// Inject it:\nexport class ApiService {\n  private config = inject(APP_CONFIG);\n  // config.apiUrl is available\n}\n```\n\n## Provider Recipes\n\n```typescript\nproviders: [\n  // useClass \u2014 provide a different implementation:\n  { provide: UserService, useClass: MockUserService },  // useful for testing\n\n  // useValue \u2014 provide a constant:\n  { provide: API_URL, useValue: 'https://prod.api.com' },\n\n  // useFactory \u2014 compute the value:\n  {\n    provide: LogLevel,\n    useFactory: () => environment.production ? 'error' : 'debug'\n  },\n\n  // useExisting \u2014 alias one token to another:\n  { provide: LegacyService, useExisting: NewService }\n]\n```\n\n## @Optional, @Self, @SkipSelf, @Host\n\n```typescript\nclass MyComponent {\n  constructor(\n    @Optional() private cache?: CacheService,  // don't error if not provided\n    @Self() private myService: MyService,       // only look in this component's injector\n    @SkipSelf() private parent: ParentService,  // skip this, look in parent injector\n    @Host() private host: HostService           // only look up to host element\n  ) {}\n}\n```\n\n## Common Pitfalls\n- **Multiple instances when expecting a singleton** \u2014 if you add a service to both `providers: []` in a module AND in a component, the component gets its own instance, not the root singleton.\n- **`new MyService()` in tests** \u2014 don't. Use Angular's TestBed to inject so DI works correctly.\n- **Circular dependencies** \u2014 ServiceA injecting ServiceB that injects ServiceA. Extract shared logic into a third service.\n- **providedIn: 'root' but the test can't override it** \u2014 in tests, override with `{ provide: UserService, useClass: MockUserService }` in TestBed providers.\n- **forget to import HttpClientModule** \u2014 if a service uses HttpClient, the consuming module needs `HttpClientModule` (or `provideHttpClient()` in standalone apps).\n\n## Connections\n- **angular-rxjs** \u2014 services typically return Observables; components subscribe to them\n- **angular-forms** \u2014 FormBuilder is an injectable service\n- **angular-routing** \u2014 Router and ActivatedRoute are injectable services",
   "questions": [
     {
       "id": "asdi-q1",
@@ -15,12 +15,12 @@
       "prompt": "What does `providedIn: 'root'` mean on an @Injectable service?",
       "choices": [
         "The service is only available in the root component",
-        "A single instance is created and shared across the entire application (root injector). It's also tree-shakeable — not bundled if never injected",
+        "A single instance is created and shared across the entire application (root injector). It's also tree-shakeable \u2014 not bundled if never injected",
         "The service must be declared in the root module",
         "The service is created fresh for every component"
       ],
       "answerIndex": 1,
-      "explanation": "`providedIn: 'root'` registers the service with the root injector. Angular creates exactly one instance, shared everywhere. The service is also tree-shaken out of the bundle if no component ever uses it — unlike adding to module providers[] which always includes it.",
+      "explanation": "`providedIn: 'root'` registers the service with the root injector. Angular creates exactly one instance, shared everywhere. The service is also tree-shaken out of the bundle if no component ever uses it \u2014 unlike adding to module providers[] which always includes it.",
       "tags": [
         "services",
         "di",
@@ -32,13 +32,13 @@
       "type": "mcq",
       "prompt": "You add `providers: [UserService]` in BOTH your AppModule and a specific component. What happens?",
       "choices": [
-        "An error — duplicate providers are not allowed",
+        "An error \u2014 duplicate providers are not allowed",
         "The component and its children get their OWN UserService instance, separate from the AppModule singleton",
         "The component uses the AppModule instance",
-        "The component-level provider is ignored — module provider wins"
+        "The component-level provider is ignored \u2014 module provider wins"
       ],
       "answerIndex": 1,
-      "explanation": "Angular's hierarchical injector: each entry in a component's `providers` creates a NEW instance for that component subtree.  The root singleton still exists for other components. This scoping is powerful but needs careful management — you may get subtle bugs if you expect shared state (singleton) but accidentally create a new instance.",
+      "explanation": "Angular's hierarchical injector: each entry in a component's `providers` creates a NEW instance for that component subtree.  The root singleton still exists for other components. This scoping is powerful but needs careful management \u2014 you may get subtle bugs if you expect shared state (singleton) but accidentally create a new instance.",
       "tags": [
         "services",
         "di",
@@ -51,13 +51,13 @@
       "prompt": "How many CartService instances exist when two separate <app-cart> components render?",
       "code": "@Component({\n  selector: 'app-cart',\n  providers: [CartService]  // in component\n})\nexport class CartComponent {}\n\n// Template somewhere:\n// <app-cart></app-cart>\n// <app-cart></app-cart>",
       "choices": [
-        "One — CartService is a singleton",
-        "Two — each CartComponent gets its own CartService instance",
-        "Zero — CartService needs to be in AppModule",
-        "Error — duplicate component instances"
+        "One \u2014 CartService is a singleton",
+        "Two \u2014 each CartComponent gets its own CartService instance",
+        "Zero \u2014 CartService needs to be in AppModule",
+        "Error \u2014 duplicate component instances"
       ],
       "answerIndex": 1,
-      "explanation": "When a service is in a component's `providers`, Angular creates a new instance for EACH component instance. Two `<app-cart>` elements → two separate CartService instances with independent state. This is intentional for isolated per-instance services like shopping carts, forms, wizard steps.",
+      "explanation": "When a service is in a component's `providers`, Angular creates a new instance for EACH component instance. Two `<app-cart>` elements \u2192 two separate CartService instances with independent state. This is intentional for isolated per-instance services like shopping carts, forms, wizard steps.",
       "tags": [
         "services",
         "di",
@@ -70,7 +70,7 @@
       "prompt": "What is the advantage of the `inject()` function over constructor injection?",
       "choices": [
         "inject() is faster at runtime",
-        "inject() works anywhere during the injection context — in field initializers, factory functions, standalone injection, and can be used outside the constructor declaration",
+        "inject() works anywhere during the injection context \u2014 in field initializers, factory functions, standalone injection, and can be used outside the constructor declaration",
         "inject() replaces the need for @Injectable",
         "inject() automatically handles async dependencies"
       ],
@@ -106,7 +106,7 @@
       "prompt": "What does `{ provide: UserService, useClass: MockUserService }` do?",
       "choices": [
         "Merges the two services",
-        "When UserService is injected, Angular creates a MockUserService instance instead — useful for testing or providing alternate implementations",
+        "When UserService is injected, Angular creates a MockUserService instance instead \u2014 useful for testing or providing alternate implementations",
         "Extends UserService with MockUserService",
         "Creates two separate services"
       ],
@@ -170,7 +170,7 @@
         1,
         3
       ],
-      "explanation": "`useValue`, `useExisting`, `useClass`, and `useFactory` are the four valid provider recipes. `useAsync` does not exist in Angular's DI — use `useFactory` with an async setup pattern instead.",
+      "explanation": "`useValue`, `useExisting`, `useClass`, and `useFactory` are the four valid provider recipes. `useAsync` does not exist in Angular's DI \u2014 use `useFactory` with an async setup pattern instead.",
       "tags": [
         "services",
         "di",
@@ -183,9 +183,9 @@
       "prompt": "Why should you avoid `new MyService()` in a component to create service instances?",
       "choices": [
         "Angular prevents direct `new` calls for decorated classes",
-        "It creates a new instance that's outside the DI system — no ability to swap for mocks in tests, no access to Angular's injected dependencies, and breaks the singleton guarantee",
+        "It creates a new instance that's outside the DI system \u2014 no ability to swap for mocks in tests, no access to Angular's injected dependencies, and breaks the singleton guarantee",
         "new is slower than DI",
-        "It's only a convention — there's no functional difference"
+        "It's only a convention \u2014 there's no functional difference"
       ],
       "answerIndex": 1,
       "explanation": "Creating services with `new` bypasses DI completely: (1) You can't inject other services into it (constructor would need explicit arguments). (2) Tests can't override it with mocks. (3) Multiple instances break any shared state. DI's entire purpose is to manage object lifecycle and enable substitutability.",
@@ -201,7 +201,7 @@
       "prompt": "Where should you inject `HttpClient` when building an API service?",
       "choices": [
         "Directly in each component that needs HTTP",
-        "In a dedicated service class — components inject the service, not HttpClient directly",
+        "In a dedicated service class \u2014 components inject the service, not HttpClient directly",
         "In AppModule only",
         "HttpClient doesn't need to be injected"
       ],
@@ -219,7 +219,7 @@
       "prompt": "`@Self()` and `@SkipSelf()` on an injected dependency both affect:",
       "choices": [
         "Whether the service is cached",
-        "Which injector level Angular searches — @Self only searches the current component's injector; @SkipSelf skips the current and starts from the parent",
+        "Which injector level Angular searches \u2014 @Self only searches the current component's injector; @SkipSelf skips the current and starts from the parent",
         "The service's singleton lifetime",
         "Whether the service can be inherited"
       ],
@@ -238,13 +238,13 @@
       "prompt": "This service uses `providedIn: 'root'` but is never imported or injected anywhere. What happens at bundle size?",
       "code": "@Injectable({ providedIn: 'root' })\nexport class UnusedService {\n  doSomething() { /* ... */ }\n}",
       "choices": [
-        "Still included — providedIn forces inclusion",
-        "Tree-shaken out — not included in the bundle since nothing injects it",
+        "Still included \u2014 providedIn forces inclusion",
+        "Tree-shaken out \u2014 not included in the bundle since nothing injects it",
         "Causes a build error",
         "Included as a lazy chunk"
       ],
       "answerIndex": 1,
-      "explanation": "`providedIn: 'root'` services are tree-shakeable — if nothing ever injects `UnusedService`, the bundler (webpack/esbuild) omits it. This is a key advantage over `providers: [UnusedService]` in NgModule (always included regardless of usage). Always prefer `providedIn: 'root'` for this reason.",
+      "explanation": "`providedIn: 'root'` services are tree-shakeable \u2014 if nothing ever injects `UnusedService`, the bundler (webpack/esbuild) omits it. This is a key advantage over `providers: [UnusedService]` in NgModule (always included regardless of usage). Always prefer `providedIn: 'root'` for this reason.",
       "tags": [
         "services",
         "di",
@@ -257,12 +257,12 @@
       "prompt": "What is a circular dependency between services and how do you fix it?",
       "choices": [
         "ServiceA and ServiceB both extend a base class",
-        "ServiceA injects ServiceB, and ServiceB injects ServiceA — Angular can't construct either. Fix: extract shared logic into a third ServiceC",
+        "ServiceA injects ServiceB, and ServiceB injects ServiceA \u2014 Angular can't construct either. Fix: extract shared logic into a third ServiceC",
         "Two services with the same name in different modules",
         "A service that injects itself"
       ],
       "answerIndex": 1,
-      "explanation": "Circular DI: Angular tries to create ServiceA → needs ServiceB → needs ServiceA → infinite loop. Angular detects this and throws a circular dependency error. Solution: find the shared functionality both need and extract it into a third service that neither depends on each other.",
+      "explanation": "Circular DI: Angular tries to create ServiceA \u2192 needs ServiceB \u2192 needs ServiceA \u2192 infinite loop. Angular detects this and throws a circular dependency error. Solution: find the shared functionality both need and extract it into a third service that neither depends on each other.",
       "tags": [
         "services",
         "di",
@@ -284,7 +284,7 @@
         1,
         3
       ],
-      "explanation": "Component-level providers create isolated instances — good for per-component state. Auth services should be singletons at root level (shared state). Wizard steps, isolated carts, and dialogs with their own state are perfect use cases for component-level scoping.",
+      "explanation": "Component-level providers create isolated instances \u2014 good for per-component state. Auth services should be singletons at root level (shared state). Wizard steps, isolated carts, and dialogs with their own state are perfect use cases for component-level scoping.",
       "tags": [
         "services",
         "di",
@@ -321,7 +321,7 @@
         "Extend an existing service with new methods"
       ],
       "answerIndex": 1,
-      "explanation": "`useExisting` creates an alias — both tokens point to the SAME instance. `{ provide: OldTokenA, useExisting: NewTokenB }`: injecting OldTokenA gives you the exact same object as injecting NewTokenB. Contrast with `useClass`: that creates a NEW instance of the specified class.",
+      "explanation": "`useExisting` creates an alias \u2014 both tokens point to the SAME instance. `{ provide: OldTokenA, useExisting: NewTokenB }`: injecting OldTokenA gives you the exact same object as injecting NewTokenB. Contrast with `useClass`: that creates a NEW instance of the specified class.",
       "tags": [
         "services",
         "di",
@@ -333,13 +333,13 @@
       "type": "mcq",
       "prompt": "Why is DI essential for unit testing Angular services?",
       "choices": [
-        "It isn't — direct instantiation works fine for tests",
+        "It isn't \u2014 direct instantiation works fine for tests",
         "Because DI lets you substitute real dependencies (HttpClient, Database) with mocks/stubs in TestBed, so tests run fast and deterministically without network/IO",
         "DI is required for Angular test runner to discover test files",
-        "Only for integration tests — unit tests don't use DI"
+        "Only for integration tests \u2014 unit tests don't use DI"
       ],
       "answerIndex": 1,
-      "explanation": "In TestBed, you override providers: `{ provide: HttpClient, useClass: MockHttpClient }`. The service under test still uses its constructor (`private http: HttpClient`) but gets your mock. Without DI, you'd have to modify the service source code to swap implementations — violating separation of concerns.",
+      "explanation": "In TestBed, you override providers: `{ provide: HttpClient, useClass: MockHttpClient }`. The service under test still uses its constructor (`private http: HttpClient`) but gets your mock. Without DI, you'd have to modify the service source code to swap implementations \u2014 violating separation of concerns.",
       "tags": [
         "services",
         "di",
@@ -352,12 +352,12 @@
       "prompt": "What does `@Self()` on a constructor parameter enforce?",
       "choices": [
         "The service must be a singleton",
-        "Angular only looks in the current component's own injector — if not found there, throws NullInjectorError (even if the service exists higher up)",
+        "Angular only looks in the current component's own injector \u2014 if not found there, throws NullInjectorError (even if the service exists higher up)",
         "The service is self-initializing",
         "Only native Angular services can be injected"
       ],
       "answerIndex": 1,
-      "explanation": "`@Self()` enforces locality — prevents accidentally inheriting parent services. Useful when a component must have its OWN provider of that service and not share a parent's. Combine with `@Optional() @Self()` to check if the component is configured correctly without crashing.",
+      "explanation": "`@Self()` enforces locality \u2014 prevents accidentally inheriting parent services. Useful when a component must have its OWN provider of that service and not share a parent's. Combine with `@Optional() @Self()` to check if the component is configured correctly without crashing.",
       "tags": [
         "services",
         "di",
@@ -370,7 +370,7 @@
       "prompt": "A lazy-loaded route module provides a service. What is true about that service?",
       "choices": [
         "It's the same singleton as the root-level service",
-        "It creates a new injector for the lazy module — the service is a separate instance from root, only available within that lazy module's component tree",
+        "It creates a new injector for the lazy module \u2014 the service is a separate instance from root, only available within that lazy module's component tree",
         "Lazy modules cannot provide services",
         "The service loads immediately at app start regardless"
       ],
@@ -396,7 +396,7 @@
     {
       "id": "asdi-fc2",
       "front": "inject() vs constructor injection",
-      "back": "`private svc = inject(MyService)` — works in field initializers, factory functions, standalone. Constructor injection: `constructor(private svc: MyService)`. inject() is more flexible and preferred in modern Angular.",
+      "back": "`private svc = inject(MyService)` \u2014 works in field initializers, factory functions, standalone. Constructor injection: `constructor(private svc: MyService)`. inject() is more flexible and preferred in modern Angular.",
       "tags": [
         "services",
         "di"
@@ -441,7 +441,7 @@
     {
       "id": "asdi-fc7",
       "front": "Hierarchical injector resolution",
-      "back": "Walks UP the injector tree from the requesting component. Current component → parent → grandparent → Module → Root. First found wins. @Self stops at current. @SkipSelf skips current.",
+      "back": "Walks UP the injector tree from the requesting component. Current component \u2192 parent \u2192 grandparent \u2192 Module \u2192 Root. First found wins. @Self stops at current. @SkipSelf skips current.",
       "tags": [
         "services",
         "di"
@@ -450,7 +450,7 @@
     {
       "id": "asdi-fc8",
       "front": "Tree-shakeable services",
-      "back": "`providedIn: 'root'` is tree-shakeable — excluded from bundle if never injected. `providers: [MyService]` in NgModule always included. Always prefer providedIn for services not needed in every build configuration.",
+      "back": "`providedIn: 'root'` is tree-shakeable \u2014 excluded from bundle if never injected. `providers: [MyService]` in NgModule always included. Always prefer providedIn for services not needed in every build configuration.",
       "tags": [
         "services",
         "di",
@@ -459,21 +459,21 @@
     }
   ],
   "project": {
-    "brief": "Design the dependency injection architecture for a feature-rich e-commerce app with these services: (1) AuthService — singleton, shares current-user state; (2) CartService — scoped to CartComponent, each cart instance has its own state; (3) ProductCacheService — singleton with in-memory cache; (4) AppConfig — an object with apiUrl and featureFlags, not a class. Decide: what `providedIn` or `providers` setting each gets, which provider recipe (useValue, useClass, useFactory) you'd use, and how you'd mock AuthService in a unit test. Bonus: explain what breaks if CartService accidentally ends up in the root providers.",
+    "brief": "Design the dependency injection architecture for a feature-rich e-commerce app with these services: (1) AuthService \u2014 singleton, shares current-user state; (2) CartService \u2014 scoped to CartComponent, each cart instance has its own state; (3) ProductCacheService \u2014 singleton with in-memory cache; (4) AppConfig \u2014 an object with apiUrl and featureFlags, not a class. Decide: what `providedIn` or `providers` setting each gets, which provider recipe (useValue, useClass, useFactory) you'd use, and how you'd mock AuthService in a unit test. Bonus: explain what breaks if CartService accidentally ends up in the root providers.",
     "checklist": [
       {
         "id": "c1",
-        "text": "AuthService: providedIn: 'root' — singleton, tree-shakeable",
+        "text": "AuthService: providedIn: 'root' \u2014 singleton, tree-shakeable",
         "weight": 1
       },
       {
         "id": "c2",
-        "text": "CartService: providers: [CartService] in CartComponent — new instance per cart",
+        "text": "CartService: providers: [CartService] in CartComponent \u2014 new instance per cart",
         "weight": 1
       },
       {
         "id": "c3",
-        "text": "ProductCacheService: providedIn: 'root' — shared cache singleton",
+        "text": "ProductCacheService: providedIn: 'root' \u2014 shared cache singleton",
         "weight": 1
       },
       {
@@ -488,10 +488,379 @@
       }
     ],
     "hints": [
-      "CartService in root providers: all CartComponents share ONE cart with one state — checkout from one cart empties another.",
+      "CartService in root providers: all CartComponents share ONE cart with one state \u2014 checkout from one cart empties another.",
       "AppConfig: `export const APP_CONFIG = new InjectionToken<AppConfig>('config')` then `{ provide: APP_CONFIG, useValue: environment }` in providers.",
       "Mocking AuthService: implement an interface or extend the class, override key methods to return test data without HTTP.",
-      "ProductCacheService providedIn root: same cache across all product-listing pages — fetching once populates for all."
+      "ProductCacheService providedIn root: same cache across all product-listing pages \u2014 fetching once populates for all."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Angular. Your scratch directory is pre-seeded with Angular sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Angular Services and Dependency Injection.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Angular scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Angular scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/angular-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/angular-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `app.component.ts`.",
+            "expectCommand": "stat\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `app.component.ts` with `file`.",
+            "expectCommand": "^file\\s+.*app\\.component\\.ts"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/angular-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/angular-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.ts`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/angular-lab/backup/log.ts"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `app.component.ts` to `backup/app.component.ts.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/angular-lab/backup/app.component.ts.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.ts` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/angular-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/angular-lab/backup/log.ts"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/angular-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Angular Services and Dependency Injection notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `app.component.ts` with `cat`.",
+            "expectCommand": "cat\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `app.component.ts` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `app.component.ts` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `app.component.ts` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `app.component.ts` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Angular` in `app.component.ts`.",
+            "expectCommand": "grep\\s+.*Angular.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `angular` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Angular` in `app.component.ts` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Angular"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Angular Services and Dependency Injection files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Angular practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/angular-lab/note.txt",
+              "matches": "Angular"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/angular-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat app.component.ts` into `grep Angular`.",
+            "expectCommand": "cat\\s+.*app\\.component\\.ts\\s*\\|\\s*grep\\s+.*Angular"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat app.component.ts | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*app\\.component\\.ts.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `app.component.ts` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*app\\.component\\.ts.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Angular` with DONE in `app.component.ts`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Angular/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Angular Services and Dependency Injection \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/angular-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/angular-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `app.component.ts` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/angular-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.ts` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.ts"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

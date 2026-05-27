@@ -3,11 +3,11 @@
   "unit": 13,
   "order": 129,
   "title": "Microservices Patterns",
-  "summary": "Circuit breakers, service mesh, API gateway, service discovery, bulkhead, sidecar — the production patterns that make microservices actually work.",
+  "summary": "Circuit breakers, service mesh, API gateway, service discovery, bulkhead, sidecar \u2014 the production patterns that make microservices actually work.",
   "prereqs": [
     "event-driven-architecture"
   ],
-  "guide": "# Microservices Patterns — Making Distributed Systems Resilient\n\n## Mental Model\nA monolith is like a single floor office — everything walks to the printer. Microservices are a city — each building (service) does one thing, connected by roads (network calls). The patterns here are the traffic lights, emergency routes, and building codes that stop the city from grinding to a halt.\n\n```\nMonolith:                           Microservices:\n  ┌─────────────────────┐            ┌──────┐  ┌──────┐  ┌──────┐\n  │ OrderService        │            │Order │  │Pay   │  │Ship  │\n  │ PaymentService      │            │Svc   │  │Svc   │  │Svc   │\n  │ ShippingService     │            └──┬───┘  └──┬───┘  └──┬───┘\n  │ (all in one process)│               └──────────┼─────────┘\n  └─────────────────────┘                      Network calls\n  Simple deploys, hard to scale           Complex, resilient when designed right\n```\n\n## Pattern 1 — Circuit Breaker\nPrevents cascading failures when a downstream service is slow/down.\n\n```\nStates:\n  CLOSED (normal) ──[failures > threshold]──► OPEN (fail fast)\n                                                    │\n                                    [timeout elapsed]│\n                                                    ▼\n                                              HALF-OPEN (probe)\n                                                    │\n                             [probe succeeds]────────┼────[probe fails]\n                                    ▼                            ▼\n                              CLOSED (reset)               OPEN again\n\nIn OPEN state: immediately return error (no wait for timeout).\n               Upstream gets fast failure, can use fallback.\n```\n\nLibraries: Resilience4j (Java), Polly (.NET), Hystrix (deprecated but conceptually relevant).\n\n```java\n// Resilience4j example\nCircuitBreaker cb = CircuitBreaker.ofDefaults(\"paymentService\");\n\nSupplier<PaymentResult> decorated = CircuitBreaker\n  .decorateSupplier(cb, () -> paymentService.charge(order));\n\nTry.ofSupplier(decorated)\n  .recover(CallNotPermittedException.class, e -> PaymentResult.fallback());\n```\n\n## Pattern 2 — API Gateway\nSingle entry point for all clients. Handles: routing, auth, rate limiting, SSL termination, request aggregation.\n\n```\nMobile App ──┐\nWeb App    ──┤──► API Gateway ──► UserService\nPartner    ──┘         │       ──► OrderService\n                       │       ──► ProductService\n              (auth, rate-limit,\n               logging, routing)\n```\n\nBenefits: clients don't need to know about internal service topology. Centralised cross-cutting concerns. Can aggregate multiple service responses into one.\n\n## Pattern 3 — Service Discovery\nServices scale dynamically — IPs change. Don't hardcode service addresses.\n\n```\nClient-side discovery:\n  ServiceA ──► Registry ──► [list of OrderService IPs]\n  ServiceA picks one (load balance) and calls directly\n\nServer-side discovery:\n  ServiceA ──► Load Balancer ──► Registry ──► OrderService IP\n  (Load Balancer handles the lookup)\n\nTools: Consul, Eureka (Netflix), Kubernetes DNS (easiest in K8s)\n\nIn K8s: order-service.default.svc.cluster.local resolves to ClusterIP\n        → K8s handles discovery automatically via DNS + kube-proxy\n```\n\n## Pattern 4 — Bulkhead\nIsolate failures. Named after ship bulkheads that prevent flooding from spreading.\n\n```\nWithout bulkheads:\n  Thread pool: [  10 threads  ]\n  All 10 blocked by slow InventoryService → OrderService also starves\n\nWith bulkheads:\n  Thread pool A: [3 threads] → InventoryService calls\n  Thread pool B: [3 threads] → PaymentService calls\n  Thread pool C: [4 threads] → all other calls\n\n  If Inventory blocks all 3 → Payment still works\n```\n\n## Pattern 5 — Sidecar / Service Mesh\nDeploy a proxy container alongside each service that handles: mTLS, retries, circuit breaking, telemetry — without any code changes.\n\n```\nPod (K8s):\n  ┌──────────────────────────────────┐\n  │  App Container  │  Sidecar Proxy │\n  │  (your code)    │  (Envoy/Istio) │\n  │                 │  - mTLS        │\n  │                 │  - metrics     │\n  │                 │  - retries     │\n  │                 │  - circuit bkr │\n  └──────────────────────────────────┘\n  All traffic in/out goes through sidecar\n\nTools: Istio (Envoy-based), Linkerd, AWS App Mesh\n```\n\n## Pattern 6 — Strangler Fig (Migration Pattern)\nGradually replace a monolith with microservices without a big-bang rewrite:\n\n```\nPhase 1:  Monolith handles everything\n          Client ──► Monolith\n\nPhase 2:  New service extracted for one domain\n          Client ──► API Gateway/Proxy ──► PaymentService (new)\n                                       ──► Monolith (everything else)\n\nPhase 3:  Extract more services one by one\n          Eventually: Monolith is strangled, fully replaced\n\nKey: the facade/proxy routes incrementally. No risky cutover.\n```\n\n## Pattern 7 — Retry with Exponential Backoff + Jitter\n```\nNaive retry: immediate → floods recovering service with retries\nExponential backoff: wait 1s → 2s → 4s → 8s between retries\nWith jitter: wait 1±0.3s → 2±0.6s → 4±1.2s\n             (randomises timing, prevents thundering herd)\n\nMax retries: 3-5. After that: fail or use fallback.\n```\n\n## Pattern 8 — Saga with Compensating Actions (review)\nSee Event-Driven Architecture topic — Sagas coordinate multi-step transactions across services.\n\n## Common Pitfalls\n- **Synchronous calls everywhere**: service A calls B calls C calls D — one slow service cascades latency. Prefer async where possible.\n- **No circuit breaker**: cascading failure takes down the whole system, not just the failed service.\n- **Chatty microservices**: services that need to make 10 calls to complete one request. Redesign service boundaries or use API aggregation.\n- **Distributed monolith**: microservices that are so tightly coupled they must all be deployed together. Defeats the purpose.\n- **Missing distributed tracing**: in microservices, a single request touches 5+ services. Without trace IDs propagated through all calls, debugging is nearly impossible.\n\n## Connections\n- `event-driven-architecture` — async communication reduces coupling; use events where possible\n- `kubernetes` — service discovery, health checks, rolling deployments all built-in\n- `observability` — distributed tracing (Jaeger, Zipkin, AWS X-Ray) essential for microservices\n- `caching-advanced` — cache responses at API gateway and service level\n- `load-balancing` — L7 load balancing is part of the service mesh / API gateway\n",
+  "guide": "# Microservices Patterns \u2014 Making Distributed Systems Resilient\n\n## Mental Model\nA monolith is like a single floor office \u2014 everything walks to the printer. Microservices are a city \u2014 each building (service) does one thing, connected by roads (network calls). The patterns here are the traffic lights, emergency routes, and building codes that stop the city from grinding to a halt.\n\n```\nMonolith:                           Microservices:\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510            \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2510  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2510  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502 OrderService        \u2502            \u2502Order \u2502  \u2502Pay   \u2502  \u2502Ship  \u2502\n  \u2502 PaymentService      \u2502            \u2502Svc   \u2502  \u2502Svc   \u2502  \u2502Svc   \u2502\n  \u2502 ShippingService     \u2502            \u2514\u2500\u2500\u252c\u2500\u2500\u2500\u2518  \u2514\u2500\u2500\u252c\u2500\u2500\u2500\u2518  \u2514\u2500\u2500\u252c\u2500\u2500\u2500\u2518\n  \u2502 (all in one process)\u2502               \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518                      Network calls\n  Simple deploys, hard to scale           Complex, resilient when designed right\n```\n\n## Pattern 1 \u2014 Circuit Breaker\nPrevents cascading failures when a downstream service is slow/down.\n\n```\nStates:\n  CLOSED (normal) \u2500\u2500[failures > threshold]\u2500\u2500\u25ba OPEN (fail fast)\n                                                    \u2502\n                                    [timeout elapsed]\u2502\n                                                    \u25bc\n                                              HALF-OPEN (probe)\n                                                    \u2502\n                             [probe succeeds]\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500[probe fails]\n                                    \u25bc                            \u25bc\n                              CLOSED (reset)               OPEN again\n\nIn OPEN state: immediately return error (no wait for timeout).\n               Upstream gets fast failure, can use fallback.\n```\n\nLibraries: Resilience4j (Java), Polly (.NET), Hystrix (deprecated but conceptually relevant).\n\n```java\n// Resilience4j example\nCircuitBreaker cb = CircuitBreaker.ofDefaults(\"paymentService\");\n\nSupplier<PaymentResult> decorated = CircuitBreaker\n  .decorateSupplier(cb, () -> paymentService.charge(order));\n\nTry.ofSupplier(decorated)\n  .recover(CallNotPermittedException.class, e -> PaymentResult.fallback());\n```\n\n## Pattern 2 \u2014 API Gateway\nSingle entry point for all clients. Handles: routing, auth, rate limiting, SSL termination, request aggregation.\n\n```\nMobile App \u2500\u2500\u2510\nWeb App    \u2500\u2500\u2524\u2500\u2500\u25ba API Gateway \u2500\u2500\u25ba UserService\nPartner    \u2500\u2500\u2518         \u2502       \u2500\u2500\u25ba OrderService\n                       \u2502       \u2500\u2500\u25ba ProductService\n              (auth, rate-limit,\n               logging, routing)\n```\n\nBenefits: clients don't need to know about internal service topology. Centralised cross-cutting concerns. Can aggregate multiple service responses into one.\n\n## Pattern 3 \u2014 Service Discovery\nServices scale dynamically \u2014 IPs change. Don't hardcode service addresses.\n\n```\nClient-side discovery:\n  ServiceA \u2500\u2500\u25ba Registry \u2500\u2500\u25ba [list of OrderService IPs]\n  ServiceA picks one (load balance) and calls directly\n\nServer-side discovery:\n  ServiceA \u2500\u2500\u25ba Load Balancer \u2500\u2500\u25ba Registry \u2500\u2500\u25ba OrderService IP\n  (Load Balancer handles the lookup)\n\nTools: Consul, Eureka (Netflix), Kubernetes DNS (easiest in K8s)\n\nIn K8s: order-service.default.svc.cluster.local resolves to ClusterIP\n        \u2192 K8s handles discovery automatically via DNS + kube-proxy\n```\n\n## Pattern 4 \u2014 Bulkhead\nIsolate failures. Named after ship bulkheads that prevent flooding from spreading.\n\n```\nWithout bulkheads:\n  Thread pool: [  10 threads  ]\n  All 10 blocked by slow InventoryService \u2192 OrderService also starves\n\nWith bulkheads:\n  Thread pool A: [3 threads] \u2192 InventoryService calls\n  Thread pool B: [3 threads] \u2192 PaymentService calls\n  Thread pool C: [4 threads] \u2192 all other calls\n\n  If Inventory blocks all 3 \u2192 Payment still works\n```\n\n## Pattern 5 \u2014 Sidecar / Service Mesh\nDeploy a proxy container alongside each service that handles: mTLS, retries, circuit breaking, telemetry \u2014 without any code changes.\n\n```\nPod (K8s):\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502  App Container  \u2502  Sidecar Proxy \u2502\n  \u2502  (your code)    \u2502  (Envoy/Istio) \u2502\n  \u2502                 \u2502  - mTLS        \u2502\n  \u2502                 \u2502  - metrics     \u2502\n  \u2502                 \u2502  - retries     \u2502\n  \u2502                 \u2502  - circuit bkr \u2502\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n  All traffic in/out goes through sidecar\n\nTools: Istio (Envoy-based), Linkerd, AWS App Mesh\n```\n\n## Pattern 6 \u2014 Strangler Fig (Migration Pattern)\nGradually replace a monolith with microservices without a big-bang rewrite:\n\n```\nPhase 1:  Monolith handles everything\n          Client \u2500\u2500\u25ba Monolith\n\nPhase 2:  New service extracted for one domain\n          Client \u2500\u2500\u25ba API Gateway/Proxy \u2500\u2500\u25ba PaymentService (new)\n                                       \u2500\u2500\u25ba Monolith (everything else)\n\nPhase 3:  Extract more services one by one\n          Eventually: Monolith is strangled, fully replaced\n\nKey: the facade/proxy routes incrementally. No risky cutover.\n```\n\n## Pattern 7 \u2014 Retry with Exponential Backoff + Jitter\n```\nNaive retry: immediate \u2192 floods recovering service with retries\nExponential backoff: wait 1s \u2192 2s \u2192 4s \u2192 8s between retries\nWith jitter: wait 1\u00b10.3s \u2192 2\u00b10.6s \u2192 4\u00b11.2s\n             (randomises timing, prevents thundering herd)\n\nMax retries: 3-5. After that: fail or use fallback.\n```\n\n## Pattern 8 \u2014 Saga with Compensating Actions (review)\nSee Event-Driven Architecture topic \u2014 Sagas coordinate multi-step transactions across services.\n\n## Common Pitfalls\n- **Synchronous calls everywhere**: service A calls B calls C calls D \u2014 one slow service cascades latency. Prefer async where possible.\n- **No circuit breaker**: cascading failure takes down the whole system, not just the failed service.\n- **Chatty microservices**: services that need to make 10 calls to complete one request. Redesign service boundaries or use API aggregation.\n- **Distributed monolith**: microservices that are so tightly coupled they must all be deployed together. Defeats the purpose.\n- **Missing distributed tracing**: in microservices, a single request touches 5+ services. Without trace IDs propagated through all calls, debugging is nearly impossible.\n\n## Connections\n- `event-driven-architecture` \u2014 async communication reduces coupling; use events where possible\n- `kubernetes` \u2014 service discovery, health checks, rolling deployments all built-in\n- `observability` \u2014 distributed tracing (Jaeger, Zipkin, AWS X-Ray) essential for microservices\n- `caching-advanced` \u2014 cache responses at API gateway and service level\n- `load-balancing` \u2014 L7 load balancing is part of the service mesh / API gateway\n",
   "questions": [
     {
       "id": "ms-q1",
@@ -31,7 +31,7 @@
       "prompt": "What transitions a Circuit Breaker from OPEN to HALF-OPEN?",
       "choices": [
         "A health check",
-        "A timeout period elapsing — then one probe request is allowed through",
+        "A timeout period elapsing \u2014 then one probe request is allowed through",
         "Manual admin action only",
         "Success rate improving"
       ],
@@ -47,7 +47,7 @@
       "prompt": "What is the primary purpose of an API Gateway?",
       "choices": [
         "Database connection pooling",
-        "Single entry point for clients — handles routing, auth, rate limiting, SSL termination",
+        "Single entry point for clients \u2014 handles routing, auth, rate limiting, SSL termination",
         "Service-to-service communication",
         "Data transformation only"
       ],
@@ -63,7 +63,7 @@
       "prompt": "Service Discovery solves:",
       "choices": [
         "Database migrations",
-        "Dynamic service instance location — services register their IP/port, clients query the registry instead of hardcoding addresses",
+        "Dynamic service instance location \u2014 services register their IP/port, clients query the registry instead of hardcoding addresses",
         "Load balancing only",
         "Authentication"
       ],
@@ -100,7 +100,7 @@
         "UI rendering"
       ],
       "answerIndex": 1,
-      "explanation": "The sidecar (Envoy, Linkerd proxy) intercepts all network traffic to/from the app container. It enforces mTLS, records metrics, applies retry policies — all transparently. The app code just makes plain HTTP/gRPC calls.",
+      "explanation": "The sidecar (Envoy, Linkerd proxy) intercepts all network traffic to/from the app container. It enforces mTLS, records metrics, applies retry policies \u2014 all transparently. The app code just makes plain HTTP/gRPC calls.",
       "tags": [
         "sidecar",
         "service-mesh"
@@ -117,7 +117,7 @@
         "Strangle memory leaks"
       ],
       "answerIndex": 1,
-      "explanation": "Strangler Fig incrementally replaces monolith functionality. A facade/proxy routes traffic: new domain → new service, everything else → monolith. No big-bang rewrite. Each extracted service is production-tested before the next is extracted.",
+      "explanation": "Strangler Fig incrementally replaces monolith functionality. A facade/proxy routes traffic: new domain \u2192 new service, everything else \u2192 monolith. No big-bang rewrite. Each extracted service is production-tested before the next is extracted.",
       "tags": [
         "strangler-fig",
         "migration"
@@ -129,7 +129,7 @@
       "prompt": "Why add jitter to exponential backoff retries?",
       "choices": [
         "For logging purposes",
-        "Prevents the thundering herd — without jitter, all clients retry at the same moment after a failure, overwhelming the recovering service",
+        "Prevents the thundering herd \u2014 without jitter, all clients retry at the same moment after a failure, overwhelming the recovering service",
         "Required by HTTP specification",
         "Improves latency"
       ],
@@ -146,7 +146,7 @@
       "prompt": "A 'distributed monolith' is:",
       "choices": [
         "A well-designed microservices system",
-        "Microservices so tightly coupled that all must be deployed together — worst of both worlds",
+        "Microservices so tightly coupled that all must be deployed together \u2014 worst of both worlds",
         "A monolith deployed across multiple data centres",
         "A monolith with good APIs"
       ],
@@ -162,7 +162,7 @@
       "prompt": "Why is distributed tracing essential in microservices?",
       "choices": [
         "Performance only",
-        "A single user request touches multiple services — tracing propagates a trace ID through all calls so you can reconstruct the full path for debugging",
+        "A single user request touches multiple services \u2014 tracing propagates a trace ID through all calls so you can reconstruct the full path for debugging",
         "Just for compliance",
         "Replaces logging"
       ],
@@ -184,7 +184,7 @@
         "K8s handles it automatically"
       ],
       "answerIndex": 1,
-      "explanation": "Client-side: client → registry → list of IPs → client picks one (round-robin/random). More control but client needs registry library. Contrast with server-side: client → load balancer → registry → service (client is simpler).",
+      "explanation": "Client-side: client \u2192 registry \u2192 list of IPs \u2192 client picks one (round-robin/random). More control but client needs registry library. Contrast with server-side: client \u2192 load balancer \u2192 registry \u2192 service (client is simpler).",
       "tags": [
         "service-discovery"
       ]
@@ -215,7 +215,7 @@
     {
       "id": "ms-q13",
       "type": "mcq",
-      "prompt": "API Gateway vs Service Mesh — key difference?",
+      "prompt": "API Gateway vs Service Mesh \u2014 key difference?",
       "choices": [
         "API Gateway is for internal, Service Mesh for external",
         "API Gateway: north-south traffic (external clients to services). Service Mesh: east-west traffic (service to service).",
@@ -235,7 +235,7 @@
       "prompt": "mTLS in a service mesh provides:",
       "choices": [
         "Message compression",
-        "Mutual authentication — both the calling and called service cryptographically verify each other's identity",
+        "Mutual authentication \u2014 both the calling and called service cryptographically verify each other's identity",
         "Faster routing",
         "HTTP/2 only"
       ],
@@ -252,7 +252,7 @@
       "prompt": "When is synchronous HTTP between microservices problematic?",
       "choices": [
         "Always",
-        "In deep call chains (A→B→C→D→E) — latency adds up and one slow service cascades through the chain",
+        "In deep call chains (A\u2192B\u2192C\u2192D\u2192E) \u2014 latency adds up and one slow service cascades through the chain",
         "Only in high traffic",
         "Only with REST, not gRPC"
       ],
@@ -269,7 +269,7 @@
       "prompt": "What is 'chatty' microservices anti-pattern?",
       "choices": [
         "Services that log too much",
-        "Services that require many network calls to complete a single user request — poor service boundary design",
+        "Services that require many network calls to complete a single user request \u2014 poor service boundary design",
         "Services that use too much memory",
         "Very fast services"
       ],
@@ -302,7 +302,7 @@
       "type": "mcq",
       "prompt": "The Backend for Frontend (BFF) pattern:",
       "choices": [
-        "A separate backend for each type of frontend client (mobile, web, partner) — each BFF optimises its API for its specific client's needs",
+        "A separate backend for each type of frontend client (mobile, web, partner) \u2014 each BFF optimises its API for its specific client's needs",
         "A general-purpose API gateway",
         "A database per frontend",
         "Only for mobile apps"
@@ -317,15 +317,15 @@
     {
       "id": "ms-q19",
       "type": "mcq",
-      "prompt": "Saga compensating transaction for 'PaymentCharged → InventoryReserveFailed':",
+      "prompt": "Saga compensating transaction for 'PaymentCharged \u2192 InventoryReserveFailed':",
       "choices": [
         "Ignore and retry reservation",
-        "Publish RefundPayment to rollback the charge — compensation undoes the completed step",
+        "Publish RefundPayment to rollback the charge \u2014 compensation undoes the completed step",
         "Simply cancel the saga without cleanup",
         "Contact the user"
       ],
       "answerIndex": 1,
-      "explanation": "The compensating transaction for PaymentCharged is RefundPayment. Sagas don't roll back like DB transactions — they undo by executing compensations in reverse order of the original steps.",
+      "explanation": "The compensating transaction for PaymentCharged is RefundPayment. Sagas don't roll back like DB transactions \u2014 they undo by executing compensations in reverse order of the original steps.",
       "tags": [
         "saga",
         "compensating-transactions"
@@ -348,7 +348,7 @@
         2,
         4
       ],
-      "explanation": "Service mesh sidecar handles: mTLS, retries, circuit breaking, and telemetry (metrics/traces). Business logic stays in the app container — the mesh only intercepts and manages network traffic.",
+      "explanation": "Service mesh sidecar handles: mTLS, retries, circuit breaking, and telemetry (metrics/traces). Business logic stays in the app container \u2014 the mesh only intercepts and manages network traffic.",
       "tags": [
         "service-mesh"
       ]
@@ -358,7 +358,7 @@
     {
       "id": "ms-fc1",
       "front": "Circuit Breaker states",
-      "back": "CLOSED (normal) → OPEN (fail fast, after failures threshold) → HALF-OPEN (probe) → CLOSED/OPEN again. In OPEN state: return immediately, no call to downstream.",
+      "back": "CLOSED (normal) \u2192 OPEN (fail fast, after failures threshold) \u2192 HALF-OPEN (probe) \u2192 CLOSED/OPEN again. In OPEN state: return immediately, no call to downstream.",
       "tags": [
         "circuit-breaker"
       ]
@@ -366,7 +366,7 @@
     {
       "id": "ms-fc2",
       "front": "API Gateway vs Service Mesh",
-      "back": "API Gateway: north-south (external → internal). Service Mesh: east-west (service → service). Use both: Gateway for external access, Mesh for internal mTLS + observability.",
+      "back": "API Gateway: north-south (external \u2192 internal). Service Mesh: east-west (service \u2192 service). Use both: Gateway for external access, Mesh for internal mTLS + observability.",
       "tags": [
         "api-gateway",
         "service-mesh"
@@ -383,7 +383,7 @@
     {
       "id": "ms-fc4",
       "front": "Exponential backoff + jitter",
-      "back": "Retry wait: 1s → 2s → 4s → 8s (exponential). Add jitter (±30%) to randomise — prevents thundering herd when all clients retry at the same moment after failure.",
+      "back": "Retry wait: 1s \u2192 2s \u2192 4s \u2192 8s (exponential). Add jitter (\u00b130%) to randomise \u2014 prevents thundering herd when all clients retry at the same moment after failure.",
       "tags": [
         "retries"
       ]
@@ -391,7 +391,7 @@
     {
       "id": "ms-fc5",
       "front": "Strangler Fig migration",
-      "back": "Extract one domain at a time behind a facade/proxy. Route new domain → new service, rest → monolith. Incrementally replace until monolith is gone. No big-bang rewrite.",
+      "back": "Extract one domain at a time behind a facade/proxy. Route new domain \u2192 new service, rest \u2192 monolith. Incrementally replace until monolith is gone. No big-bang rewrite.",
       "tags": [
         "strangler-fig",
         "migration"
@@ -417,7 +417,7 @@
     {
       "id": "ms-fc8",
       "front": "Service Mesh sidecar handles",
-      "back": "mTLS, retries, circuit breaking, telemetry — all transparently, no app code changes. App just makes plain HTTP/gRPC. Envoy/Istio/Linkerd inject sidecar proxy into every pod.",
+      "back": "mTLS, retries, circuit breaking, telemetry \u2014 all transparently, no app code changes. App just makes plain HTTP/gRPC. Envoy/Istio/Linkerd inject sidecar proxy into every pod.",
       "tags": [
         "service-mesh",
         "sidecar"
@@ -456,8 +456,377 @@
     "hints": [
       "FraudCheck: Circuit breaker threshold=5 failures/10s. Fallback: allow payment with async fraud review flag. Retry 2x with 200ms backoff.",
       "LedgerService: No aggressive retries (risk of double charges). Use idempotency keys. Circuit breaker: open after 2 failures. Fallback: DLQ for async retry.",
-      "NotificationService: Best-effort. Retry 3x, exponential backoff. If circuit open, log and continue — email failure must not block payment.",
+      "NotificationService: Best-effort. Retry 3x, exponential backoff. If circuit open, log and continue \u2014 email failure must not block payment.",
       "Service mesh (Istio/Linkerd): better for polyglot teams, centralised policy. In-code (Resilience4j): more control, no K8s dependency. For a single Java service, in-code is simpler."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Microservices Patterns. Your scratch directory is pre-seeded with microservices patterns sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Microservices Patterns.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the  scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the  scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/scratch"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `README.md`.",
+            "expectCommand": "stat\\s+.*README\\.md"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `README.md` with `file`.",
+            "expectCommand": "^file\\s+.*README\\.md"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/scratch/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.txt`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/log.txt"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `README.md` to `backup/README.md.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/README.md.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.txt` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/scratch/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/scratch/backup/log.txt"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/scratch/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Microservices Patterns notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `README.md` with `cat`.",
+            "expectCommand": "cat\\s+.*README\\.md"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `README.md` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*README\\.md"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `README.md` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*README\\.md"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `README.md` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*README\\.md"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `README.md` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*README\\.md"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Microservices` in `README.md`.",
+            "expectCommand": "grep\\s+.*Microservices.*README\\.md"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `microservices` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Microservices` in `README.md` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Microservices"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Microservices Patterns files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \" practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "practice"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat README.md` into `grep Microservices`.",
+            "expectCommand": "cat\\s+.*README\\.md\\s*\\|\\s*grep\\s+.*Microservices"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat README.md | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `README.md` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Microservices` with DONE in `README.md`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Microservices/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Microservices Patterns \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/scratch` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/scratch"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `README.md` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*README\\.md"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/scratch` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.txt` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.txt"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

@@ -7,7 +7,7 @@
   "prereqs": [
     "sharding"
   ],
-  "guide": "# Database Partitioning\n\n## What Is Partitioning? (Start From Zero)\n\nImagine an office filing cabinet with 10,000 folders. To find a folder, you search\nall 10,000. Now imagine the cabinet has 12 drawers labelled by month (January-December).\nEach drawer holds ~833 folders. To find a folder, you open the right drawer and search\n833 — 12x faster.\n\nDatabase partitioning does the same. A table with 1 billion rows is split into\nsmaller physical pieces (partitions) that the query engine can skip over entirely.\n\n**Key difference from sharding:**\n```\nPARTITIONING:\n  Still ONE database server\n  Table appears as one logical table to applications\n  DB engine manages which physical partition data goes into\n  Transparent: your SQL doesn't change\n  Goal: query performance + manageability\n\nSHARDING:\n  MULTIPLE database servers\n  Each server has its own DB\n  Application must route queries to the right shard\n  Not transparent: you must shard-aware code\n  Goal: scale beyond single machine\n```\n\n---\n\n## Types of Partitioning\n\n### Range Partitioning\n```\nSplit rows based on a value range of a column.\n\nCREATE TABLE orders (\n    id       BIGINT,\n    user_id  BIGINT,\n    amount   DECIMAL,\n    created  DATE\n) PARTITION BY RANGE (created);\n\nCREATE TABLE orders_2024 PARTITION OF orders\n    FOR VALUES FROM ('2024-01-01') TO ('2025-01-01');\n\nCREATE TABLE orders_2025 PARTITION OF orders\n    FOR VALUES FROM ('2025-01-01') TO ('2026-01-01');\n\nQuery: SELECT * FROM orders WHERE created > '2025-01-01'\n  Database: skips orders_2024 entirely (partition pruning)\n  Scans only orders_2025 -> 2x less data scanned\n\nBest for: time-series data, date-based queries\nRisk: hotspot on the latest partition (all new writes go there)\n```\n\n### List Partitioning\n```\nSplit rows based on discrete values of a column.\n\nPARTITION BY LIST (country);\n  Partition USA:    country IN ('US', 'CA', 'MX')\n  Partition EU:     country IN ('DE', 'FR', 'UK', 'IT')\n  Partition ASIA:   country IN ('JP', 'KR', 'CN', 'IN')\n\nQuery: SELECT * FROM users WHERE country = 'DE'\n  Only scans EU partition\n\nBest for: data categorised by region, status, category\nUse with: column that has known, limited set of values\n```\n\n### Hash Partitioning\n```\nApply hash function to a column, modulo by partition count.\n\nPARTITION BY HASH (user_id) PARTITIONS 8;\n\nuser_id=1   -> hash(1) % 8 = 1 -> Partition 1\nuser_id=10  -> hash(10) % 8 = 2 -> Partition 2\nuser_id=100 -> hash(100) % 8 = 4 -> Partition 4\n\nEvenly distributes rows even if user_id is sequential.\nGood for: distributing write load evenly within one server\nBad for: range queries (must scan all partitions for range)\n```\n\n### Composite Partitioning\n```\nCombine multiple partitioning strategies.\n\nFirst divide by year (range), then by country (list):\n  Partition 2024_US, Partition 2024_EU\n  Partition 2025_US, Partition 2025_EU\n\nFine-grained pruning: query for US users in 2025\nonly scans Partition 2025_US — skips all others.\n```\n\n---\n\n## Partition Pruning — Why It Is Powerful\n\n```\nPARTITION PRUNING = query optimizer eliminates irrelevant partitions.\n\nWITHOUT partitioning:\n  SELECT * FROM orders WHERE created > '2025-01-01'\n  Scans: 10 billion rows, all years\n  Time: 5 minutes\n\nWITH range partitioning by year:\n  Query planner: created > '2025-01-01' -> only need orders_2025\n  Skips: orders_2024, orders_2023, orders_2022... (9 out of 10 partitions)\n  Scans: 1 billion rows (only 2025 partition)\n  Time: 30 seconds\n\nREQUIREMENT for pruning to work:\n  The partition column MUST appear in the WHERE clause.\n  SELECT * FROM orders WHERE user_id = 123 <- no date filter\n  -> must scan ALL partitions (no pruning, possibly WORSE than no partitioning)\n\nCheck your queries use EXPLAIN ANALYZE in PostgreSQL:\n  EXPLAIN ANALYZE SELECT * FROM orders WHERE created > '2025-01-01';\n  Look for \"Partitions scanned: 1 of 10\" in the output.\n```\n\n---\n\n## Partitioning vs Indexing — When to Use Which\n\n```\nINDEXES:\n  Find specific rows by value quickly (O(log N) search)\n  Good for: varied queries on different columns\n  Bad for: deleting large date ranges, archiving old data\n\nPARTITIONING:\n  Remove entire partitions in milliseconds (DROP PARTITION = instant)\n  Good for: time-series data with rolling deletion, bulk operations\n  Good for: queries always filtered by the partition column\n\nCOMBINE BOTH (common pattern):\n  Partition by month (range)\n  Index by user_id within each partition\n  Query: WHERE created BETWEEN '2025-01-01' AND '2025-01-31' AND user_id = 123\n    -> pruned to January 2025 partition\n    -> index on user_id narrows to exact rows\n    -> extremely fast even on huge tables\n```\n\n---\n\n## Data Archival — The Killer Use Case for Partitioning\n\n```\nPROBLEM:\n  orders table has 10 years of data: 10 billion rows.\n  Most queries are for the last 30 days.\n  9.7 years of old data sits there, slowing every query.\n\nSOLUTION WITH PARTITIONING:\n  Partition by month.\n  After 12 months: 'detach' old partition from the table (instant).\n  Move old partition to cold storage (S3, Glacier).\n  Main table: only current year's data — fast again.\n\n  ALTER TABLE orders DETACH PARTITION orders_2020_jan;\n  -- Now orders_2020_jan is a standalone table\n  -- orders table no longer contains 2020 data\n  -- This operation is INSTANT (no data movement)\n\n  Contrast with: DELETE FROM orders WHERE created < '2020-01-01'\n  -- Must delete 1 billion rows, one by one\n  -- Locks table, fills transaction log, takes hours\n\nPARTITIONING + ARCHIVAL IS O(1) = instant.\nDELETE old rows IS O(N) = takes hours.\n```\n\n---\n\n## Horizontal vs Vertical Partitioning\n\n```\nHORIZONTAL PARTITIONING (most common, what we've discussed):\n  Split ROWS into different partitions.\n  All partitions have same columns.\n  users_1-1000, users_1001-2000, users_2001-3000\n\nVERTICAL PARTITIONING:\n  Split COLUMNS into different tables.\n  Hot columns (accessed frequently) in one table.\n  Cold columns (rarely accessed) in another.\n\n  users_core:  user_id, name, email, login_count  <- read often\n  users_detail: user_id, bio, settings, preferences <- read rarely\n\n  SELECT user_id, name FROM users_core  <- 4 columns, small rows, fast\n  vs\n  SELECT * FROM users  <- 50 columns, huge rows, slow\n\n  Works like projected storage / columnar storage concept.\n  Used in: database normalisation, columnar DBs (BigQuery, Redshift)\n```\n\n---\n\n## Mind Map\n\n```\nDATABASE PARTITIONING\n|\n+-- TYPES\n|   +-- Range (date ranges, number ranges)\n|   +-- List  (country, category, region)\n|   +-- Hash  (even distribution)\n|   +-- Composite (range + list, two levels)\n|\n+-- PARTITION PRUNING\n|   +-- Query skips irrelevant partitions\n|   +-- Requires partition column in WHERE clause\n|   +-- EXPLAIN ANALYZE shows partitions scanned\n|\n+-- USE CASES\n|   +-- Time-series data (logs, events, orders by date)\n|   +-- Rolling archival (DROP PARTITION = instant)\n|   +-- Even write distribution (hash partitioning)\n|   +-- Regional data separation (list partitioning)\n|\n+-- vs SHARDING\n|   +-- Same server vs multiple servers\n|   +-- Transparent to app vs requires shard routing\n|   +-- Query performance vs horizontal scale\n|\n+-- vs INDEXING\n    +-- Index: find rows by value (B-tree)\n    +-- Partition: skip entire data chunks\n    +-- Combine: partition by date + index by user_id\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Database Partitioning Explained** by Hussein Nasser:\n  https://www.youtube.com/watch?v=QA25cL_vDeo\n  - PostgreSQL partitioning demo, partition pruning explained.\n- **Partitioning vs Sharding vs Indexing** by ByteByteGo:\n  https://www.youtube.com/watch?v=wXvljefXyEo\n  - Clear comparison of all three approaches.\n\n### Free Books and Articles\n- **PostgreSQL Partitioning Docs**: https://www.postgresql.org/docs/current/ddl-partitioning.html\n- **MySQL Partitioning**: https://dev.mysql.com/doc/refman/8.0/en/partitioning.html\n\n### Practice\n- Create a large orders table in PostgreSQL, add range partitions by month,\n  run EXPLAIN ANALYZE before and after — see partition pruning in action.\n",
+  "guide": "# Database Partitioning\n\n## What Is Partitioning? (Start From Zero)\n\nImagine an office filing cabinet with 10,000 folders. To find a folder, you search\nall 10,000. Now imagine the cabinet has 12 drawers labelled by month (January-December).\nEach drawer holds ~833 folders. To find a folder, you open the right drawer and search\n833 \u2014 12x faster.\n\nDatabase partitioning does the same. A table with 1 billion rows is split into\nsmaller physical pieces (partitions) that the query engine can skip over entirely.\n\n**Key difference from sharding:**\n```\nPARTITIONING:\n  Still ONE database server\n  Table appears as one logical table to applications\n  DB engine manages which physical partition data goes into\n  Transparent: your SQL doesn't change\n  Goal: query performance + manageability\n\nSHARDING:\n  MULTIPLE database servers\n  Each server has its own DB\n  Application must route queries to the right shard\n  Not transparent: you must shard-aware code\n  Goal: scale beyond single machine\n```\n\n---\n\n## Types of Partitioning\n\n### Range Partitioning\n```\nSplit rows based on a value range of a column.\n\nCREATE TABLE orders (\n    id       BIGINT,\n    user_id  BIGINT,\n    amount   DECIMAL,\n    created  DATE\n) PARTITION BY RANGE (created);\n\nCREATE TABLE orders_2024 PARTITION OF orders\n    FOR VALUES FROM ('2024-01-01') TO ('2025-01-01');\n\nCREATE TABLE orders_2025 PARTITION OF orders\n    FOR VALUES FROM ('2025-01-01') TO ('2026-01-01');\n\nQuery: SELECT * FROM orders WHERE created > '2025-01-01'\n  Database: skips orders_2024 entirely (partition pruning)\n  Scans only orders_2025 -> 2x less data scanned\n\nBest for: time-series data, date-based queries\nRisk: hotspot on the latest partition (all new writes go there)\n```\n\n### List Partitioning\n```\nSplit rows based on discrete values of a column.\n\nPARTITION BY LIST (country);\n  Partition USA:    country IN ('US', 'CA', 'MX')\n  Partition EU:     country IN ('DE', 'FR', 'UK', 'IT')\n  Partition ASIA:   country IN ('JP', 'KR', 'CN', 'IN')\n\nQuery: SELECT * FROM users WHERE country = 'DE'\n  Only scans EU partition\n\nBest for: data categorised by region, status, category\nUse with: column that has known, limited set of values\n```\n\n### Hash Partitioning\n```\nApply hash function to a column, modulo by partition count.\n\nPARTITION BY HASH (user_id) PARTITIONS 8;\n\nuser_id=1   -> hash(1) % 8 = 1 -> Partition 1\nuser_id=10  -> hash(10) % 8 = 2 -> Partition 2\nuser_id=100 -> hash(100) % 8 = 4 -> Partition 4\n\nEvenly distributes rows even if user_id is sequential.\nGood for: distributing write load evenly within one server\nBad for: range queries (must scan all partitions for range)\n```\n\n### Composite Partitioning\n```\nCombine multiple partitioning strategies.\n\nFirst divide by year (range), then by country (list):\n  Partition 2024_US, Partition 2024_EU\n  Partition 2025_US, Partition 2025_EU\n\nFine-grained pruning: query for US users in 2025\nonly scans Partition 2025_US \u2014 skips all others.\n```\n\n---\n\n## Partition Pruning \u2014 Why It Is Powerful\n\n```\nPARTITION PRUNING = query optimizer eliminates irrelevant partitions.\n\nWITHOUT partitioning:\n  SELECT * FROM orders WHERE created > '2025-01-01'\n  Scans: 10 billion rows, all years\n  Time: 5 minutes\n\nWITH range partitioning by year:\n  Query planner: created > '2025-01-01' -> only need orders_2025\n  Skips: orders_2024, orders_2023, orders_2022... (9 out of 10 partitions)\n  Scans: 1 billion rows (only 2025 partition)\n  Time: 30 seconds\n\nREQUIREMENT for pruning to work:\n  The partition column MUST appear in the WHERE clause.\n  SELECT * FROM orders WHERE user_id = 123 <- no date filter\n  -> must scan ALL partitions (no pruning, possibly WORSE than no partitioning)\n\nCheck your queries use EXPLAIN ANALYZE in PostgreSQL:\n  EXPLAIN ANALYZE SELECT * FROM orders WHERE created > '2025-01-01';\n  Look for \"Partitions scanned: 1 of 10\" in the output.\n```\n\n---\n\n## Partitioning vs Indexing \u2014 When to Use Which\n\n```\nINDEXES:\n  Find specific rows by value quickly (O(log N) search)\n  Good for: varied queries on different columns\n  Bad for: deleting large date ranges, archiving old data\n\nPARTITIONING:\n  Remove entire partitions in milliseconds (DROP PARTITION = instant)\n  Good for: time-series data with rolling deletion, bulk operations\n  Good for: queries always filtered by the partition column\n\nCOMBINE BOTH (common pattern):\n  Partition by month (range)\n  Index by user_id within each partition\n  Query: WHERE created BETWEEN '2025-01-01' AND '2025-01-31' AND user_id = 123\n    -> pruned to January 2025 partition\n    -> index on user_id narrows to exact rows\n    -> extremely fast even on huge tables\n```\n\n---\n\n## Data Archival \u2014 The Killer Use Case for Partitioning\n\n```\nPROBLEM:\n  orders table has 10 years of data: 10 billion rows.\n  Most queries are for the last 30 days.\n  9.7 years of old data sits there, slowing every query.\n\nSOLUTION WITH PARTITIONING:\n  Partition by month.\n  After 12 months: 'detach' old partition from the table (instant).\n  Move old partition to cold storage (S3, Glacier).\n  Main table: only current year's data \u2014 fast again.\n\n  ALTER TABLE orders DETACH PARTITION orders_2020_jan;\n  -- Now orders_2020_jan is a standalone table\n  -- orders table no longer contains 2020 data\n  -- This operation is INSTANT (no data movement)\n\n  Contrast with: DELETE FROM orders WHERE created < '2020-01-01'\n  -- Must delete 1 billion rows, one by one\n  -- Locks table, fills transaction log, takes hours\n\nPARTITIONING + ARCHIVAL IS O(1) = instant.\nDELETE old rows IS O(N) = takes hours.\n```\n\n---\n\n## Horizontal vs Vertical Partitioning\n\n```\nHORIZONTAL PARTITIONING (most common, what we've discussed):\n  Split ROWS into different partitions.\n  All partitions have same columns.\n  users_1-1000, users_1001-2000, users_2001-3000\n\nVERTICAL PARTITIONING:\n  Split COLUMNS into different tables.\n  Hot columns (accessed frequently) in one table.\n  Cold columns (rarely accessed) in another.\n\n  users_core:  user_id, name, email, login_count  <- read often\n  users_detail: user_id, bio, settings, preferences <- read rarely\n\n  SELECT user_id, name FROM users_core  <- 4 columns, small rows, fast\n  vs\n  SELECT * FROM users  <- 50 columns, huge rows, slow\n\n  Works like projected storage / columnar storage concept.\n  Used in: database normalisation, columnar DBs (BigQuery, Redshift)\n```\n\n---\n\n## Mind Map\n\n```\nDATABASE PARTITIONING\n|\n+-- TYPES\n|   +-- Range (date ranges, number ranges)\n|   +-- List  (country, category, region)\n|   +-- Hash  (even distribution)\n|   +-- Composite (range + list, two levels)\n|\n+-- PARTITION PRUNING\n|   +-- Query skips irrelevant partitions\n|   +-- Requires partition column in WHERE clause\n|   +-- EXPLAIN ANALYZE shows partitions scanned\n|\n+-- USE CASES\n|   +-- Time-series data (logs, events, orders by date)\n|   +-- Rolling archival (DROP PARTITION = instant)\n|   +-- Even write distribution (hash partitioning)\n|   +-- Regional data separation (list partitioning)\n|\n+-- vs SHARDING\n|   +-- Same server vs multiple servers\n|   +-- Transparent to app vs requires shard routing\n|   +-- Query performance vs horizontal scale\n|\n+-- vs INDEXING\n    +-- Index: find rows by value (B-tree)\n    +-- Partition: skip entire data chunks\n    +-- Combine: partition by date + index by user_id\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Database Partitioning Explained** by Hussein Nasser:\n  https://www.youtube.com/watch?v=QA25cL_vDeo\n  - PostgreSQL partitioning demo, partition pruning explained.\n- **Partitioning vs Sharding vs Indexing** by ByteByteGo:\n  https://www.youtube.com/watch?v=wXvljefXyEo\n  - Clear comparison of all three approaches.\n\n### Free Books and Articles\n- **PostgreSQL Partitioning Docs**: https://www.postgresql.org/docs/current/ddl-partitioning.html\n- **MySQL Partitioning**: https://dev.mysql.com/doc/refman/8.0/en/partitioning.html\n\n### Practice\n- Create a large orders table in PostgreSQL, add range partitions by month,\n  run EXPLAIN ANALYZE before and after \u2014 see partition pruning in action.\n",
   "questions": [
     {
       "id": "part-q1",
@@ -15,7 +15,7 @@
       "prompt": "What is database partitioning?",
       "choices": [
         "Splitting a database across multiple servers",
-        "Splitting a large table into smaller physical pieces within the same database server — still appears as one logical table to applications",
+        "Splitting a large table into smaller physical pieces within the same database server \u2014 still appears as one logical table to applications",
         "Encrypting database columns",
         "Creating read replicas"
       ],
@@ -37,7 +37,7 @@
         "They are the same concept"
       ],
       "answerIndex": 1,
-      "explanation": "Partitioning keeps all data on one machine — simpler, transparent, great for performance. Sharding spreads data across multiple machines — complex, app-aware, needed when one machine's capacity is exhausted. Choose partitioning first.",
+      "explanation": "Partitioning keeps all data on one machine \u2014 simpler, transparent, great for performance. Sharding spreads data across multiple machines \u2014 complex, app-aware, needed when one machine's capacity is exhausted. Choose partitioning first.",
       "tags": [
         "partitioning",
         "sharding",
@@ -50,7 +50,7 @@
       "prompt": "What is partition pruning?",
       "choices": [
         "Deleting old partitions",
-        "The query optimizer skipping irrelevant partitions entirely — if query filters by date and data is partitioned by date, only the relevant date partition is scanned",
+        "The query optimizer skipping irrelevant partitions entirely \u2014 if query filters by date and data is partitioned by date, only the relevant date partition is scanned",
         "Compressing partitions",
         "Merging small partitions"
       ],
@@ -68,12 +68,12 @@
       "prompt": "You have an orders table with 10 years of data. Most queries are for the last 30 days. What partitioning strategy helps most?",
       "choices": [
         "Hash partitioning on order_id",
-        "Range partitioning by month — queries for recent orders only scan 1-2 partitions, old data can be archived by detaching old partitions instantly",
+        "Range partitioning by month \u2014 queries for recent orders only scan 1-2 partitions, old data can be archived by detaching old partitions instantly",
         "List partitioning by status",
-        "No partitioning — add more indexes"
+        "No partitioning \u2014 add more indexes"
       ],
       "answerIndex": 1,
-      "explanation": "Range by month: SELECT for last 30 days touches only 1-2 partitions out of 120 (10 years). 60x less data scanned. Old months can be detached (instant) and archived — vs DELETE which takes hours on billions of rows.",
+      "explanation": "Range by month: SELECT for last 30 days touches only 1-2 partitions out of 120 (10 years). 60x less data scanned. Old months can be detached (instant) and archived \u2014 vs DELETE which takes hours on billions of rows.",
       "tags": [
         "partitioning",
         "range",
@@ -86,12 +86,12 @@
       "prompt": "Why is DROP PARTITION much faster than DELETE WHERE for archiving old data?",
       "choices": [
         "DROP is a newer SQL command",
-        "DROP PARTITION detaches the physical file instantly (metadata operation). DELETE removes rows one by one, creates transaction logs, holds locks — takes hours for billions of rows.",
+        "DROP PARTITION detaches the physical file instantly (metadata operation). DELETE removes rows one by one, creates transaction logs, holds locks \u2014 takes hours for billions of rows.",
         "DELETE doesn't work on partitioned tables",
         "They are the same speed"
       ],
       "answerIndex": 1,
-      "explanation": "DROP/DETACH PARTITION: O(1) — just removes a pointer. No data movement. Instant. DELETE FROM table WHERE date < '2020': O(N) — touches every qualifying row, writes WAL logs, may lock. On 1B rows: hours. Partitioning makes archival instant.",
+      "explanation": "DROP/DETACH PARTITION: O(1) \u2014 just removes a pointer. No data movement. Instant. DELETE FROM table WHERE date < '2020': O(N) \u2014 touches every qualifying row, writes WAL logs, may lock. On 1B rows: hours. Partitioning makes archival instant.",
       "tags": [
         "partitioning",
         "archival",
@@ -105,7 +105,7 @@
       "choices": [
         "Range partitioning",
         "List partitioning",
-        "Hash partitioning — applies hash(key) % N to determine partition, spreading sequential keys across all partitions evenly",
+        "Hash partitioning \u2014 applies hash(key) % N to determine partition, spreading sequential keys across all partitions evenly",
         "Composite partitioning"
       ],
       "answerIndex": 2,
@@ -122,7 +122,7 @@
       "prompt": "What is list partitioning used for?",
       "choices": [
         "Distributing rows by numeric range",
-        "Partitioning rows by discrete known category values — e.g., country IN ('US','CA','MX') -> North America partition",
+        "Partitioning rows by discrete known category values \u2014 e.g., country IN ('US','CA','MX') -> North America partition",
         "Time-based archival",
         "Even distribution by hash"
       ],
@@ -158,7 +158,7 @@
       "prompt": "What is vertical partitioning?",
       "choices": [
         "Partitioning rows into multiple tables",
-        "Splitting COLUMNS — frequently accessed columns in one table, rarely accessed in another — reduces row size for hot queries",
+        "Splitting COLUMNS \u2014 frequently accessed columns in one table, rarely accessed in another \u2014 reduces row size for hot queries",
         "Partitioning across multiple servers",
         "Range-based row partitioning"
       ],
@@ -176,7 +176,7 @@
       "prompt": "You need country-specific queries AND year-based archival on an orders table. What partitioning approach combines both?",
       "choices": [
         "Two separate tables",
-        "Composite partitioning: first by year (range), then by country (list) — query for US orders in 2025 scans only the 2025_US partition",
+        "Composite partitioning: first by year (range), then by country (list) \u2014 query for US orders in 2025 scans only the 2025_US partition",
         "Sharding by country",
         "Multiple databases"
       ],
@@ -194,7 +194,7 @@
       "prompt": "Should you partition a table with 10,000 rows?",
       "choices": [
         "Yes, always partition for future growth",
-        "No — partitioning adds overhead. Only partition tables with millions+ rows where query scans are genuinely slow. Small tables are faster without partitioning.",
+        "No \u2014 partitioning adds overhead. Only partition tables with millions+ rows where query scans are genuinely slow. Small tables are faster without partitioning.",
         "Only hash partition small tables",
         "Always range partition"
       ],
@@ -211,7 +211,7 @@
       "prompt": "How does partitioning help with database maintenance (VACUUM in PostgreSQL)?",
       "choices": [
         "Partitioning breaks VACUUM",
-        "VACUUM and ANALYZE can run per-partition in parallel instead of on the entire table — reducing lock duration and maintenance windows",
+        "VACUUM and ANALYZE can run per-partition in parallel instead of on the entire table \u2014 reducing lock duration and maintenance windows",
         "Partitioning replaces VACUUM",
         "Partitions never need VACUUM"
       ],
@@ -264,7 +264,7 @@
       "prompt": "How can you verify partition pruning is happening in PostgreSQL?",
       "choices": [
         "Check the pg_partitions table",
-        "Run EXPLAIN ANALYZE on the query and look for 'Partitions scanned' — it shows how many partitions the planner chose to scan vs total partitions",
+        "Run EXPLAIN ANALYZE on the query and look for 'Partitions scanned' \u2014 it shows how many partitions the planner chose to scan vs total partitions",
         "Count rows in each partition",
         "Run ANALYZE TABLE"
       ],
@@ -282,12 +282,12 @@
       "prompt": "What happens to a global index on a partitioned table when you drop a partition?",
       "choices": [
         "The index self-heals automatically",
-        "Global indexes must be rebuilt after dropping a partition — this is one reason LOCAL indexes (one per partition) are preferred for most scenarios",
+        "Global indexes must be rebuilt after dropping a partition \u2014 this is one reason LOCAL indexes (one per partition) are preferred for most scenarios",
         "Dropping a partition drops all data",
         "Global indexes are unaffected"
       ],
       "answerIndex": 1,
-      "explanation": "PostgreSQL: detaching/dropping a partition marks global indexes as INVALID — must run REINDEX. This is expensive on large tables. Prefer LOCAL indexes (each partition has its own index, only that partition's index affected when partition is dropped).",
+      "explanation": "PostgreSQL: detaching/dropping a partition marks global indexes as INVALID \u2014 must run REINDEX. This is expensive on large tables. Prefer LOCAL indexes (each partition has its own index, only that partition's index affected when partition is dropped).",
       "tags": [
         "partitioning",
         "indexes",
@@ -299,8 +299,8 @@
       "type": "mcq",
       "prompt": "Can you add a partition to a running production database without downtime?",
       "choices": [
-        "No — requires full table lock",
-        "Yes — adding a new partition is a metadata-only DDL operation in PostgreSQL 12+ that does not lock the table",
+        "No \u2014 requires full table lock",
+        "Yes \u2014 adding a new partition is a metadata-only DDL operation in PostgreSQL 12+ that does not lock the table",
         "Only during maintenance windows",
         "Requires application restart"
       ],
@@ -318,7 +318,7 @@
       "prompt": "What is the 'default partition' in PostgreSQL?",
       "choices": [
         "The first partition created",
-        "Catches rows that don't match any defined partition — prevents insert failures when new values appear (e.g., new country code not in any list partition)",
+        "Catches rows that don't match any defined partition \u2014 prevents insert failures when new values appear (e.g., new country code not in any list partition)",
         "The most queried partition",
         "A partition on the primary key"
       ],
@@ -336,7 +336,7 @@
       "prompt": "What is the relationship between partitioning and query parallelism?",
       "choices": [
         "Partitioning prevents parallelism",
-        "Multiple partitions can be scanned in parallel by different worker threads/processes — a query scanning 10 partitions may use 10 parallel workers, dramatically reducing query time",
+        "Multiple partitions can be scanned in parallel by different worker threads/processes \u2014 a query scanning 10 partitions may use 10 parallel workers, dramatically reducing query time",
         "Parallelism only works without partitioning",
         "Only hash partitions support parallel scans"
       ],
@@ -354,12 +354,12 @@
       "prompt": "Which scenario is BEST suited for list partitioning?",
       "choices": [
         "Orders table with 10 years of data",
-        "User table partitioned by continent — queries almost always filter by continent (Europe, North America, Asia)",
+        "User table partitioned by continent \u2014 queries almost always filter by continent (Europe, North America, Asia)",
         "Sensor readings arriving every second",
         "Users table with random UUID primary key"
       ],
       "answerIndex": 1,
-      "explanation": "List partitioning: partition by discrete known categories. Continent has 7 values — perfect. User queries WHERE continent = 'Europe' -> only Europe partition scanned. Archiving: detach continent partitions easily. Range suits time-series. Hash suits uniform distribution needs.",
+      "explanation": "List partitioning: partition by discrete known categories. Continent has 7 values \u2014 perfect. User queries WHERE continent = 'Europe' -> only Europe partition scanned. Archiving: detach continent partitions easily. Range suits time-series. Hash suits uniform distribution needs.",
       "tags": [
         "partitioning",
         "list",
@@ -389,7 +389,7 @@
     {
       "id": "part-fc3",
       "front": "Partition pruning requirement",
-      "back": "Partition column MUST appear in WHERE clause for pruning to work. Check with EXPLAIN ANALYZE: look for 'Partitions scanned: 1 of 10'. If all partitions scanned, pruning failed — check query does not use variable or subquery on partition column.",
+      "back": "Partition column MUST appear in WHERE clause for pruning to work. Check with EXPLAIN ANALYZE: look for 'Partitions scanned: 1 of 10'. If all partitions scanned, pruning failed \u2014 check query does not use variable or subquery on partition column.",
       "tags": [
         "partitioning",
         "partition-pruning"
@@ -474,6 +474,375 @@
       "Start with the problem. What pain does Partitioning remove?",
       "Configuration: think timeouts, retries, consistency levels, batch sizes.",
       "Monitoring: error_rate, p50/p99 latency, queue_depth, saturation are starting points."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Partitioning. Your scratch directory is pre-seeded with partitioning sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Partitioning.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the  scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the  scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/scratch"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `README.md`.",
+            "expectCommand": "stat\\s+.*README\\.md"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `README.md` with `file`.",
+            "expectCommand": "^file\\s+.*README\\.md"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/scratch/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.txt`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/log.txt"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `README.md` to `backup/README.md.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/README.md.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.txt` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/scratch/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/scratch/backup/log.txt"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/scratch/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Partitioning notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `README.md` with `cat`.",
+            "expectCommand": "cat\\s+.*README\\.md"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `README.md` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*README\\.md"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `README.md` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*README\\.md"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `README.md` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*README\\.md"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `README.md` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*README\\.md"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Partitioning` in `README.md`.",
+            "expectCommand": "grep\\s+.*Partitioning.*README\\.md"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `partitioning` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Partitioning` in `README.md` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Partitioning"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Partitioning files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \" practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "practice"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat README.md` into `grep Partitioning`.",
+            "expectCommand": "cat\\s+.*README\\.md\\s*\\|\\s*grep\\s+.*Partitioning"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat README.md | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `README.md` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Partitioning` with DONE in `README.md`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Partitioning/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Partitioning \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/scratch` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/scratch"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `README.md` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*README\\.md"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/scratch` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.txt` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.txt"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

@@ -7,12 +7,12 @@
   "prereqs": [
     "long-polling"
   ],
-  "guide": "# Rate Limiting\n\n## What Is Rate Limiting and Why Does It Matter?\n\nImagine a coffee shop with one barista. If 1000 customers rush in at once,\nthe barista can't serve everyone — they'd be overwhelmed and serve nobody well.\nSo the shop has a rule: take orders from at most 100 customers per hour.\n\n**Rate limiting** enforces a maximum rate of requests a client can make to a service.\n\n```\nWITHOUT rate limiting:\n  One bad actor sends 1,000,000 requests -> server overloaded -> all users suffer\n  Scrapers download your entire data catalogue for free\n  Brute force attack: try 10 billion passwords until one works\n  DDoS: millions of bots overwhelm your API\n\nWITH rate limiting:\n  Each IP/API key limited to 1000 requests/minute\n  Bad actor hits limit -> 429 Too Many Requests\n  Normal users: unaffected\n  Server: protected from volumetric abuse\n```\n\nRate limiting protects for: security (brute force, DDoS), fair use (prevent one user\nhogging resources), cost control (API that charges per request).\n\n---\n\n## Algorithm 1: Fixed Window Counter\n\n```\nSimplest approach. Divide time into fixed windows (e.g., each minute).\nCount requests in the current window. Reject if over limit.\n\nTime: 14:00:00 - 14:00:59 = window 1\n      14:01:00 - 14:01:59 = window 2\n\nRule: max 10 requests per minute per IP.\n\nWindow 1:\n  14:00:01 IP=1.2.3.4 -> count=1 -> ALLOW\n  14:00:10 IP=1.2.3.4 -> count=2 -> ALLOW\n  ...\n  14:00:55 IP=1.2.3.4 -> count=10 -> ALLOW\n  14:00:59 IP=1.2.3.4 -> count=11 -> DENY (429)\n\nWindow 2:\n  14:01:00 IP=1.2.3.4 -> count=1 -> ALLOW (new window, counter reset!)\n\nTHE BURST PROBLEM:\n  Client sends 10 requests at 14:00:59 (end of window 1)\n  Counter resets at 14:01:00\n  Client sends 10 more requests at 14:01:00 (start of window 2)\n  In 2 seconds: 20 requests! (2x the intended limit)\n  Window boundary = burst allowed.\n\n  14:00:59 ──[10 req]── | ──[10 req]── 14:01:00\n                      window reset\n                      20 requests in 2 seconds!\n```\n\n---\n\n## Algorithm 2: Sliding Window Log\n\n```\nTrack exact timestamp of each request in a log.\nOn each request: remove entries older than window, count remaining.\n\nRule: 10 requests per minute.\n1.2.3.4 log: [14:00:01, 14:00:05, 14:00:10, ..., 14:00:55]\n\nRequest at 14:01:05:\n  Remove entries before 14:00:05 (1 minute ago)\n  Count remaining entries: 9\n  9 < 10 -> ALLOW. Add 14:01:05 to log.\n\nMore accurate than fixed window (no burst at boundary).\nCon: stores every request timestamp. High memory for high-volume APIs.\nBetter: sliding window COUNTER (hybrid approach, approximates sliding window).\n```\n\n---\n\n## Algorithm 3: Token Bucket\n\n```\nImagine a bucket that holds tokens.\nTokens are added to the bucket at a fixed rate (e.g., 10 tokens/sec).\nEach request consumes 1 token.\nIf bucket is empty: request denied (429).\nIf tokens available: allow request.\n\nVISUAL:\n  ┌──────────────┐\n  │ ● ● ● ● ●   │  bucket (max 10 tokens)\n  │ ● ● ● ● ●   │\n  └──────────────┘\n       │\n       │ refill rate: +10 tokens/sec (max 10)\n       │\n\n  Request comes in -> remove 1 token -> ALLOW\n  Bucket empty -> DENY until tokens refill\n\n  token_count = min(max_tokens, current_tokens + elapsed_time * refill_rate)\n\nBURSTING ALLOWED:\n  Bucket is FULL at start -> 10 requests can burst immediately.\n  Then limited to refill rate.\n  This is intentional: token bucket allows SHORT bursts above steady-state rate.\n\nUSAGE:\n  AWS API Gateway uses token bucket.\n  Most practical rate limiting starts with token bucket.\n\nPARAMETERS:\n  bucket_size: max burst size\n  refill_rate: sustained request rate\n  Set bucket_size = 2x refill_rate for typical burst tolerance.\n```\n\n---\n\n## Algorithm 4: Leaky Bucket\n\n```\nRequests go INTO a bucket (queue).\nBucket LEAKS at a fixed rate (processes one request per N ms).\nIf bucket is full: new requests are dropped.\n\nVISUAL:\n  Requests ──► ┌──────────┐\n               │ queued   │\n               │ requests │ ──► processed at fixed rate (leak)\n               └──────────┘\n\n  If queue full: request DROPPED immediately.\n\nKEY DIFFERENCE FROM TOKEN BUCKET:\n  Token bucket: request processed immediately if token available, bursts OK.\n  Leaky bucket: request added to queue, processed at CONSTANT rate. No bursts.\n  Leaky = smoothed output. Token = burst-allowed output.\n\nUSE: network traffic shaping where smooth output rate is required.\n     Less common in API rate limiting (token bucket preferred).\n```\n\n---\n\n## Implementation: Redis-Based Sliding Window\n\n```python\nimport redis\nimport time\n\nr = redis.Redis()\n\ndef is_rate_limited(user_id: str, limit: int, window_seconds: int) -> bool:\n    key = f\"rate_limit:{user_id}\"\n    now = time.time()\n    window_start = now - window_seconds\n\n    pipe = r.pipeline()\n    # Remove requests outside the window\n    pipe.zremrangebyscore(key, 0, window_start)\n    # Count requests in current window\n    pipe.zcard(key)\n    # Add current request\n    pipe.zadd(key, {str(now): now})\n    # Set key expiry\n    pipe.expire(key, window_seconds * 2)\n    results = pipe.execute()\n\n    count = results[1]\n    return count >= limit  # True = rate limited, return 429\n\n# Usage:\nif is_rate_limited(user_id=\"user:123\", limit=100, window_seconds=60):\n    return HTTP_429_TOO_MANY_REQUESTS\n```\n\n---\n\n## Rate Limit Response — What to Return\n\n```\nHTTP 429 Too Many Requests\n\nHeaders:\n  X-RateLimit-Limit:     100    # max requests per window\n  X-RateLimit-Remaining:  0     # how many requests left\n  X-RateLimit-Reset:  1714320000  # Unix timestamp when limit resets\n  Retry-After:           30     # seconds until client can retry\n\nBody:\n  {\n    \"error\": \"rate_limit_exceeded\",\n    \"message\": \"You have exceeded 100 requests per minute\",\n    \"retry_after\": 30\n  }\n\nClient responsibility:\n  On 429: wait Retry-After seconds before retrying.\n  Implement exponential backoff with jitter if many retries needed.\n  Cache responses where possible to reduce request rate.\n```\n\n---\n\n## Rate Limiting Granularity — What to Limit By\n\n```\nBY IP ADDRESS:\n  Simplest. But: shared IPs (office, university) unfair. VPNs bypass.\n  Good for: anonymous endpoints (login, signup).\n\nBY USER ID / API KEY:\n  More accurate. Authenticated users identified.\n  Good for: authenticated APIs.\n  Risk: one user signs up many accounts (\"account stuffing\").\n\nBY ENDPOINT:\n  Different limits per endpoint.\n  /api/send-email: 10/hour (expensive, abuse risk)\n  /api/products: 10000/minute (cheap, read-only)\n  Fine-grained but complex to configure.\n\nBY TIER/PLAN:\n  Free tier: 100 requests/day\n  Pro tier:  10,000 requests/day\n  Enterprise: unlimited\n  Stripe, SendGrid, GitHub all do this.\n\nBEST PRACTICE: combine multiple:\n  IP rate limit: 1000/min (blocks bots, DDoS)\n  User rate limit: 100/min (fair use)\n  Endpoint rate limit: expensive actions limited more\n```\n\n---\n\n## Where to Implement Rate Limiting\n\n```\nLAYER OPTIONS:\n  1. API Gateway (Kong, AWS API Gateway, nginx):\n     Single place, all APIs protected. Easy to configure, no code change.\n     Recommended for most cases.\n\n  2. Application code:\n     More fine-grained (per-user, per-plan, per-action).\n     Redis for distributed rate limit store.\n     Can make business logic decisions.\n\n  3. CDN / Edge (Cloudflare, AWS WAF):\n     Closest to attacker. Blocks before hitting your infrastructure.\n     IP-based limiting. Good for DDoS first line of defense.\n\n  4. Database:\n     Token bucket in DB. Simple but DB becomes bottleneck.\n     Don't do this for high-volume APIs.\n\nRECOMMENDED STACK:\n  Cloudflare/WAF: block known bad IPs, volumetric DDoS\n  API Gateway (nginx/Kong): IP rate limit, API key quota\n  Application (Redis): fine-grained user/plan limits\n  Three layers = defense in depth\n```\n\n---\n\n## Mind Map\n\n```\nRATE LIMITING\n|\n+-- ALGORITHMS\n|   +-- Fixed Window (simple, burst at boundary)\n|   +-- Sliding Window Log (accurate, high memory)\n|   +-- Token Bucket (burst allowed, practical)\n|   +-- Leaky Bucket (smooth output, no burst)\n|\n+-- GRANULARITY\n|   +-- By IP (anonymous endpoints)\n|   +-- By user/API key (authenticated)\n|   +-- By endpoint (different limits per action)\n|   +-- By tier/plan (free/pro/enterprise)\n|\n+-- RESPONSE\n|   +-- HTTP 429 Too Many Requests\n|   +-- Retry-After header\n|   +-- X-RateLimit-* headers\n|\n+-- IMPLEMENTATION\n    +-- API Gateway (recommended)\n    +-- Redis Sorted Set (sliding window)\n    +-- CDN/WAF (first line of defense)\n```\n\n---\n\n## References\n\n### Videos\n- **Rate Limiting System Design** by ByteByteGo:\n  https://www.youtube.com/watch?v=FU4WlwfS3G0\n  - All 4 algorithms visualised with system design context.\n- **Designing a Rate Limiter** by System Design Interview channel:\n  https://www.youtube.com/watch?v=mhUQe4BKZXs\n  - Full system design walkthrough.\n\n### Articles\n- **Redis rate limiting patterns**: https://redis.io/docs/manual/patterns/rate-limiting/\n- **Stripe rate limiting blog**: https://stripe.com/blog/rate-limiters\n",
+  "guide": "# Rate Limiting\n\n## What Is Rate Limiting and Why Does It Matter?\n\nImagine a coffee shop with one barista. If 1000 customers rush in at once,\nthe barista can't serve everyone \u2014 they'd be overwhelmed and serve nobody well.\nSo the shop has a rule: take orders from at most 100 customers per hour.\n\n**Rate limiting** enforces a maximum rate of requests a client can make to a service.\n\n```\nWITHOUT rate limiting:\n  One bad actor sends 1,000,000 requests -> server overloaded -> all users suffer\n  Scrapers download your entire data catalogue for free\n  Brute force attack: try 10 billion passwords until one works\n  DDoS: millions of bots overwhelm your API\n\nWITH rate limiting:\n  Each IP/API key limited to 1000 requests/minute\n  Bad actor hits limit -> 429 Too Many Requests\n  Normal users: unaffected\n  Server: protected from volumetric abuse\n```\n\nRate limiting protects for: security (brute force, DDoS), fair use (prevent one user\nhogging resources), cost control (API that charges per request).\n\n---\n\n## Algorithm 1: Fixed Window Counter\n\n```\nSimplest approach. Divide time into fixed windows (e.g., each minute).\nCount requests in the current window. Reject if over limit.\n\nTime: 14:00:00 - 14:00:59 = window 1\n      14:01:00 - 14:01:59 = window 2\n\nRule: max 10 requests per minute per IP.\n\nWindow 1:\n  14:00:01 IP=1.2.3.4 -> count=1 -> ALLOW\n  14:00:10 IP=1.2.3.4 -> count=2 -> ALLOW\n  ...\n  14:00:55 IP=1.2.3.4 -> count=10 -> ALLOW\n  14:00:59 IP=1.2.3.4 -> count=11 -> DENY (429)\n\nWindow 2:\n  14:01:00 IP=1.2.3.4 -> count=1 -> ALLOW (new window, counter reset!)\n\nTHE BURST PROBLEM:\n  Client sends 10 requests at 14:00:59 (end of window 1)\n  Counter resets at 14:01:00\n  Client sends 10 more requests at 14:01:00 (start of window 2)\n  In 2 seconds: 20 requests! (2x the intended limit)\n  Window boundary = burst allowed.\n\n  14:00:59 \u2500\u2500[10 req]\u2500\u2500 | \u2500\u2500[10 req]\u2500\u2500 14:01:00\n                      window reset\n                      20 requests in 2 seconds!\n```\n\n---\n\n## Algorithm 2: Sliding Window Log\n\n```\nTrack exact timestamp of each request in a log.\nOn each request: remove entries older than window, count remaining.\n\nRule: 10 requests per minute.\n1.2.3.4 log: [14:00:01, 14:00:05, 14:00:10, ..., 14:00:55]\n\nRequest at 14:01:05:\n  Remove entries before 14:00:05 (1 minute ago)\n  Count remaining entries: 9\n  9 < 10 -> ALLOW. Add 14:01:05 to log.\n\nMore accurate than fixed window (no burst at boundary).\nCon: stores every request timestamp. High memory for high-volume APIs.\nBetter: sliding window COUNTER (hybrid approach, approximates sliding window).\n```\n\n---\n\n## Algorithm 3: Token Bucket\n\n```\nImagine a bucket that holds tokens.\nTokens are added to the bucket at a fixed rate (e.g., 10 tokens/sec).\nEach request consumes 1 token.\nIf bucket is empty: request denied (429).\nIf tokens available: allow request.\n\nVISUAL:\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502 \u25cf \u25cf \u25cf \u25cf \u25cf   \u2502  bucket (max 10 tokens)\n  \u2502 \u25cf \u25cf \u25cf \u25cf \u25cf   \u2502\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n       \u2502\n       \u2502 refill rate: +10 tokens/sec (max 10)\n       \u2502\n\n  Request comes in -> remove 1 token -> ALLOW\n  Bucket empty -> DENY until tokens refill\n\n  token_count = min(max_tokens, current_tokens + elapsed_time * refill_rate)\n\nBURSTING ALLOWED:\n  Bucket is FULL at start -> 10 requests can burst immediately.\n  Then limited to refill rate.\n  This is intentional: token bucket allows SHORT bursts above steady-state rate.\n\nUSAGE:\n  AWS API Gateway uses token bucket.\n  Most practical rate limiting starts with token bucket.\n\nPARAMETERS:\n  bucket_size: max burst size\n  refill_rate: sustained request rate\n  Set bucket_size = 2x refill_rate for typical burst tolerance.\n```\n\n---\n\n## Algorithm 4: Leaky Bucket\n\n```\nRequests go INTO a bucket (queue).\nBucket LEAKS at a fixed rate (processes one request per N ms).\nIf bucket is full: new requests are dropped.\n\nVISUAL:\n  Requests \u2500\u2500\u25ba \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n               \u2502 queued   \u2502\n               \u2502 requests \u2502 \u2500\u2500\u25ba processed at fixed rate (leak)\n               \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\n  If queue full: request DROPPED immediately.\n\nKEY DIFFERENCE FROM TOKEN BUCKET:\n  Token bucket: request processed immediately if token available, bursts OK.\n  Leaky bucket: request added to queue, processed at CONSTANT rate. No bursts.\n  Leaky = smoothed output. Token = burst-allowed output.\n\nUSE: network traffic shaping where smooth output rate is required.\n     Less common in API rate limiting (token bucket preferred).\n```\n\n---\n\n## Implementation: Redis-Based Sliding Window\n\n```python\nimport redis\nimport time\n\nr = redis.Redis()\n\ndef is_rate_limited(user_id: str, limit: int, window_seconds: int) -> bool:\n    key = f\"rate_limit:{user_id}\"\n    now = time.time()\n    window_start = now - window_seconds\n\n    pipe = r.pipeline()\n    # Remove requests outside the window\n    pipe.zremrangebyscore(key, 0, window_start)\n    # Count requests in current window\n    pipe.zcard(key)\n    # Add current request\n    pipe.zadd(key, {str(now): now})\n    # Set key expiry\n    pipe.expire(key, window_seconds * 2)\n    results = pipe.execute()\n\n    count = results[1]\n    return count >= limit  # True = rate limited, return 429\n\n# Usage:\nif is_rate_limited(user_id=\"user:123\", limit=100, window_seconds=60):\n    return HTTP_429_TOO_MANY_REQUESTS\n```\n\n---\n\n## Rate Limit Response \u2014 What to Return\n\n```\nHTTP 429 Too Many Requests\n\nHeaders:\n  X-RateLimit-Limit:     100    # max requests per window\n  X-RateLimit-Remaining:  0     # how many requests left\n  X-RateLimit-Reset:  1714320000  # Unix timestamp when limit resets\n  Retry-After:           30     # seconds until client can retry\n\nBody:\n  {\n    \"error\": \"rate_limit_exceeded\",\n    \"message\": \"You have exceeded 100 requests per minute\",\n    \"retry_after\": 30\n  }\n\nClient responsibility:\n  On 429: wait Retry-After seconds before retrying.\n  Implement exponential backoff with jitter if many retries needed.\n  Cache responses where possible to reduce request rate.\n```\n\n---\n\n## Rate Limiting Granularity \u2014 What to Limit By\n\n```\nBY IP ADDRESS:\n  Simplest. But: shared IPs (office, university) unfair. VPNs bypass.\n  Good for: anonymous endpoints (login, signup).\n\nBY USER ID / API KEY:\n  More accurate. Authenticated users identified.\n  Good for: authenticated APIs.\n  Risk: one user signs up many accounts (\"account stuffing\").\n\nBY ENDPOINT:\n  Different limits per endpoint.\n  /api/send-email: 10/hour (expensive, abuse risk)\n  /api/products: 10000/minute (cheap, read-only)\n  Fine-grained but complex to configure.\n\nBY TIER/PLAN:\n  Free tier: 100 requests/day\n  Pro tier:  10,000 requests/day\n  Enterprise: unlimited\n  Stripe, SendGrid, GitHub all do this.\n\nBEST PRACTICE: combine multiple:\n  IP rate limit: 1000/min (blocks bots, DDoS)\n  User rate limit: 100/min (fair use)\n  Endpoint rate limit: expensive actions limited more\n```\n\n---\n\n## Where to Implement Rate Limiting\n\n```\nLAYER OPTIONS:\n  1. API Gateway (Kong, AWS API Gateway, nginx):\n     Single place, all APIs protected. Easy to configure, no code change.\n     Recommended for most cases.\n\n  2. Application code:\n     More fine-grained (per-user, per-plan, per-action).\n     Redis for distributed rate limit store.\n     Can make business logic decisions.\n\n  3. CDN / Edge (Cloudflare, AWS WAF):\n     Closest to attacker. Blocks before hitting your infrastructure.\n     IP-based limiting. Good for DDoS first line of defense.\n\n  4. Database:\n     Token bucket in DB. Simple but DB becomes bottleneck.\n     Don't do this for high-volume APIs.\n\nRECOMMENDED STACK:\n  Cloudflare/WAF: block known bad IPs, volumetric DDoS\n  API Gateway (nginx/Kong): IP rate limit, API key quota\n  Application (Redis): fine-grained user/plan limits\n  Three layers = defense in depth\n```\n\n---\n\n## Mind Map\n\n```\nRATE LIMITING\n|\n+-- ALGORITHMS\n|   +-- Fixed Window (simple, burst at boundary)\n|   +-- Sliding Window Log (accurate, high memory)\n|   +-- Token Bucket (burst allowed, practical)\n|   +-- Leaky Bucket (smooth output, no burst)\n|\n+-- GRANULARITY\n|   +-- By IP (anonymous endpoints)\n|   +-- By user/API key (authenticated)\n|   +-- By endpoint (different limits per action)\n|   +-- By tier/plan (free/pro/enterprise)\n|\n+-- RESPONSE\n|   +-- HTTP 429 Too Many Requests\n|   +-- Retry-After header\n|   +-- X-RateLimit-* headers\n|\n+-- IMPLEMENTATION\n    +-- API Gateway (recommended)\n    +-- Redis Sorted Set (sliding window)\n    +-- CDN/WAF (first line of defense)\n```\n\n---\n\n## References\n\n### Videos\n- **Rate Limiting System Design** by ByteByteGo:\n  https://www.youtube.com/watch?v=FU4WlwfS3G0\n  - All 4 algorithms visualised with system design context.\n- **Designing a Rate Limiter** by System Design Interview channel:\n  https://www.youtube.com/watch?v=mhUQe4BKZXs\n  - Full system design walkthrough.\n\n### Articles\n- **Redis rate limiting patterns**: https://redis.io/docs/manual/patterns/rate-limiting/\n- **Stripe rate limiting blog**: https://stripe.com/blog/rate-limiters\n",
   "questions": [
     {
       "id": "rl-q1",
       "type": "mcq",
-      "prompt": "Token bucket vs fixed window — main advantage of token bucket?",
+      "prompt": "Token bucket vs fixed window \u2014 main advantage of token bucket?",
       "choices": [
         "Token bucket is simpler",
         "Token bucket allows controlled bursting up to bucket capacity while maintaining a long-term average rate. Fixed window creates boundary bursts where 2x the limit can flow at window boundaries",
@@ -49,7 +49,7 @@
       "prompt": "Why use Redis for rate limiting in a distributed system?",
       "choices": [
         "Redis is faster",
-        "Multiple application servers share the rate limit counter — without Redis, each server has its own counter and the limit effectively multiplies by server count",
+        "Multiple application servers share the rate limit counter \u2014 without Redis, each server has its own counter and the limit effectively multiplies by server count",
         "Redis is the only option",
         "In-memory is insufficient"
       ],
@@ -67,7 +67,7 @@
       "choices": [
         "400 Bad Request",
         "403 Forbidden",
-        "429 Too Many Requests — with Retry-After header indicating when to retry",
+        "429 Too Many Requests \u2014 with Retry-After header indicating when to retry",
         "503 Service Unavailable"
       ],
       "answerIndex": 2,
@@ -84,7 +84,7 @@
       "prompt": "What is the burst problem with the fixed window rate limiting algorithm?",
       "choices": [
         "Fixed windows cause CPU spikes",
-        "Client can double the limit by sending requests at the end of one window and start of the next — both windows' counts reset to 0 at boundary",
+        "Client can double the limit by sending requests at the end of one window and start of the next \u2014 both windows' counts reset to 0 at boundary",
         "Fixed windows are inaccurate for reads",
         "Windows cause clock skew"
       ],
@@ -138,7 +138,7 @@
       "choices": [
         "Inside each microservice",
         "In the database",
-        "At the API Gateway or load balancer level — single choke point, all traffic passes through, no code changes in services",
+        "At the API Gateway or load balancer level \u2014 single choke point, all traffic passes through, no code changes in services",
         "Only at the CDN"
       ],
       "answerIndex": 2,
@@ -155,7 +155,7 @@
       "prompt": "How should rate limiting track state across multiple API server instances?",
       "choices": [
         "Each server tracks independently (in memory)",
-        "Use a shared distributed store like Redis — all API servers read/write the same counter, ensuring limit is enforced globally not per-server",
+        "Use a shared distributed store like Redis \u2014 all API servers read/write the same counter, ensuring limit is enforced globally not per-server",
         "Use a database for every check",
         "DNS-based rate limiting"
       ],
@@ -261,7 +261,7 @@
       "prompt": "Why is rate limiting important for login endpoints specifically?",
       "choices": [
         "Login is slow",
-        "Prevents brute-force attacks — without rate limiting, attacker can try millions of password combinations. With limit of 5 attempts/minute, brute-forcing a 8-char password takes centuries.",
+        "Prevents brute-force attacks \u2014 without rate limiting, attacker can try millions of password combinations. With limit of 5 attempts/minute, brute-forcing a 8-char password takes centuries.",
         "Login uses more bandwidth",
         "Login requires more CPU"
       ],
@@ -333,9 +333,9 @@
       "prompt": "Should you rate limit by user ID or by API key for a commercial API?",
       "choices": [
         "Always by IP",
-        "API key is better — it maps directly to a customer's plan/quota, is revocable, traceable, and allows per-customer monetization (free tier: 1000/day, pro: 100K/day)",
+        "API key is better \u2014 it maps directly to a customer's plan/quota, is revocable, traceable, and allows per-customer monetization (free tier: 1000/day, pro: 100K/day)",
         "User ID and API key are the same",
-        "Neither — just use IP"
+        "Neither \u2014 just use IP"
       ],
       "answerIndex": 1,
       "explanation": "API key: unique per developer/app. Compromised: revoke that key. Exceeded quota: upgrade plan. Usage analytics per customer. Maps to billing. IP-based: rotation possible, shared IPs problematic, no billing tie-in. Commercial APIs (Stripe, Twilio, OpenAI, GitHub): all use API keys.",
@@ -351,7 +351,7 @@
       "prompt": "What is 'cell-rate' or 'token bucket per cell' pattern?",
       "choices": [
         "A hardware networking term",
-        "Different token buckets per action/endpoint — /api/email: 10/hour, /api/search: 1000/min, /api/export: 5/day. Each action has independent bucket matching its cost/risk.",
+        "Different token buckets per action/endpoint \u2014 /api/email: 10/hour, /api/search: 1000/min, /api/export: 5/day. Each action has independent bucket matching its cost/risk.",
         "A Kubernetes limit",
         "Redis cluster partitioning"
       ],
@@ -444,5 +444,374 @@
     "brief": "TODO: author project brief for Rate Limiting",
     "checklist": [],
     "hints": []
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Networking. Your scratch directory is pre-seeded with Networking sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Rate Limiting.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Networking scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Networking scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/net-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `nginx.conf`.",
+            "expectCommand": "stat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `nginx.conf` with `file`.",
+            "expectCommand": "^file\\s+.*nginx\\.conf"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/net-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.conf`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/log.conf"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `nginx.conf` to `backup/nginx.conf.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/nginx.conf.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.conf` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/net-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/net-lab/backup/log.conf"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/net-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Rate Limiting notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `nginx.conf` with `cat`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `nginx.conf` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `nginx.conf` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `nginx.conf` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `nginx.conf` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Rate` in `nginx.conf`.",
+            "expectCommand": "grep\\s+.*Rate.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `rate` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Rate` in `nginx.conf` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Rate"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Rate Limiting files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Networking practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "Networking"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat nginx.conf` into `grep Rate`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf\\s*\\|\\s*grep\\s+.*Rate"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat nginx.conf | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `nginx.conf` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Rate` with DONE in `nginx.conf`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Rate/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Rate Limiting \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/net-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/net-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `nginx.conf` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/net-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.conf` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.conf"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
+    ]
   }
 }

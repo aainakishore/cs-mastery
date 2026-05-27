@@ -3,11 +3,11 @@
   "unit": 3,
   "order": 24,
   "title": "TypeScript Advanced Types",
-  "summary": "Conditional types, mapped types, template literal types, and the `infer` keyword — the type-level programming layer of TypeScript.",
+  "summary": "Conditional types, mapped types, template literal types, and the `infer` keyword \u2014 the type-level programming layer of TypeScript.",
   "prereqs": [
     "ts-utility-types"
   ],
-  "guide": "# TypeScript Advanced Types\n\nAdvanced types are where TypeScript becomes a **type-level programming language**. You can write logic — conditionals, loops (mapped types), string manipulation (template literals) — but all of it runs at compile time on types, producing zero JavaScript output.\n\n## Conditional Types\n\nThe mental model: a ternary expression for types.\n\n```\nT extends U ? TrueType : FalseType\n\n'Is T assignable to U?'\nYes → resolve to TrueType\nNo  → resolve to FalseType\n\nExample trace:\n  type IsString<T> = T extends string ? 'yes' : 'no';\n  IsString<string>   → 'yes'\n  IsString<number>   → 'no'\n  IsString<'hello'>  → 'yes'  (string literal extends string)\n```\n\n```ts\n// Basic conditional type\ntype IsArray<T> = T extends any[] ? true : false;\ntype A = IsArray<number[]>;  // true\ntype B = IsArray<string>;    // false\n\n// Conditional + union distribution\n// When T is a union, conditional types DISTRIBUTE over each member:\ntype OnlyStrings<T> = T extends string ? T : never;\ntype C = OnlyStrings<string | number | boolean>;\n// = OnlyStrings<string> | OnlyStrings<number> | OnlyStrings<boolean>\n// = string             | never                | never\n// = string\n```\n\n```\nDistribution visual:\n\nOnlyStrings<string | number | boolean>\n  ↓ distributes over each union member\n  string extends string  → string\n  number extends string  → never\n  boolean extends string → never\n  ↓ union of results\n  string | never | never = string\n```\n\n## The `infer` Keyword — Pattern Matching on Types\n\n`infer` lets you **capture** a portion of a type and give it a name inside a conditional branch.\n\n```ts\n// Extract the element type from an array:\ntype ElementType<T> = T extends (infer U)[] ? U : never;\ntype N = ElementType<number[]>;   // number\ntype S = ElementType<string[]>;   // string\ntype X = ElementType<boolean>;    // never (not an array)\n\n// Extract return type of a function:\ntype ReturnOf<T> = T extends (...args: any[]) => infer R ? R : never;\ntype R1 = ReturnOf<() => string>;       // string\ntype R2 = ReturnOf<(x: number) => boolean>; // boolean\n\n// Infer a Promise's resolved value:\ntype UnwrapPromise<T> = T extends Promise<infer V> ? V : T;\ntype V1 = UnwrapPromise<Promise<number>>; // number\ntype V2 = UnwrapPromise<string>;          // string (not a promise, returns as-is)\n```\n\n```\ninfer mental model — pattern match at type level:\n\n  T extends (infer U)[]      ← pattern: 'T must be an array of SOMETHING'\n                    ▲\n                'capture whatever SOMETHING is into U'\n\n  If T = number[]\n    T matches (infer U)[] with U = number  → resolves to number\n\n  If T = boolean\n    T does NOT match (infer U)[]            → resolves to never\n```\n\n## Mapped Types — Transform Every Property\n\nMapped types iterate over the keys of a type and produce a new type:\n\n```ts\n// Template: { [K in keyof T]: NewType }\n\n// Make all properties optional (Partial<T> is implemented this way):\ntype MyPartial<T> = { [K in keyof T]?: T[K] };\n\n// Make all properties readonly:\ntype MyReadonly<T> = { readonly [K in keyof T]: T[K] };\n\n// Transform values — wrap every property in a Promise:\ntype Async<T> = { [K in keyof T]: Promise<T[K]> };\ntype AsyncUser = Async<{ name: string; age: number }>;\n// { name: Promise<string>; age: Promise<number> }\n\n// Add a prefix to all keys using template literal types:\ntype Getters<T> = {\n  [K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]\n};\ntype UserGetters = Getters<{ name: string; age: number }>;\n// { getName: () => string; getAge: () => number }\n```\n\n```\nMapped type iteration:\n\n  { [K in keyof User]: ... }\n\n  K iterates over:  'name' | 'age' | 'email'\n  Each iteration:   K = 'name'  → process T['name'] = string\n                    K = 'age'   → process T['age']  = number\n                    K = 'email' → process T['email'] = string\n```\n\n## Template Literal Types — String Manipulation at Type Level\n\n```ts\ntype Greeting = `Hello, ${string}!`;  // any string matching that pattern\nconst g: Greeting = 'Hello, world!';  // ✓\n\ntype EventName = 'click' | 'focus' | 'blur';\ntype HandlerName = `on${Capitalize<EventName>}`;  // 'onClick' | 'onFocus' | 'onBlur'\n\n// Combine with mapped types for dynamic property names:\ntype EventHandlers = {\n  [K in EventName as `on${Capitalize<K>}`]: (e: Event) => void;\n};\n// { onClick: (e: Event) => void; onFocus: (e: Event) => void; onBlur: ... }\n```\n\n## `never` — The Bottom Type\n\n`never` is the type with no possible values. It signals impossible states:\n\n```ts\n// Exhaustive checks — if TypeScript reaches this, all cases are handled:\nfunction exhaustive(x: never): never {\n  throw new Error(`Unhandled case: ${x}`);\n}\n\ntype Shape = { kind: 'circle' } | { kind: 'square' };\nfunction handle(s: Shape) {\n  switch (s.kind) {\n    case 'circle': return 'circle!';\n    case 'square': return 'square!';\n    default:       return exhaustive(s);  // ✓ s is never here — all cases handled\n  }\n  // If you add { kind: 'triangle' } to Shape,\n  // the default branch becomes an error — triangle can't be passed as never\n}\n```\n\n## Recursive Types\n\n```ts\n// JSON value — a type that refers to itself:\ntype JSONValue =\n  | string\n  | number\n  | boolean\n  | null\n  | JSONValue[]           // array of JSONValues\n  | { [key: string]: JSONValue }; // object of JSONValues\n\n// Deep Partial — recursively makes all nested objects Partial too:\ntype DeepPartial<T> = T extends object\n  ? { [K in keyof T]?: DeepPartial<T[K]> }\n  : T;\n```\n\n## Advanced Type Cheatsheet\n\n| Pattern | Syntax | Use case |\n|---|---|---|\n| Conditional | `T extends U ? A : B` | Branch on type |\n| Distribution | conditional over union T | Filter union members |\n| Infer | `infer U` inside extends | Capture sub-types |\n| Mapped | `{ [K in keyof T]: ... }` | Transform all properties |\n| Key remapping | `as NewKey` in mapped | Rename keys |\n| Template literal | `` `prefix_${T}` `` | Construct string types |\n| never | bottom type | Exhaustive checks, impossible states |\n\n## Common Pitfalls\n- Forgetting that conditional types distribute over unions — `Flatten<A | B>` applies to each member separately\n- Using `infer` outside a conditional `extends` branch — invalid syntax\n- Infinite recursion in recursive types — TypeScript has depth limits; add a base case\n- `never[]` instead of typed array — calling a generic function with no args often infers `never`\n- Mapped type modifiers: `+?` (add optional), `-?` (remove optional), `+readonly`, `-readonly` — forgetting the minus (-) to remove modifiers\n\n## Connections\n- **ts-utility-types** — all built-in utilities (Partial, Pick, Omit) are implemented as mapped/conditional types\n- **ts-generics** — infer and conditional types heavily leverage generic type parameters\n- **ts-interfaces-types** — discriminated unions feed into conditional type narrowing\n- **ts-decorators** — metadata reflection uses conditional types for param/return extraction",
+  "guide": "# TypeScript Advanced Types\n\nAdvanced types are where TypeScript becomes a **type-level programming language**. You can write logic \u2014 conditionals, loops (mapped types), string manipulation (template literals) \u2014 but all of it runs at compile time on types, producing zero JavaScript output.\n\n## Conditional Types\n\nThe mental model: a ternary expression for types.\n\n```\nT extends U ? TrueType : FalseType\n\n'Is T assignable to U?'\nYes \u2192 resolve to TrueType\nNo  \u2192 resolve to FalseType\n\nExample trace:\n  type IsString<T> = T extends string ? 'yes' : 'no';\n  IsString<string>   \u2192 'yes'\n  IsString<number>   \u2192 'no'\n  IsString<'hello'>  \u2192 'yes'  (string literal extends string)\n```\n\n```ts\n// Basic conditional type\ntype IsArray<T> = T extends any[] ? true : false;\ntype A = IsArray<number[]>;  // true\ntype B = IsArray<string>;    // false\n\n// Conditional + union distribution\n// When T is a union, conditional types DISTRIBUTE over each member:\ntype OnlyStrings<T> = T extends string ? T : never;\ntype C = OnlyStrings<string | number | boolean>;\n// = OnlyStrings<string> | OnlyStrings<number> | OnlyStrings<boolean>\n// = string             | never                | never\n// = string\n```\n\n```\nDistribution visual:\n\nOnlyStrings<string | number | boolean>\n  \u2193 distributes over each union member\n  string extends string  \u2192 string\n  number extends string  \u2192 never\n  boolean extends string \u2192 never\n  \u2193 union of results\n  string | never | never = string\n```\n\n## The `infer` Keyword \u2014 Pattern Matching on Types\n\n`infer` lets you **capture** a portion of a type and give it a name inside a conditional branch.\n\n```ts\n// Extract the element type from an array:\ntype ElementType<T> = T extends (infer U)[] ? U : never;\ntype N = ElementType<number[]>;   // number\ntype S = ElementType<string[]>;   // string\ntype X = ElementType<boolean>;    // never (not an array)\n\n// Extract return type of a function:\ntype ReturnOf<T> = T extends (...args: any[]) => infer R ? R : never;\ntype R1 = ReturnOf<() => string>;       // string\ntype R2 = ReturnOf<(x: number) => boolean>; // boolean\n\n// Infer a Promise's resolved value:\ntype UnwrapPromise<T> = T extends Promise<infer V> ? V : T;\ntype V1 = UnwrapPromise<Promise<number>>; // number\ntype V2 = UnwrapPromise<string>;          // string (not a promise, returns as-is)\n```\n\n```\ninfer mental model \u2014 pattern match at type level:\n\n  T extends (infer U)[]      \u2190 pattern: 'T must be an array of SOMETHING'\n                    \u25b2\n                'capture whatever SOMETHING is into U'\n\n  If T = number[]\n    T matches (infer U)[] with U = number  \u2192 resolves to number\n\n  If T = boolean\n    T does NOT match (infer U)[]            \u2192 resolves to never\n```\n\n## Mapped Types \u2014 Transform Every Property\n\nMapped types iterate over the keys of a type and produce a new type:\n\n```ts\n// Template: { [K in keyof T]: NewType }\n\n// Make all properties optional (Partial<T> is implemented this way):\ntype MyPartial<T> = { [K in keyof T]?: T[K] };\n\n// Make all properties readonly:\ntype MyReadonly<T> = { readonly [K in keyof T]: T[K] };\n\n// Transform values \u2014 wrap every property in a Promise:\ntype Async<T> = { [K in keyof T]: Promise<T[K]> };\ntype AsyncUser = Async<{ name: string; age: number }>;\n// { name: Promise<string>; age: Promise<number> }\n\n// Add a prefix to all keys using template literal types:\ntype Getters<T> = {\n  [K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]\n};\ntype UserGetters = Getters<{ name: string; age: number }>;\n// { getName: () => string; getAge: () => number }\n```\n\n```\nMapped type iteration:\n\n  { [K in keyof User]: ... }\n\n  K iterates over:  'name' | 'age' | 'email'\n  Each iteration:   K = 'name'  \u2192 process T['name'] = string\n                    K = 'age'   \u2192 process T['age']  = number\n                    K = 'email' \u2192 process T['email'] = string\n```\n\n## Template Literal Types \u2014 String Manipulation at Type Level\n\n```ts\ntype Greeting = `Hello, ${string}!`;  // any string matching that pattern\nconst g: Greeting = 'Hello, world!';  // \u2713\n\ntype EventName = 'click' | 'focus' | 'blur';\ntype HandlerName = `on${Capitalize<EventName>}`;  // 'onClick' | 'onFocus' | 'onBlur'\n\n// Combine with mapped types for dynamic property names:\ntype EventHandlers = {\n  [K in EventName as `on${Capitalize<K>}`]: (e: Event) => void;\n};\n// { onClick: (e: Event) => void; onFocus: (e: Event) => void; onBlur: ... }\n```\n\n## `never` \u2014 The Bottom Type\n\n`never` is the type with no possible values. It signals impossible states:\n\n```ts\n// Exhaustive checks \u2014 if TypeScript reaches this, all cases are handled:\nfunction exhaustive(x: never): never {\n  throw new Error(`Unhandled case: ${x}`);\n}\n\ntype Shape = { kind: 'circle' } | { kind: 'square' };\nfunction handle(s: Shape) {\n  switch (s.kind) {\n    case 'circle': return 'circle!';\n    case 'square': return 'square!';\n    default:       return exhaustive(s);  // \u2713 s is never here \u2014 all cases handled\n  }\n  // If you add { kind: 'triangle' } to Shape,\n  // the default branch becomes an error \u2014 triangle can't be passed as never\n}\n```\n\n## Recursive Types\n\n```ts\n// JSON value \u2014 a type that refers to itself:\ntype JSONValue =\n  | string\n  | number\n  | boolean\n  | null\n  | JSONValue[]           // array of JSONValues\n  | { [key: string]: JSONValue }; // object of JSONValues\n\n// Deep Partial \u2014 recursively makes all nested objects Partial too:\ntype DeepPartial<T> = T extends object\n  ? { [K in keyof T]?: DeepPartial<T[K]> }\n  : T;\n```\n\n## Advanced Type Cheatsheet\n\n| Pattern | Syntax | Use case |\n|---|---|---|\n| Conditional | `T extends U ? A : B` | Branch on type |\n| Distribution | conditional over union T | Filter union members |\n| Infer | `infer U` inside extends | Capture sub-types |\n| Mapped | `{ [K in keyof T]: ... }` | Transform all properties |\n| Key remapping | `as NewKey` in mapped | Rename keys |\n| Template literal | `` `prefix_${T}` `` | Construct string types |\n| never | bottom type | Exhaustive checks, impossible states |\n\n## Common Pitfalls\n- Forgetting that conditional types distribute over unions \u2014 `Flatten<A | B>` applies to each member separately\n- Using `infer` outside a conditional `extends` branch \u2014 invalid syntax\n- Infinite recursion in recursive types \u2014 TypeScript has depth limits; add a base case\n- `never[]` instead of typed array \u2014 calling a generic function with no args often infers `never`\n- Mapped type modifiers: `+?` (add optional), `-?` (remove optional), `+readonly`, `-readonly` \u2014 forgetting the minus (-) to remove modifiers\n\n## Connections\n- **ts-utility-types** \u2014 all built-in utilities (Partial, Pick, Omit) are implemented as mapped/conditional types\n- **ts-generics** \u2014 infer and conditional types heavily leverage generic type parameters\n- **ts-interfaces-types** \u2014 discriminated unions feed into conditional type narrowing\n- **ts-decorators** \u2014 metadata reflection uses conditional types for param/return extraction",
   "questions": [
     {
       "id": "tsat-q1",
@@ -20,7 +20,7 @@
         "A compile error if T is not a class"
       ],
       "answerIndex": 1,
-      "explanation": "Conditional types are ternary expressions at the type level. `extends` here means 'is assignable to' — not class inheritance. The entire expression is resolved at compile time and produces either type A or type B.",
+      "explanation": "Conditional types are ternary expressions at the type level. `extends` here means 'is assignable to' \u2014 not class inheritance. The entire expression is resolved at compile time and produces either type A or type B.",
       "tags": [
         "conditional-types",
         "extends"
@@ -35,10 +35,10 @@
         "string | number | boolean",
         "string",
         "never",
-        "Error — conditional types can't use unions"
+        "Error \u2014 conditional types can't use unions"
       ],
       "answerIndex": 1,
-      "explanation": "When T is a union, conditional types distribute over each member. `string extends string → string`, `number extends string → never`, `boolean extends string → never`. Union: `string | never | never = string`.",
+      "explanation": "When T is a union, conditional types distribute over each member. `string extends string \u2192 string`, `number extends string \u2192 never`, `boolean extends string \u2192 never`. Union: `string | never | never = string`.",
       "tags": [
         "conditional-types",
         "distribution",
@@ -124,10 +124,10 @@
         "string",
         "'onClick' | 'onFocus'",
         "'on' | 'click' | 'focus'",
-        "Error — template literals can't use unions"
+        "Error \u2014 template literals can't use unions"
       ],
       "answerIndex": 1,
-      "explanation": "Template literal types distribute over union members. `Capitalize<'click'>` = `'Click'`, so `` `on${...}` `` gives `'onClick'`. Same for `'focus'` → `'onFocus'`. Result: `'onClick' | 'onFocus'`.",
+      "explanation": "Template literal types distribute over union members. `Capitalize<'click'>` = `'Click'`, so `` `on${...}` `` gives `'onClick'`. Same for `'focus'` \u2192 `'onFocus'`. Result: `'onClick' | 'onFocus'`.",
       "tags": [
         "template-literal-types",
         "mapped-types"
@@ -139,12 +139,12 @@
       "prompt": "What is `never` used for in an exhaustive switch default?",
       "choices": [
         "To throw a TypeError",
-        "As an assertion: if TypeScript allows reaching this branch, all switch cases are NOT exhaustive — a new union member was added but not handled",
+        "As an assertion: if TypeScript allows reaching this branch, all switch cases are NOT exhaustive \u2014 a new union member was added but not handled",
         "To mark a function as abstract",
         "To disable TypeScript checking in that branch"
       ],
       "answerIndex": 1,
-      "explanation": "Passing a value to `function exhaustive(x: never): never` only compiles if `x` IS never. If you add a new union member and don't handle it in the switch, the default branch receives a value of that type (not never) — TypeScript errors. It's a compile-time completeness check.",
+      "explanation": "Passing a value to `function exhaustive(x: never): never` only compiles if `x` IS never. If you add a new union member and don't handle it in the switch, the default branch receives a value of that type (not never) \u2014 TypeScript errors. It's a compile-time completeness check.",
       "tags": [
         "never",
         "exhaustive-check"
@@ -162,7 +162,7 @@
         "unknown"
       ],
       "answerIndex": 1,
-      "explanation": "`Promise<number[]>` matches `Promise<infer V>` with V = `number[]`. The conditional is true — result is V = `number[]`. Note: this unwraps ONE layer. For nested Promises use a recursive variant like `Awaited<T>`.",
+      "explanation": "`Promise<number[]>` matches `Promise<infer V>` with V = `number[]`. The conditional is true \u2014 result is V = `number[]`. Note: this unwraps ONE layer. For nested Promises use a recursive variant like `Awaited<T>`.",
       "tags": [
         "infer",
         "conditional-types",
@@ -180,7 +180,7 @@
         "Casting value types"
       ],
       "answerIndex": 1,
-      "explanation": "`[K in keyof T as NewKey]` remaps the key. The classic use: `` `get${Capitalize<string & K>}` `` turns `{ name: string }` into `{ getName: () => string }`. Zero runtime impact — purely a type-level rename.",
+      "explanation": "`[K in keyof T as NewKey]` remaps the key. The classic use: `` `get${Capitalize<string & K>}` `` turns `{ name: string }` into `{ getName: () => string }`. Zero runtime impact \u2014 purely a type-level rename.",
       "tags": [
         "mapped-types",
         "key-remapping"
@@ -201,7 +201,7 @@
         1,
         3
       ],
-      "explanation": "`Partial`, `Readonly`, and `Required` are all mapped types — they iterate over `keyof T` and transform each property. `ReturnType` is a conditional type with `infer`, not a mapped type.",
+      "explanation": "`Partial`, `Readonly`, and `Required` are all mapped types \u2014 they iterate over `keyof T` and transform each property. `ReturnType` is a conditional type with `infer`, not a mapped type.",
       "tags": [
         "mapped-types",
         "utility-types"
@@ -213,7 +213,7 @@
       "prompt": "The `-?` modifier in `{ [K in keyof T]-?: T[K] }` means:",
       "choices": [
         "Make all properties undefined",
-        "Remove the optional modifier — make all properties required",
+        "Remove the optional modifier \u2014 make all properties required",
         "Make properties negative",
         "Subtract K from T"
       ],
@@ -236,7 +236,7 @@
         "Error"
       ],
       "answerIndex": 0,
-      "explanation": "When T = `never` (the empty union), distributing over it produces `never` — there are no members to iterate over. `OnlyString<never> = never`. This is often surprising but mathematically consistent.",
+      "explanation": "When T = `never` (the empty union), distributing over it produces `never` \u2014 there are no members to iterate over. `OnlyString<never> = never`. This is often surprising but mathematically consistent.",
       "tags": [
         "conditional-types",
         "never",
@@ -249,12 +249,12 @@
       "prompt": "What does `string & K` do inside `Capitalize<string & K>` in a mapped type?",
       "choices": [
         "Multiplies string and K",
-        "Constrains K to be a string so Capitalize can accept it — K is keyof T which may be string | symbol | number",
+        "Constrains K to be a string so Capitalize can accept it \u2014 K is keyof T which may be string | symbol | number",
         "Creates a union of string and K",
         "Checks that K extends string at runtime"
       ],
       "answerIndex": 1,
-      "explanation": "`keyof T` produces `string | number | symbol`. `Capitalize` only accepts `string`. The intersection `string & K` narrows to only the string keys — filtering out number and symbol keys from the remapping.",
+      "explanation": "`keyof T` produces `string | number | symbol`. `Capitalize` only accepts `string`. The intersection `string & K` narrows to only the string keys \u2014 filtering out number and symbol keys from the remapping.",
       "tags": [
         "mapped-types",
         "template-literal-types",
@@ -267,7 +267,7 @@
       "prompt": "Why might a recursive type like `DeepPartial<T>` hit TypeScript's depth limit?",
       "choices": [
         "TypeScript doesn't support recursive types at all",
-        "Deeply nested objects cause TypeScript to evaluate the type recursively — very deep nesting can hit internal compiler limits",
+        "Deeply nested objects cause TypeScript to evaluate the type recursively \u2014 very deep nesting can hit internal compiler limits",
         "DeepPartial is not available until TypeScript 5.5",
         "Recursive types require explicit depth parameters"
       ],
@@ -301,10 +301,10 @@
       "type": "mcq",
       "prompt": "Conditional type distributivity can be prevented by wrapping T in a tuple:",
       "choices": [
-        "True — `[T] extends [U] ? A : B` does NOT distribute over union T",
-        "False — tuples always distribute",
-        "True — but only in TypeScript 5+",
-        "False — distributivity cannot be controlled"
+        "True \u2014 `[T] extends [U] ? A : B` does NOT distribute over union T",
+        "False \u2014 tuples always distribute",
+        "True \u2014 but only in TypeScript 5+",
+        "False \u2014 distributivity cannot be controlled"
       ],
       "answerIndex": 0,
       "explanation": "To prevent distribution: wrap in brackets. `[T] extends [string] ? T : never` with T = `string | number` gives `string | number` (the full union, not filtered). This is the escape hatch when distribution would give undesired results.",
@@ -319,17 +319,17 @@
       "type": "multi",
       "prompt": "Which are valid positions for `infer` in a conditional type?",
       "choices": [
-        "T extends (infer U)[]    — inside an array type pattern",
-        "T extends Promise<infer U>  — inside a generic type parameter",
-        "T extends infer U         — directly as extends target",
-        "type Alias = infer U      — standalone outside conditional"
+        "T extends (infer U)[]    \u2014 inside an array type pattern",
+        "T extends Promise<infer U>  \u2014 inside a generic type parameter",
+        "T extends infer U         \u2014 directly as extends target",
+        "type Alias = infer U      \u2014 standalone outside conditional"
       ],
       "answerIndexes": [
         0,
         1,
         2
       ],
-      "explanation": "Options A, B, and C are valid — `infer` can appear in the `extends` clause of a conditional at any point where a type could appear. Option D is invalid — `infer` only has meaning inside a `T extends ... ?` conditional and cannot be used standalone.",
+      "explanation": "Options A, B, and C are valid \u2014 `infer` can appear in the `extends` clause of a conditional at any point where a type could appear. Option D is invalid \u2014 `infer` only has meaning inside a `T extends ... ?` conditional and cannot be used standalone.",
       "tags": [
         "infer",
         "conditional-types",
@@ -358,12 +358,12 @@
       "prompt": "What is the practical value of writing `type JSONValue = string | number | boolean | null | JSONValue[] | { [k: string]: JSONValue }`?",
       "choices": [
         "It speeds up JSON.parse at runtime",
-        "It creates a self-referencing type that describes any valid JSON structure — TypeScript validates deeply nested JSON-compatible values without manual depth limits",
+        "It creates a self-referencing type that describes any valid JSON structure \u2014 TypeScript validates deeply nested JSON-compatible values without manual depth limits",
         "It generates a JSON schema",
         "It prevents null from appearing in JSON"
       ],
       "answerIndex": 1,
-      "explanation": "Recursive types let TypeScript validate arbitrarily nested structures. Any value typed as `JSONValue` must be one of those forms — including objects with `JSONValue` values and arrays of `JSONValue`. This catches values like `undefined` or `Date` objects that aren't valid JSON.",
+      "explanation": "Recursive types let TypeScript validate arbitrarily nested structures. Any value typed as `JSONValue` must be one of those forms \u2014 including objects with `JSONValue` values and arrays of `JSONValue`. This catches values like `undefined` or `Date` objects that aren't valid JSON.",
       "tags": [
         "recursive-types",
         "json"
@@ -374,7 +374,7 @@
     {
       "id": "tsat-fc1",
       "front": "Conditional type syntax",
-      "back": "`T extends U ? A : B` — if T is assignable to U, use type A; otherwise type B. Runs at compile time. Zero JavaScript output.",
+      "back": "`T extends U ? A : B` \u2014 if T is assignable to U, use type A; otherwise type B. Runs at compile time. Zero JavaScript output.",
       "tags": [
         "conditional-types"
       ]
@@ -382,7 +382,7 @@
     {
       "id": "tsat-fc2",
       "front": "Distribution over unions",
-      "back": "When T is a union, `T extends U ? A : B` applies to EACH member separately and unions the results. `string | number extends string ? T : never` → `string | never` = `string`.",
+      "back": "When T is a union, `T extends U ? A : B` applies to EACH member separately and unions the results. `string | number extends string ? T : never` \u2192 `string | never` = `string`.",
       "tags": [
         "conditional-types",
         "distribution"
@@ -399,7 +399,7 @@
     {
       "id": "tsat-fc4",
       "front": "Mapped type template",
-      "back": "`{ [K in keyof T]: NewType }` — iterate over all keys of T, produce a transformed type. Add `?` for optional, `readonly` for immutable, `as Rename` for key remapping.",
+      "back": "`{ [K in keyof T]: NewType }` \u2014 iterate over all keys of T, produce a transformed type. Add `?` for optional, `readonly` for immutable, `as Rename` for key remapping.",
       "tags": [
         "mapped-types"
       ]
@@ -423,7 +423,7 @@
     },
     {
       "id": "tsat-fc7",
-      "front": "Prevent distribution — tuple trick",
+      "front": "Prevent distribution \u2014 tuple trick",
       "back": "`[T] extends [U] ? A : B` wraps T in a tuple, preventing distributivity. Use when you want the conditional to test T as a whole union, not member by member.",
       "tags": [
         "conditional-types",
@@ -441,7 +441,7 @@
     }
   ],
   "project": {
-    "brief": "Build a type-level 'Event System' using advanced types. You have an event map: `{ click: MouseEvent; keydown: KeyboardEvent; resize: UIEvent }`. Task: 1) Write a generic `EventHandler<Map, K extends keyof Map>` type that extracts the correct event type for a given key. 2) Write a `AllHandlers<Map>` mapped type that produces `{ onClick: (e: MouseEvent) => void; onKeydown: (e: KeyboardEvent) => void; onResize: (e: UIEvent) => void }` — with 'on' prefix and Capitalize applied to key names. 3) Write an `ExtractEventType<Map, K>` using `infer` in a conditional type to extract event types from functions stored in the map. 4) If you add a new event `hover: PointerEvent` to the map, which types update automatically and which require manual changes?",
+    "brief": "Build a type-level 'Event System' using advanced types. You have an event map: `{ click: MouseEvent; keydown: KeyboardEvent; resize: UIEvent }`. Task: 1) Write a generic `EventHandler<Map, K extends keyof Map>` type that extracts the correct event type for a given key. 2) Write a `AllHandlers<Map>` mapped type that produces `{ onClick: (e: MouseEvent) => void; onKeydown: (e: KeyboardEvent) => void; onResize: (e: UIEvent) => void }` \u2014 with 'on' prefix and Capitalize applied to key names. 3) Write an `ExtractEventType<Map, K>` using `infer` in a conditional type to extract event types from functions stored in the map. 4) If you add a new event `hover: PointerEvent` to the map, which types update automatically and which require manual changes?",
     "checklist": [
       {
         "id": "c1",
@@ -465,10 +465,384 @@
       }
     ],
     "hints": [
-      "EventHandler: `type EventHandler<Map, K extends keyof Map> = (e: Map[K]) => void` — indexed access for event type.",
+      "EventHandler: `type EventHandler<Map, K extends keyof Map> = (e: Map[K]) => void` \u2014 indexed access for event type.",
       "AllHandlers key remap: `[K in keyof Map as `on${Capitalize<string & K>}`]: (e: Map[K]) => void`.",
-      "ExtractEventType: `T extends (e: infer E) => void ? E : never` — infer the event param type.",
-      "Mapped types regenerate for every key — adding 'hover' to Map immediately adds 'onHover' to AllHandlers."
+      "ExtractEventType: `T extends (e: infer E) => void ? E : never` \u2014 infer the event param type.",
+      "Mapped types regenerate for every key \u2014 adding 'hover' to Map immediately adds 'onHover' to AllHandlers."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for TypeScript. Your scratch directory is pre-seeded with TypeScript sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for TypeScript Advanced Types.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the TypeScript scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the TypeScript scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/ts-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/ts-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `index.ts`.",
+            "expectCommand": "stat\\s+.*index\\.ts"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `index.ts` with `file`.",
+            "expectCommand": "^file\\s+.*index\\.ts"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/ts-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/ts-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.ts`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ts-lab/backup/log.ts"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `index.ts` to `backup/index.ts.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ts-lab/backup/index.ts.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.ts` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/ts-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/ts-lab/backup/log.ts"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/ts-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search TypeScript Advanced Types notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `index.ts` with `cat`.",
+            "expectCommand": "cat\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `index.ts` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `index.ts` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `index.ts` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `index.ts` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `TypeScript` in `index.ts`.",
+            "expectCommand": "grep\\s+.*TypeScript.*index\\.ts"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `typescript` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `TypeScript` in `index.ts` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+TypeScript"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform TypeScript Advanced Types files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"TypeScript practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ts-lab/note.txt",
+              "matches": "TypeScript"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ts-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat index.ts` into `grep TypeScript`.",
+            "expectCommand": "cat\\s+.*index\\.ts\\s*\\|\\s*grep\\s+.*TypeScript"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat index.ts | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*index\\.ts.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `index.ts` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*index\\.ts.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `TypeScript` with DONE in `index.ts`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/TypeScript/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 TypeScript Advanced Types \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/ts-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/ts-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `index.ts` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*index\\.ts"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/ts-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.ts` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.ts"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

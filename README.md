@@ -67,7 +67,7 @@ Specialty visualisers (linked-list/tree/graph/hash-map/recursion-tracer/prompt-p
 - `src/content/practicePlans.ts` — **auto-generated** by `scripts/write_practice_plans.py`. Holds one challenge plan per topic (105+ topics).
 - `src/components/practice/` — one component per kind (`CodeRunnerPractice`, `SqlConsolePractice`, `ArrayLabPractice`, `ConceptDrillPractice`, plus shared `types.ts`).
 - `src/routes/Practice.tsx` — looks up the kind, lazily loads the right component, and renders it with the topic's plan.
-- `src/components/TerminalPractice.tsx` + `src/content/practice.ts` — original Linux/Git/Docker/K8s terminal labs (unchanged; reached via the `terminal` kind).
+- `src/components/TerminalPractice.tsx` + `src/content/practice.ts` — terminal lab runtime (FS simulator, regex/predicate grader). Lab DATA now lives inside each topic's JSON under the `practice` field (124 topics × ~5 labs × ~50 challenges = **6,200+ terminal challenges** total). Regenerate auto-themed practice for any new topic via `python3 scripts/gen_topic_practice.py` (idempotent — skips topics that already have a `practice` block).
 
 #### Adding or editing a topic's practice
 1. Open `scripts/write_practice_plans.py`.

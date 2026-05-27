@@ -7,7 +7,7 @@
   "prereqs": [
     "rpc"
   ],
-  "guide": "# WebSockets\n\n## What Are WebSockets? The Real-Time Problem\n\nHTTP is request-response: client asks, server answers. But what if the SERVER\nneeds to push data to the CLIENT without the client asking? Chat messages, live\nscores, stock prices, collaborative editing, live dashboards.\n\nBefore WebSockets:\n```\nPOLLING (simple but inefficient):\n  Client asks every second: \"Any new messages?\"\n  Server: \"No.\" \"No.\" \"No.\" \"YES! Here's a message.\" \"No.\" \"No.\"\n  1000 clients * 1 request/sec = 1000 requests/sec of wasted polling.\n  Message arrives \"1 second late\" on average.\n\nLONG POLLING (better but awkward):\n  Client sends request, server holds it open until data is available.\n  Data arrives: server responds, client immediately sends new request.\n  Better latency, but HTTP overhead per message remains.\n  Complex to scale (thousands of long-held connections).\n```\n\n**WebSockets solve this with a persistent, bidirectional connection:**\n```\n  Client                HTTP Upgrade Request              Server\n    │ ──── GET /chat HTTP/1.1 ────────────────────────► │\n    │      Upgrade: websocket                            │\n    │      Connection: Upgrade                           │\n    │ ◄─── HTTP 101 Switching Protocols ─────────── ─── │\n    │                                                    │\n    │════════════ WebSocket connection open ════════════│\n    │                                                    │\n    │ ──── \"Hello!\" ──────────────────────────────────► │\n    │ ◄─── \"Hi there!\" ─────────────────────────────── │\n    │ ◄─── \"New message from Alice\" ─────────────────── │  (server push!)\n    │ ──── \"Got it, thanks\" ──────────────────────────► │\n    │                                                    │\n    │  Both sides can send at any time!                  │\n    │  One TCP connection, full duplex                   │\n```\n\nWebSocket is a PROTOCOL UPGRADE from HTTP. It uses TCP's full-duplex\ncapability — both sides can send simultaneously on the same connection.\n\n---\n\n## WebSocket vs HTTP: When to Use Each\n\n```\nHTTP (REST):\n  Request-response model. Client always initiates.\n  Good for: CRUD operations, loading pages, static data.\n  Bad for: server-initiated events, real-time updates.\n\nWebSocket:\n  Persistent bidirectional connection. Either side can send data.\n  Good for: chat, live updates, games, collaborative tools.\n  Bad for: simple CRUD, stateless APIs (stateful connection = harder to scale).\n\nSERVER-SENT EVENTS (SSE) — middle ground:\n  Server pushes data to client over regular HTTP.\n  One-way: server -> client only (NOT bidirectional).\n  Client cannot send data on same connection.\n  Simpler than WebSockets for server-push-only use cases.\n  Built on HTTP/2, supports reconnect automatically.\n  Good for: live dashboards, notifications, tickers.\n  Bad for: chat, games (need client->server real-time).\n\nDECISION GUIDE:\n  Simple CRUD: REST HTTP\n  Server needs to push updates, client doesn't respond in real-time: SSE\n  Both sides communicate in real-time: WebSocket\n  Real-time gaming / collaborative editing: WebSocket\n```\n\n---\n\n## WebSocket Handshake in Detail\n\n```\n1. Client sends HTTP Upgrade request:\n   GET /chat HTTP/1.1\n   Host: server.example.com\n   Upgrade: websocket\n   Connection: Upgrade\n   Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==   <- random base64 key\n   Sec-WebSocket-Version: 13\n\n2. Server agrees to upgrade:\n   HTTP/1.1 101 Switching Protocols\n   Upgrade: websocket\n   Connection: Upgrade\n   Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=  <- hashed key\n\n3. Connection is now a WebSocket:\n   HTTP is no longer used. Binary WebSocket frames are exchanged.\n   Either side can send frames at any time.\n\nWHY UPGRADE THROUGH HTTP?\n  Firewalls and proxies allow port 80/443 HTTP.\n  WebSocket uses same port, starts as HTTP, then upgrades.\n  Traverses firewalls that would block a new TCP connection on a random port.\n```\n\n---\n\n## WebSocket Frames and Protocol\n\n```\nWebSocket messages are sent as FRAMES.\n\nFrame structure:\n  FIN bit:       is this the last frame of the message?\n  Opcode:        text (0x1), binary (0x2), ping (0x9), pong (0xA), close (0x8)\n  Mask bit:      client->server frames must be masked (XOR with key)\n  Payload length: variable length encoding\n  Masking key:   4 bytes (client->server only)\n  Payload data:  the actual message\n\nTEXT vs BINARY frames:\n  Text (opcode 0x1): UTF-8 encoded string. JSON is common.\n    {\"type\": \"message\", \"user\": \"Alice\", \"content\": \"Hello!\"}\n  Binary (opcode 0x2): raw bytes. Used for images, audio, game state.\n\nPING/PONG (heartbeat):\n  Server sends ping every 30 seconds.\n  Client must respond with pong.\n  No pong received: server closes connection (dead client).\n  Keep NAT/proxy connections alive (they timeout idle connections).\n```\n\n---\n\n## Building Real-Time Features with WebSockets\n\n```\nCHAT APPLICATION:\n  User connects -> WebSocket opens.\n  Server assigns connection to a room (e.g., \"room:general\").\n  User sends message -> server receives, broadcasts to all connections in room.\n\n  // Node.js + ws library\n  const wss = new WebSocketServer({ port: 8080 });\n  const rooms = new Map();  // room -> Set of connections\n\n  wss.on('connection', (ws) => {\n    ws.on('message', (data) => {\n      const msg = JSON.parse(data);\n      if (msg.type === 'join') {\n        rooms.get(msg.room)?.add(ws);\n      }\n      if (msg.type === 'message') {\n        // broadcast to all in room\n        rooms.get(msg.room)?.forEach(client => {\n          if (client.readyState === WebSocket.OPEN) {\n            client.send(JSON.stringify(msg));\n          }\n        });\n      }\n    });\n    ws.on('close', () => { /* remove from rooms */ });\n  });\n\nLIVE DASHBOARD:\n  Server sends metrics every second:\n    ws.send(JSON.stringify({cpu: 45, mem: 72, rps: 1234}));\n  Client renders in UI immediately.\n  No polling. No wasted requests.\n```\n\n---\n\n## Scaling WebSockets — The Hard Part\n\n```\nWebSockets create STATEFUL server connections.\nOne server can handle ~10,000-100,000 concurrent WebSocket connections.\n(vs millions of stateless HTTP requests per server)\n\nTHE PROBLEM WITH MULTIPLE SERVERS:\n  Client A connects to Server 1.\n  Client B connects to Server 2.\n  A sends message -> Server 1 must broadcast to ALL clients.\n  But B is on Server 2! Server 1 doesn't know about B.\n\nSOLUTION: Message broker (Redis Pub/Sub or Kafka):\n\n  Server 1 (has clients A, C)    Server 2 (has clients B, D)\n         │                               │\n         │  publish \"room:general: msg\"  │\n         └─────────► Redis Pub/Sub ◄─────┘\n                     (all servers subscribed\n                      to this channel)\n         │◄─────────────────────────────►│\n  Server 1 receives -> broadcasts to A,C  │  Server 2 receives -> broadcasts to B,D\n\nEvery server subscribes to Redis pub/sub.\nAny server publishes: all servers receive and forward to their local clients.\n\nSTICKY SESSIONS:\n  Load balancer uses IP hash or cookie -> same client always routes to same server.\n  Simpler but inflexible (can't freely scale servers).\n\nALTERNATIVES:\n  socket.io: popular Node.js library with fallbacks (long-poll if WS not available),\n             rooms, namespaces, Redis adapter for multi-server.\n  Ably, Pusher, AWS IoT Core: managed WebSocket services (no infra to manage).\n```\n\n---\n\n## WebSocket Security\n\n```\nSECURITY CONSIDERATIONS:\n\n1. USE WSS (WebSocket Secure = WebSocket over TLS):\n   ws://  = unencrypted (like HTTP)\n   wss:// = TLS encrypted (like HTTPS)\n   Always use wss:// in production.\n\n2. ORIGIN VALIDATION:\n   During upgrade, check Origin header.\n   Reject connections from unexpected origins to prevent CSRF-like attacks.\n   if (request.headers.origin !== 'https://myapp.com') reject();\n\n3. AUTHENTICATION:\n   HTTP is stateless with each request re-authenticated.\n   WebSocket: authenticate ONCE at connection time (JWT in query param or first message).\n   Don't use cookies (vulnerable to CSRF in WS context).\n\n4. MESSAGE VALIDATION:\n   Parse and validate every incoming message.\n   Client can send arbitrary data. Never trust.\n\n5. RATE LIMITING:\n   Client can send messages very fast. Implement per-connection rate limiting.\n   Close connection if client exceeds message rate (potential DoS).\n\n6. RECONNECTION:\n   Network blips close WebSocket connections.\n   Client must implement exponential backoff reconnection:\n     try reconnect after: 1s, 2s, 4s, 8s, 16s... (don't hammer server)\n```\n\n---\n\n## Mind Map\n\n```\nWEBSOCKETS\n|\n+-- vs HTTP\n|   +-- HTTP: request-response, client initiates\n|   +-- WS: persistent bidirectional, either side sends\n|   +-- SSE: server-push only (one-way, HTTP-based)\n|\n+-- PROTOCOL\n|   +-- HTTP Upgrade handshake (101 Switching Protocols)\n|   +-- Binary frames (text/binary/ping/pong/close)\n|   +-- Uses port 80/443 (traverses firewalls)\n|\n+-- USE CASES\n|   +-- Chat (broadcast to room)\n|   +-- Live dashboards (server push metrics)\n|   +-- Collaborative editing\n|   +-- Real-time gaming\n|   +-- Financial tickers\n|\n+-- SCALING\n|   +-- Stateful connections (hard to scale)\n|   +-- Redis Pub/Sub for multi-server broadcast\n|   +-- Sticky sessions alternative\n|   +-- Managed: Ably, Pusher, AWS IoT\n|\n+-- SECURITY\n    +-- Always WSS (TLS)\n    +-- Origin validation\n    +-- Auth at connection time\n    +-- Rate limit messages per connection\n```\n\n---\n\n## References\n\n### Videos\n- **WebSockets in 100 Seconds** by Fireship:\n  https://www.youtube.com/watch?v=1BfCnjr_Vjg\n  - Perfect 100-second mental model plus demo.\n- **Scaling WebSockets** by ByteByteGo:\n  https://www.youtube.com/watch?v=M3Tz7qMRyWs\n  - Multi-server scaling with Redis pub/sub.\n\n### Articles\n- **MDN WebSockets Guide**: https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API\n- **socket.io (most popular WebSocket library)**: https://socket.io/docs/v4/\n\n### Practice\n- **socket.io chat tutorial**: https://socket.io/get-started/chat\n  - Build a real chat app in 30 minutes.\n",
+  "guide": "# WebSockets\n\n## What Are WebSockets? The Real-Time Problem\n\nHTTP is request-response: client asks, server answers. But what if the SERVER\nneeds to push data to the CLIENT without the client asking? Chat messages, live\nscores, stock prices, collaborative editing, live dashboards.\n\nBefore WebSockets:\n```\nPOLLING (simple but inefficient):\n  Client asks every second: \"Any new messages?\"\n  Server: \"No.\" \"No.\" \"No.\" \"YES! Here's a message.\" \"No.\" \"No.\"\n  1000 clients * 1 request/sec = 1000 requests/sec of wasted polling.\n  Message arrives \"1 second late\" on average.\n\nLONG POLLING (better but awkward):\n  Client sends request, server holds it open until data is available.\n  Data arrives: server responds, client immediately sends new request.\n  Better latency, but HTTP overhead per message remains.\n  Complex to scale (thousands of long-held connections).\n```\n\n**WebSockets solve this with a persistent, bidirectional connection:**\n```\n  Client                HTTP Upgrade Request              Server\n    \u2502 \u2500\u2500\u2500\u2500 GET /chat HTTP/1.1 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba \u2502\n    \u2502      Upgrade: websocket                            \u2502\n    \u2502      Connection: Upgrade                           \u2502\n    \u2502 \u25c4\u2500\u2500\u2500 HTTP 101 Switching Protocols \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 \u2500\u2500\u2500 \u2502\n    \u2502                                                    \u2502\n    \u2502\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 WebSocket connection open \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2502\n    \u2502                                                    \u2502\n    \u2502 \u2500\u2500\u2500\u2500 \"Hello!\" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba \u2502\n    \u2502 \u25c4\u2500\u2500\u2500 \"Hi there!\" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 \u2502\n    \u2502 \u25c4\u2500\u2500\u2500 \"New message from Alice\" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 \u2502  (server push!)\n    \u2502 \u2500\u2500\u2500\u2500 \"Got it, thanks\" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba \u2502\n    \u2502                                                    \u2502\n    \u2502  Both sides can send at any time!                  \u2502\n    \u2502  One TCP connection, full duplex                   \u2502\n```\n\nWebSocket is a PROTOCOL UPGRADE from HTTP. It uses TCP's full-duplex\ncapability \u2014 both sides can send simultaneously on the same connection.\n\n---\n\n## WebSocket vs HTTP: When to Use Each\n\n```\nHTTP (REST):\n  Request-response model. Client always initiates.\n  Good for: CRUD operations, loading pages, static data.\n  Bad for: server-initiated events, real-time updates.\n\nWebSocket:\n  Persistent bidirectional connection. Either side can send data.\n  Good for: chat, live updates, games, collaborative tools.\n  Bad for: simple CRUD, stateless APIs (stateful connection = harder to scale).\n\nSERVER-SENT EVENTS (SSE) \u2014 middle ground:\n  Server pushes data to client over regular HTTP.\n  One-way: server -> client only (NOT bidirectional).\n  Client cannot send data on same connection.\n  Simpler than WebSockets for server-push-only use cases.\n  Built on HTTP/2, supports reconnect automatically.\n  Good for: live dashboards, notifications, tickers.\n  Bad for: chat, games (need client->server real-time).\n\nDECISION GUIDE:\n  Simple CRUD: REST HTTP\n  Server needs to push updates, client doesn't respond in real-time: SSE\n  Both sides communicate in real-time: WebSocket\n  Real-time gaming / collaborative editing: WebSocket\n```\n\n---\n\n## WebSocket Handshake in Detail\n\n```\n1. Client sends HTTP Upgrade request:\n   GET /chat HTTP/1.1\n   Host: server.example.com\n   Upgrade: websocket\n   Connection: Upgrade\n   Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==   <- random base64 key\n   Sec-WebSocket-Version: 13\n\n2. Server agrees to upgrade:\n   HTTP/1.1 101 Switching Protocols\n   Upgrade: websocket\n   Connection: Upgrade\n   Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=  <- hashed key\n\n3. Connection is now a WebSocket:\n   HTTP is no longer used. Binary WebSocket frames are exchanged.\n   Either side can send frames at any time.\n\nWHY UPGRADE THROUGH HTTP?\n  Firewalls and proxies allow port 80/443 HTTP.\n  WebSocket uses same port, starts as HTTP, then upgrades.\n  Traverses firewalls that would block a new TCP connection on a random port.\n```\n\n---\n\n## WebSocket Frames and Protocol\n\n```\nWebSocket messages are sent as FRAMES.\n\nFrame structure:\n  FIN bit:       is this the last frame of the message?\n  Opcode:        text (0x1), binary (0x2), ping (0x9), pong (0xA), close (0x8)\n  Mask bit:      client->server frames must be masked (XOR with key)\n  Payload length: variable length encoding\n  Masking key:   4 bytes (client->server only)\n  Payload data:  the actual message\n\nTEXT vs BINARY frames:\n  Text (opcode 0x1): UTF-8 encoded string. JSON is common.\n    {\"type\": \"message\", \"user\": \"Alice\", \"content\": \"Hello!\"}\n  Binary (opcode 0x2): raw bytes. Used for images, audio, game state.\n\nPING/PONG (heartbeat):\n  Server sends ping every 30 seconds.\n  Client must respond with pong.\n  No pong received: server closes connection (dead client).\n  Keep NAT/proxy connections alive (they timeout idle connections).\n```\n\n---\n\n## Building Real-Time Features with WebSockets\n\n```\nCHAT APPLICATION:\n  User connects -> WebSocket opens.\n  Server assigns connection to a room (e.g., \"room:general\").\n  User sends message -> server receives, broadcasts to all connections in room.\n\n  // Node.js + ws library\n  const wss = new WebSocketServer({ port: 8080 });\n  const rooms = new Map();  // room -> Set of connections\n\n  wss.on('connection', (ws) => {\n    ws.on('message', (data) => {\n      const msg = JSON.parse(data);\n      if (msg.type === 'join') {\n        rooms.get(msg.room)?.add(ws);\n      }\n      if (msg.type === 'message') {\n        // broadcast to all in room\n        rooms.get(msg.room)?.forEach(client => {\n          if (client.readyState === WebSocket.OPEN) {\n            client.send(JSON.stringify(msg));\n          }\n        });\n      }\n    });\n    ws.on('close', () => { /* remove from rooms */ });\n  });\n\nLIVE DASHBOARD:\n  Server sends metrics every second:\n    ws.send(JSON.stringify({cpu: 45, mem: 72, rps: 1234}));\n  Client renders in UI immediately.\n  No polling. No wasted requests.\n```\n\n---\n\n## Scaling WebSockets \u2014 The Hard Part\n\n```\nWebSockets create STATEFUL server connections.\nOne server can handle ~10,000-100,000 concurrent WebSocket connections.\n(vs millions of stateless HTTP requests per server)\n\nTHE PROBLEM WITH MULTIPLE SERVERS:\n  Client A connects to Server 1.\n  Client B connects to Server 2.\n  A sends message -> Server 1 must broadcast to ALL clients.\n  But B is on Server 2! Server 1 doesn't know about B.\n\nSOLUTION: Message broker (Redis Pub/Sub or Kafka):\n\n  Server 1 (has clients A, C)    Server 2 (has clients B, D)\n         \u2502                               \u2502\n         \u2502  publish \"room:general: msg\"  \u2502\n         \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Redis Pub/Sub \u25c4\u2500\u2500\u2500\u2500\u2500\u2518\n                     (all servers subscribed\n                      to this channel)\n         \u2502\u25c4\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502\n  Server 1 receives -> broadcasts to A,C  \u2502  Server 2 receives -> broadcasts to B,D\n\nEvery server subscribes to Redis pub/sub.\nAny server publishes: all servers receive and forward to their local clients.\n\nSTICKY SESSIONS:\n  Load balancer uses IP hash or cookie -> same client always routes to same server.\n  Simpler but inflexible (can't freely scale servers).\n\nALTERNATIVES:\n  socket.io: popular Node.js library with fallbacks (long-poll if WS not available),\n             rooms, namespaces, Redis adapter for multi-server.\n  Ably, Pusher, AWS IoT Core: managed WebSocket services (no infra to manage).\n```\n\n---\n\n## WebSocket Security\n\n```\nSECURITY CONSIDERATIONS:\n\n1. USE WSS (WebSocket Secure = WebSocket over TLS):\n   ws://  = unencrypted (like HTTP)\n   wss:// = TLS encrypted (like HTTPS)\n   Always use wss:// in production.\n\n2. ORIGIN VALIDATION:\n   During upgrade, check Origin header.\n   Reject connections from unexpected origins to prevent CSRF-like attacks.\n   if (request.headers.origin !== 'https://myapp.com') reject();\n\n3. AUTHENTICATION:\n   HTTP is stateless with each request re-authenticated.\n   WebSocket: authenticate ONCE at connection time (JWT in query param or first message).\n   Don't use cookies (vulnerable to CSRF in WS context).\n\n4. MESSAGE VALIDATION:\n   Parse and validate every incoming message.\n   Client can send arbitrary data. Never trust.\n\n5. RATE LIMITING:\n   Client can send messages very fast. Implement per-connection rate limiting.\n   Close connection if client exceeds message rate (potential DoS).\n\n6. RECONNECTION:\n   Network blips close WebSocket connections.\n   Client must implement exponential backoff reconnection:\n     try reconnect after: 1s, 2s, 4s, 8s, 16s... (don't hammer server)\n```\n\n---\n\n## Mind Map\n\n```\nWEBSOCKETS\n|\n+-- vs HTTP\n|   +-- HTTP: request-response, client initiates\n|   +-- WS: persistent bidirectional, either side sends\n|   +-- SSE: server-push only (one-way, HTTP-based)\n|\n+-- PROTOCOL\n|   +-- HTTP Upgrade handshake (101 Switching Protocols)\n|   +-- Binary frames (text/binary/ping/pong/close)\n|   +-- Uses port 80/443 (traverses firewalls)\n|\n+-- USE CASES\n|   +-- Chat (broadcast to room)\n|   +-- Live dashboards (server push metrics)\n|   +-- Collaborative editing\n|   +-- Real-time gaming\n|   +-- Financial tickers\n|\n+-- SCALING\n|   +-- Stateful connections (hard to scale)\n|   +-- Redis Pub/Sub for multi-server broadcast\n|   +-- Sticky sessions alternative\n|   +-- Managed: Ably, Pusher, AWS IoT\n|\n+-- SECURITY\n    +-- Always WSS (TLS)\n    +-- Origin validation\n    +-- Auth at connection time\n    +-- Rate limit messages per connection\n```\n\n---\n\n## References\n\n### Videos\n- **WebSockets in 100 Seconds** by Fireship:\n  https://www.youtube.com/watch?v=1BfCnjr_Vjg\n  - Perfect 100-second mental model plus demo.\n- **Scaling WebSockets** by ByteByteGo:\n  https://www.youtube.com/watch?v=M3Tz7qMRyWs\n  - Multi-server scaling with Redis pub/sub.\n\n### Articles\n- **MDN WebSockets Guide**: https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API\n- **socket.io (most popular WebSocket library)**: https://socket.io/docs/v4/\n\n### Practice\n- **socket.io chat tutorial**: https://socket.io/get-started/chat\n  - Build a real chat app in 30 minutes.\n",
   "questions": [
     {
       "id": "ws-q1",
@@ -15,7 +15,7 @@
       "prompt": "WebSocket vs HTTP: the key architectural difference?",
       "choices": [
         "WebSocket is faster",
-        "WebSocket creates a persistent bidirectional TCP connection — either party can send at any time without a new request",
+        "WebSocket creates a persistent bidirectional TCP connection \u2014 either party can send at any time without a new request",
         "WebSocket only works over SSL",
         "WebSocket is for file transfers"
       ],
@@ -31,7 +31,7 @@
       "prompt": "How does a WebSocket connection start?",
       "choices": [
         "Via TCP handshake directly",
-        "Via an HTTP Upgrade request — client asks server to switch from HTTP to WebSocket protocol",
+        "Via an HTTP Upgrade request \u2014 client asks server to switch from HTTP to WebSocket protocol",
         "Via UDP",
         "Via WebRTC signaling"
       ],
@@ -48,12 +48,12 @@
       "prompt": "Why do WebSockets require sticky sessions or a message bus for horizontal scaling?",
       "choices": [
         "WS only works on single servers",
-        "WS connections are stateful — a client connects to ONE server instance. Messages sent to a different instance won't reach that client unless shared via a bus (Redis pub/sub)",
+        "WS connections are stateful \u2014 a client connects to ONE server instance. Messages sent to a different instance won't reach that client unless shared via a bus (Redis pub/sub)",
         "WS uses too much bandwidth",
         "Load balancers can't handle WebSockets"
       ],
       "answerIndex": 1,
-      "explanation": "Each WebSocket connection is stateful — maintained on the specific server. To broadcast to all clients across multiple servers, use Redis pub/sub or a message queue as a shared channel.",
+      "explanation": "Each WebSocket connection is stateful \u2014 maintained on the specific server. To broadcast to all clients across multiple servers, use Redis pub/sub or a message queue as a shared channel.",
       "tags": [
         "websockets",
         "scaling"
@@ -64,8 +64,8 @@
       "type": "mcq",
       "prompt": "What happens if you don't send ping/pong heartbeats on an idle WebSocket?",
       "choices": [
-        "Nothing — connections stay open indefinitely",
-        "Proxies and firewalls may close idle connections after a timeout (typically 60-300s) — heartbeats keep the connection alive",
+        "Nothing \u2014 connections stay open indefinitely",
+        "Proxies and firewalls may close idle connections after a timeout (typically 60-300s) \u2014 heartbeats keep the connection alive",
         "The server closes it after 10s",
         "ping/pong is optional and rarely needed"
       ],
@@ -82,12 +82,12 @@
       "prompt": "When is HTTP Server-Sent Events (SSE) a better choice than WebSocket?",
       "choices": [
         "SSE is always better",
-        "When you only need server → client messages (news feed, notifications) — SSE is simpler, works over HTTP/2, auto-reconnects",
+        "When you only need server \u2192 client messages (news feed, notifications) \u2014 SSE is simpler, works over HTTP/2, auto-reconnects",
         "SSE has higher throughput",
         "SSE supports binary data better"
       ],
       "answerIndex": 1,
-      "explanation": "SSE is one-directional (server→client only) but simpler: uses regular HTTP, auto-reconnects, works through proxies without upgrade. WebSocket adds complexity only justified when the client also sends frequent messages.",
+      "explanation": "SSE is one-directional (server\u2192client only) but simpler: uses regular HTTP, auto-reconnects, works through proxies without upgrade. WebSocket adds complexity only justified when the client also sends frequent messages.",
       "tags": [
         "websockets",
         "SSE",
@@ -100,7 +100,7 @@
       "prompt": "What problem does WebSocket solve that HTTP polling cannot efficiently solve?",
       "choices": [
         "WebSocket is faster for REST APIs",
-        "Server-initiated real-time push — HTTP polling wastes bandwidth checking constantly. WebSocket: open once, server pushes immediately when data arrives",
+        "Server-initiated real-time push \u2014 HTTP polling wastes bandwidth checking constantly. WebSocket: open once, server pushes immediately when data arrives",
         "WebSocket replaces TCP",
         "WebSocket uses less memory"
       ],
@@ -119,7 +119,7 @@
       "choices": [
         "200 OK",
         "301 Moved",
-        "101 Switching Protocols — server agrees to upgrade from HTTP to WebSocket",
+        "101 Switching Protocols \u2014 server agrees to upgrade from HTTP to WebSocket",
         "204 No Content"
       ],
       "answerIndex": 2,
@@ -136,7 +136,7 @@
       "prompt": "Why does WebSocket use port 80/443 for connections?",
       "choices": [
         "Those are the fastest ports",
-        "WebSocket starts as HTTP on port 80/443, then upgrades — traverses corporate firewalls and proxies that block other ports",
+        "WebSocket starts as HTTP on port 80/443, then upgrades \u2014 traverses corporate firewalls and proxies that block other ports",
         "Those are the only TCP ports",
         "WebSocket requires HTTP/2"
       ],
@@ -172,7 +172,7 @@
       "prompt": "What is the WebSocket ping/pong mechanism used for?",
       "choices": [
         "For authentication",
-        "Heartbeat to detect dead connections and keep NAT/proxy connections alive — server pings, client must pong, no pong -> close connection",
+        "Heartbeat to detect dead connections and keep NAT/proxy connections alive \u2014 server pings, client must pong, no pong -> close connection",
         "For load balancing",
         "Message acknowledgment"
       ],
@@ -190,7 +190,7 @@
       "prompt": "How does WebSocket authentication differ from HTTP authentication?",
       "choices": [
         "Same as HTTP bearer token on each message",
-        "Authenticate once at connection establishment (JWT in first message or headers) — the connection is then trusted. HTTP re-authenticates every request.",
+        "Authenticate once at connection establishment (JWT in first message or headers) \u2014 the connection is then trusted. HTTP re-authenticates every request.",
         "WebSocket has no authentication",
         "WebSocket uses cookies"
       ],
@@ -208,7 +208,7 @@
       "prompt": "What is the scaling challenge with WebSocket servers?",
       "choices": [
         "WebSocket servers crash more often",
-        "WebSocket connections are STATEFUL — a client connected to Server 1 cannot receive a broadcast sent from Server 2 without a shared message bus",
+        "WebSocket connections are STATEFUL \u2014 a client connected to Server 1 cannot receive a broadcast sent from Server 2 without a shared message bus",
         "WebSocket uses too much CPU",
         "Databases can't handle WebSocket load"
       ],
@@ -226,7 +226,7 @@
       "prompt": "What should you use instead of WebSocket for one-way server-to-client streaming of events?",
       "choices": [
         "Long polling is better",
-        "Server-Sent Events (SSE) — simpler, uses HTTP, automatic reconnect, built-in event IDs, works with HTTP/2 multiplexing",
+        "Server-Sent Events (SSE) \u2014 simpler, uses HTTP, automatic reconnect, built-in event IDs, works with HTTP/2 multiplexing",
         "WebSocket is required",
         "Short polling"
       ],
@@ -262,7 +262,7 @@
       "prompt": "What does `wss://` mean compared to `ws://`?",
       "choices": [
         "Weighted WebSocket",
-        "WebSocket Secure — WebSocket over TLS/SSL. wss is to ws what https is to http. Always use wss in production to encrypt the connection.",
+        "WebSocket Secure \u2014 WebSocket over TLS/SSL. wss is to ws what https is to http. Always use wss in production to encrypt the connection.",
         "WebSocket with server-side state",
         "Wide-area WebSocket"
       ],
@@ -297,7 +297,7 @@
       "prompt": "What tool is used to test WebSocket connections from the command line?",
       "choices": [
         "curl",
-        "wscat (npm install -g wscat) — wscat -c ws://localhost:8080 opens interactive WS session",
+        "wscat (npm install -g wscat) \u2014 wscat -c ws://localhost:8080 opens interactive WS session",
         "telnet only",
         "netcat only"
       ],
@@ -314,7 +314,7 @@
       "prompt": "What does the permessage-deflate WebSocket extension do?",
       "choices": [
         "Encrypts WebSocket frames",
-        "Compresses each WebSocket frame using DEFLATE — reduces bandwidth 60-80% for JSON/text payloads. Negotiated in handshake headers.",
+        "Compresses each WebSocket frame using DEFLATE \u2014 reduces bandwidth 60-80% for JSON/text payloads. Negotiated in handshake headers.",
         "Limits message size",
         "Splits large messages"
       ],
@@ -350,7 +350,7 @@
       "prompt": "Does WebSocket guarantee message ordering?",
       "choices": [
         "No, messages may arrive out of order",
-        "Yes — WebSocket runs on TCP which guarantees in-order delivery on a single connection. Messages arrive in the order sent.",
+        "Yes \u2014 WebSocket runs on TCP which guarantees in-order delivery on a single connection. Messages arrive in the order sent.",
         "Only with sequence numbers",
         "Only in binary mode"
       ],
@@ -367,7 +367,7 @@
     {
       "id": "ws-fc1",
       "front": "WebSocket handshake",
-      "back": "HTTP GET with Upgrade: websocket header. Server responds 101 Switching Protocols. Same TCP connection then carries WS frames — no new connections per message.",
+      "back": "HTTP GET with Upgrade: websocket header. Server responds 101 Switching Protocols. Same TCP connection then carries WS frames \u2014 no new connections per message.",
       "tags": [
         "websockets"
       ]
@@ -375,7 +375,7 @@
     {
       "id": "ws-fc2",
       "front": "WebSocket scaling challenge",
-      "back": "Connections are stateful — tied to one server instance. Horizontal scaling needs: sticky sessions (route same client to same server) OR message bus (Redis pub/sub) to broadcast across instances.",
+      "back": "Connections are stateful \u2014 tied to one server instance. Horizontal scaling needs: sticky sessions (route same client to same server) OR message bus (Redis pub/sub) to broadcast across instances.",
       "tags": [
         "websockets",
         "scaling"
@@ -392,7 +392,7 @@
     {
       "id": "ws-fc4",
       "front": "WebSocket vs SSE",
-      "back": "WebSocket: bidirectional, binary capable, requires upgrade. SSE: server→client only, plain HTTP/2, auto-reconnect. Choose SSE for one-way push; WebSocket when client also sends data.",
+      "back": "WebSocket: bidirectional, binary capable, requires upgrade. SSE: server\u2192client only, plain HTTP/2, auto-reconnect. Choose SSE for one-way push; WebSocket when client also sends data.",
       "tags": [
         "websockets",
         "SSE"
@@ -442,5 +442,374 @@
     "brief": "TODO: author project brief for WebSockets",
     "checklist": [],
     "hints": []
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Networking. Your scratch directory is pre-seeded with Networking sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for WebSockets.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Networking scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Networking scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/net-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `nginx.conf`.",
+            "expectCommand": "stat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `nginx.conf` with `file`.",
+            "expectCommand": "^file\\s+.*nginx\\.conf"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/net-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.conf`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/log.conf"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `nginx.conf` to `backup/nginx.conf.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/nginx.conf.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.conf` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/net-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/net-lab/backup/log.conf"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/net-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search WebSockets notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `nginx.conf` with `cat`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `nginx.conf` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `nginx.conf` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `nginx.conf` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `nginx.conf` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `WebSockets` in `nginx.conf`.",
+            "expectCommand": "grep\\s+.*WebSockets.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `websockets` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `WebSockets` in `nginx.conf` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+WebSockets"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform WebSockets files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Networking practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "Networking"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat nginx.conf` into `grep WebSockets`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf\\s*\\|\\s*grep\\s+.*WebSockets"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat nginx.conf | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `nginx.conf` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `WebSockets` with DONE in `nginx.conf`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/WebSockets/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 WebSockets \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/net-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/net-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `nginx.conf` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/net-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.conf` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.conf"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
+    ]
   }
 }

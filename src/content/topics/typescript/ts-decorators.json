@@ -3,11 +3,11 @@
   "unit": 3,
   "order": 25,
   "title": "TypeScript Decorators",
-  "summary": "Class, method, property, and parameter decorators — metadata-driven code with Angular and NestJS patterns.",
+  "summary": "Class, method, property, and parameter decorators \u2014 metadata-driven code with Angular and NestJS patterns.",
   "prereqs": [
     "ts-advanced-types"
   ],
-  "guide": "# TypeScript Decorators\n\nDecorators are **annotations that wrap a class, method, property, or parameter with additional behaviour**. The mental model: a decorator is a higher-order function applied at class definition time. When the file is first loaded, the decorator runs — before any instances are created.\n\n```\nDecorator execution order:\n\n@Controller('/users')           ← class decorator — runs last (outermost)\nclass UserController {\n\n  @Get('/:id')                  ← method decorator — runs per method\n  @Validate(UserSchema)         ← stacked decorators run bottom-up\n  getUser(@Param('id') id: string) {\n    //      ↑ parameter decorator — runs first (innermost)\n  }\n}\n\nRuntime order (bottom to top):\n  1. @Param('id')      — parameter decorator for 'id'\n  2. @Validate         — method decorator\n  3. @Get('/:id')      — method decorator\n  4. @Controller       — class decorator\n```\n\n## Enabling Decorators\n\n```json\n// tsconfig.json — decorators are NOT enabled by default\n{\n  \"compilerOptions\": {\n    \"experimentalDecorators\": true,\n    \"emitDecoratorMetadata\": true  // needed for reflect-metadata (Angular/NestJS)\n  }\n}\n```\n\n## Class Decorators\n\nA class decorator receives the constructor and can return a new constructor or modify the existing one.\n\n```ts\n// Simple logging decorator\nfunction Logged(target: Function) {\n  console.log(`Class defined: ${target.name}`);\n}\n\n@Logged\nclass MyService {}  // Logs 'Class defined: MyService' when file loads\n\n// Decorator factory — returns the actual decorator, accepts config\nfunction Injectable(scope: 'singleton' | 'transient' = 'singleton') {\n  return function(target: Function) {\n    Reflect.defineMetadata('scope', scope, target);\n  };\n}\n\n@Injectable('transient')\nclass UserService {}\n```\n\n## Method Decorators\n\nMethod decorators receive `(target, propertyKey, descriptor)`. They can replace or wrap the method.\n\n```ts\nfunction Bind(\n  target: any,\n  propertyKey: string,\n  descriptor: PropertyDescriptor\n): PropertyDescriptor {\n  // Wrap with auto-bind so 'this' is always correct:\n  const original = descriptor.value;\n  return {\n    ...descriptor,\n    get() {\n      return original.bind(this);\n    },\n  };\n}\n\nclass Button {\n  label = 'Click me';\n\n  @Bind\n  handleClick() {\n    console.log(this.label);  // 'this' always refers to Button instance\n  }\n}\n\n// Timing decorator:\nfunction Timed(target: any, name: string, desc: PropertyDescriptor) {\n  const original = desc.value;\n  desc.value = function(...args: any[]) {\n    const start = Date.now();\n    const result = original.apply(this, args);\n    console.log(`${name} took ${Date.now() - start}ms`);\n    return result;\n  };\n  return desc;\n}\n```\n\n## Property Decorators\n\n```ts\nfunction MinLength(min: number) {\n  return function(target: any, propertyKey: string) {\n    // Store validation metadata on the class prototype\n    const rules = Reflect.getMetadata('validations', target) || [];\n    rules.push({ property: propertyKey, type: 'minLength', value: min });\n    Reflect.defineMetadata('validations', rules, target);\n  };\n}\n\nclass User {\n  @MinLength(3)\n  name: string = '';  // validation rule is stored in metadata\n}\n```\n\n## Parameter Decorators\n\n```ts\nfunction Param(key: string) {\n  return function(target: any, methodName: string, paramIndex: number) {\n    // Record which parameter index corresponds to which route param key\n    const metadata = Reflect.getMetadata('params', target, methodName) || [];\n    metadata[paramIndex] = key;\n    Reflect.defineMetadata('params', metadata, target, methodName);\n  };\n}\n\nclass UserController {\n  getUser(@Param('id') id: string, @Param('version') v: string) {\n    // At runtime: framework reads metadata to extract id and v from request\n  }\n}\n```\n\n## Decorator Factories vs Direct Decorators\n\n```\nDirect decorator:           Decorator factory:\n\n@Logged                     @Injectable('singleton')\nclass Foo {}                class Bar {}\n\n  ↓                               ↓\nLoggedDecorator(Foo)        Injectable('singleton')(Bar)\n                                ↑\n                           factory called first,\n                           returns the actual decorator\n```\n\n```ts\n// Direct — no config\nfunction Logged(target: Function) { /* ... */ }\n@Logged class Foo {}\n\n// Factory — with config\nfunction Log(level: 'info'|'warn') {\n  return (target: Function) => { /* use level */ };\n}\n@Log('warn') class Bar {}\n```\n\n## reflect-metadata\n\nAngular and NestJS use `reflect-metadata` to store and retrieve type and parameter info at runtime:\n\n```ts\nimport 'reflect-metadata';\n\n// emitDecoratorMetadata: true makes TypeScript emit:\n// Reflect.metadata('design:type', String) for properties\n// Reflect.metadata('design:paramtypes', [String, Number]) for constructors\n\n@Injectable()\nclass UserService {\n  constructor(\n    private db: DatabaseService,   // type info emitted as metadata\n    private logger: LoggerService\n  ) {}\n}\n// NestJS reads 'design:paramtypes' to auto-inject db and logger\n```\n\n## Decorator Composition Cheatsheet\n\n| Decorator type | Target | Args | Common use |\n|---|---|---|---|\n| Class | Constructor function | target | @Injectable, @Component |\n| Method | Prototype + descriptor | target, key, descriptor | @Get, @Timed, @Bind |\n| Accessor | Same as method | target, key, descriptor | @Computed |\n| Property | Prototype | target, key | @Column, @MinLength |\n| Parameter | Prototype, method name, index | target, key, index | @Param, @Body, @Query |\n\n## Common Pitfalls\n- Forgetting `experimentalDecorators: true` in tsconfig — decorators will error without it\n- Stacked decorators execute bottom-up — order matters for composition\n- Decorators on class properties run at class definition, not at instance creation — the property value doesn't exist yet\n- `emitDecoratorMetadata` requires `reflect-metadata` to be imported somewhere in your entry point\n- `design:type` metadata gives you the TypeScript type as a JavaScript constructor — erased generics appear as `Object`\n\n## Connections\n- **ts-advanced-types** — understanding how TypeScript types map to runtime values (generics erased, reflected as Object)\n- **angular-services-di** — Angular's DI is powered by class decorators + reflect-metadata\n- **angular-fundamentals** — @Component, @NgModule, @Directive all use the decorator system",
+  "guide": "# TypeScript Decorators\n\nDecorators are **annotations that wrap a class, method, property, or parameter with additional behaviour**. The mental model: a decorator is a higher-order function applied at class definition time. When the file is first loaded, the decorator runs \u2014 before any instances are created.\n\n```\nDecorator execution order:\n\n@Controller('/users')           \u2190 class decorator \u2014 runs last (outermost)\nclass UserController {\n\n  @Get('/:id')                  \u2190 method decorator \u2014 runs per method\n  @Validate(UserSchema)         \u2190 stacked decorators run bottom-up\n  getUser(@Param('id') id: string) {\n    //      \u2191 parameter decorator \u2014 runs first (innermost)\n  }\n}\n\nRuntime order (bottom to top):\n  1. @Param('id')      \u2014 parameter decorator for 'id'\n  2. @Validate         \u2014 method decorator\n  3. @Get('/:id')      \u2014 method decorator\n  4. @Controller       \u2014 class decorator\n```\n\n## Enabling Decorators\n\n```json\n// tsconfig.json \u2014 decorators are NOT enabled by default\n{\n  \"compilerOptions\": {\n    \"experimentalDecorators\": true,\n    \"emitDecoratorMetadata\": true  // needed for reflect-metadata (Angular/NestJS)\n  }\n}\n```\n\n## Class Decorators\n\nA class decorator receives the constructor and can return a new constructor or modify the existing one.\n\n```ts\n// Simple logging decorator\nfunction Logged(target: Function) {\n  console.log(`Class defined: ${target.name}`);\n}\n\n@Logged\nclass MyService {}  // Logs 'Class defined: MyService' when file loads\n\n// Decorator factory \u2014 returns the actual decorator, accepts config\nfunction Injectable(scope: 'singleton' | 'transient' = 'singleton') {\n  return function(target: Function) {\n    Reflect.defineMetadata('scope', scope, target);\n  };\n}\n\n@Injectable('transient')\nclass UserService {}\n```\n\n## Method Decorators\n\nMethod decorators receive `(target, propertyKey, descriptor)`. They can replace or wrap the method.\n\n```ts\nfunction Bind(\n  target: any,\n  propertyKey: string,\n  descriptor: PropertyDescriptor\n): PropertyDescriptor {\n  // Wrap with auto-bind so 'this' is always correct:\n  const original = descriptor.value;\n  return {\n    ...descriptor,\n    get() {\n      return original.bind(this);\n    },\n  };\n}\n\nclass Button {\n  label = 'Click me';\n\n  @Bind\n  handleClick() {\n    console.log(this.label);  // 'this' always refers to Button instance\n  }\n}\n\n// Timing decorator:\nfunction Timed(target: any, name: string, desc: PropertyDescriptor) {\n  const original = desc.value;\n  desc.value = function(...args: any[]) {\n    const start = Date.now();\n    const result = original.apply(this, args);\n    console.log(`${name} took ${Date.now() - start}ms`);\n    return result;\n  };\n  return desc;\n}\n```\n\n## Property Decorators\n\n```ts\nfunction MinLength(min: number) {\n  return function(target: any, propertyKey: string) {\n    // Store validation metadata on the class prototype\n    const rules = Reflect.getMetadata('validations', target) || [];\n    rules.push({ property: propertyKey, type: 'minLength', value: min });\n    Reflect.defineMetadata('validations', rules, target);\n  };\n}\n\nclass User {\n  @MinLength(3)\n  name: string = '';  // validation rule is stored in metadata\n}\n```\n\n## Parameter Decorators\n\n```ts\nfunction Param(key: string) {\n  return function(target: any, methodName: string, paramIndex: number) {\n    // Record which parameter index corresponds to which route param key\n    const metadata = Reflect.getMetadata('params', target, methodName) || [];\n    metadata[paramIndex] = key;\n    Reflect.defineMetadata('params', metadata, target, methodName);\n  };\n}\n\nclass UserController {\n  getUser(@Param('id') id: string, @Param('version') v: string) {\n    // At runtime: framework reads metadata to extract id and v from request\n  }\n}\n```\n\n## Decorator Factories vs Direct Decorators\n\n```\nDirect decorator:           Decorator factory:\n\n@Logged                     @Injectable('singleton')\nclass Foo {}                class Bar {}\n\n  \u2193                               \u2193\nLoggedDecorator(Foo)        Injectable('singleton')(Bar)\n                                \u2191\n                           factory called first,\n                           returns the actual decorator\n```\n\n```ts\n// Direct \u2014 no config\nfunction Logged(target: Function) { /* ... */ }\n@Logged class Foo {}\n\n// Factory \u2014 with config\nfunction Log(level: 'info'|'warn') {\n  return (target: Function) => { /* use level */ };\n}\n@Log('warn') class Bar {}\n```\n\n## reflect-metadata\n\nAngular and NestJS use `reflect-metadata` to store and retrieve type and parameter info at runtime:\n\n```ts\nimport 'reflect-metadata';\n\n// emitDecoratorMetadata: true makes TypeScript emit:\n// Reflect.metadata('design:type', String) for properties\n// Reflect.metadata('design:paramtypes', [String, Number]) for constructors\n\n@Injectable()\nclass UserService {\n  constructor(\n    private db: DatabaseService,   // type info emitted as metadata\n    private logger: LoggerService\n  ) {}\n}\n// NestJS reads 'design:paramtypes' to auto-inject db and logger\n```\n\n## Decorator Composition Cheatsheet\n\n| Decorator type | Target | Args | Common use |\n|---|---|---|---|\n| Class | Constructor function | target | @Injectable, @Component |\n| Method | Prototype + descriptor | target, key, descriptor | @Get, @Timed, @Bind |\n| Accessor | Same as method | target, key, descriptor | @Computed |\n| Property | Prototype | target, key | @Column, @MinLength |\n| Parameter | Prototype, method name, index | target, key, index | @Param, @Body, @Query |\n\n## Common Pitfalls\n- Forgetting `experimentalDecorators: true` in tsconfig \u2014 decorators will error without it\n- Stacked decorators execute bottom-up \u2014 order matters for composition\n- Decorators on class properties run at class definition, not at instance creation \u2014 the property value doesn't exist yet\n- `emitDecoratorMetadata` requires `reflect-metadata` to be imported somewhere in your entry point\n- `design:type` metadata gives you the TypeScript type as a JavaScript constructor \u2014 erased generics appear as `Object`\n\n## Connections\n- **ts-advanced-types** \u2014 understanding how TypeScript types map to runtime values (generics erased, reflected as Object)\n- **angular-services-di** \u2014 Angular's DI is powered by class decorators + reflect-metadata\n- **angular-fundamentals** \u2014 @Component, @NgModule, @Directive all use the decorator system",
   "questions": [
     {
       "id": "tsd-q1",
@@ -20,7 +20,7 @@
         "At the time of the first property access"
       ],
       "answerIndex": 1,
-      "explanation": "Decorators run when the class is defined — at module load time. The decorator receives the constructor and can modify it, but this happens once per class definition, not per instantiation.",
+      "explanation": "Decorators run when the class is defined \u2014 at module load time. The decorator receives the constructor and can modify it, but this happens once per class definition, not per instantiation.",
       "tags": [
         "decorators",
         "execution-order"
@@ -29,7 +29,7 @@
     {
       "id": "tsd-q2",
       "type": "mcq",
-      "prompt": "Given stacked decorators `@A @B @C` on a class — in what order do they execute?",
+      "prompt": "Given stacked decorators `@A @B @C` on a class \u2014 in what order do they execute?",
       "choices": [
         "A, then B, then C (top to bottom)",
         "C, then B, then A (bottom to top)",
@@ -67,12 +67,12 @@
       "prompt": "A decorator factory like `@Injectable('singleton')` differs from a direct decorator like `@Logged` in that:",
       "choices": [
         "Factories can only be used once",
-        "The factory is a function that RETURNS the actual decorator — it's called with config first, then the returned function is applied to the class",
+        "The factory is a function that RETURNS the actual decorator \u2014 it's called with config first, then the returned function is applied to the class",
         "Factories run after class instantiation",
         "Direct decorators cannot modify classes"
       ],
       "answerIndex": 1,
-      "explanation": "`@Injectable('singleton')` first calls `Injectable('singleton')` → returns a decorator function → that function is then applied to the class. The extra call is what gives you the config parameter.",
+      "explanation": "`@Injectable('singleton')` first calls `Injectable('singleton')` \u2192 returns a decorator function \u2192 that function is then applied to the class. The extra call is what gives you the config parameter.",
       "tags": [
         "decorators",
         "factory"
@@ -84,7 +84,7 @@
       "prompt": "A method decorator's `PropertyDescriptor` gives you access to:",
       "choices": [
         "Only the method's return type",
-        "The method's implementation (`descriptor.value`), plus enumerable/configurable/writable flags — lets you replace or wrap the method",
+        "The method's implementation (`descriptor.value`), plus enumerable/configurable/writable flags \u2014 lets you replace or wrap the method",
         "Parameter types via reflection",
         "The class's constructor"
       ],
@@ -102,9 +102,9 @@
       "prompt": "What does a timing decorator wrapped with `desc.value = function(...args) { ... original.apply(this, args); }` use `this` for?",
       "choices": [
         "Accesses the class constructor",
-        "Preserves the correct instance context — without this, 'this' inside the wrapped function would be undefined in strict mode",
+        "Preserves the correct instance context \u2014 without this, 'this' inside the wrapped function would be undefined in strict mode",
         "Accesses the decorator arguments",
-        "this is not needed — decorators are always static"
+        "this is not needed \u2014 decorators are always static"
       ],
       "answerIndex": 1,
       "explanation": "The wrapper `function(...args) { original.apply(this, args); }` passes the correct `this` binding to the original method. If you used an arrow function for the wrapper, `this` would be captured from the decorator scope (wrong). Using `function` and `apply(this, args)` is essential.",
@@ -120,7 +120,7 @@
       "prompt": "What does `emitDecoratorMetadata: true` in tsconfig enable?",
       "choices": [
         "Generates JSON metadata files alongside JS output",
-        "Makes TypeScript emit `Reflect.metadata()` calls with type info for decorated classes — used by Angular/NestJS for dependency injection",
+        "Makes TypeScript emit `Reflect.metadata()` calls with type info for decorated classes \u2014 used by Angular/NestJS for dependency injection",
         "Enables runtime type checking",
         "Exports decorator type definitions"
       ],
@@ -138,12 +138,12 @@
       "prompt": "Why does `design:type` metadata report `Object` for generic type parameters like `Array<string>`?",
       "choices": [
         "It's a bug in TypeScript",
-        "Generic type information is erased at compilation — at runtime, Array<string> is just Array, which reflects as Object",
+        "Generic type information is erased at compilation \u2014 at runtime, Array<string> is just Array, which reflects as Object",
         "You must use `design:generictype` instead",
         "Generics are stored as string descriptions"
       ],
       "answerIndex": 1,
-      "explanation": "TypeScript's generic types are erased before JavaScript output. The runtime JavaScript has no concept of `Array<string>` — it's just `Array`. So `Reflect.getMetadata('design:type')` sees `Array` constructor, which prototype-wise is `Object`.",
+      "explanation": "TypeScript's generic types are erased before JavaScript output. The runtime JavaScript has no concept of `Array<string>` \u2014 it's just `Array`. So `Reflect.getMetadata('design:type')` sees `Array` constructor, which prototype-wise is `Object`.",
       "tags": [
         "decorators",
         "reflect-metadata",
@@ -161,7 +161,7 @@
         "The parameter's default value"
       ],
       "answerIndex": 1,
-      "explanation": "Parameter decorators receive `(target, methodName, paramIndex)`. `paramIndex` is the 0-based position — `@Param('id')` on the first parameter gets index 0. Frameworks use this to map route params to method arguments.",
+      "explanation": "Parameter decorators receive `(target, methodName, paramIndex)`. `paramIndex` is the 0-based position \u2014 `@Param('id')` on the first parameter gets index 0. Frameworks use this to map route params to method arguments.",
       "tags": [
         "decorators",
         "parameter"
@@ -182,7 +182,7 @@
         1,
         2
       ],
-      "explanation": "Decorators can target classes, methods, accessors, properties, and parameters. They CANNOT target local variables — only class-level constructs. TypeScript will error if you try to decorate a local variable.",
+      "explanation": "Decorators can target classes, methods, accessors, properties, and parameters. They CANNOT target local variables \u2014 only class-level constructs. TypeScript will error if you try to decorate a local variable.",
       "tags": [
         "decorators",
         "targets"
@@ -194,12 +194,12 @@
       "prompt": "In Angular, `@Component({ selector: 'app-root', templateUrl: './app.component.html' })` is:",
       "choices": [
         "A direct decorator",
-        "A decorator factory — @Component is called with a config object, returns the actual decorator function",
+        "A decorator factory \u2014 @Component is called with a config object, returns the actual decorator function",
         "A property decorator",
         "A type assertion"
       ],
       "answerIndex": 1,
-      "explanation": "`@Component({...})` uses parentheses — that's a factory call. `Component({...})` returns the decorator, which is then applied to the class. The object is the config. Same pattern as `@Injectable()`, `@NgModule({...})`.",
+      "explanation": "`@Component({...})` uses parentheses \u2014 that's a factory call. `Component({...})` returns the decorator, which is then applied to the class. The object is the config. Same pattern as `@Injectable()`, `@NgModule({...})`.",
       "tags": [
         "decorators",
         "factory",
@@ -212,13 +212,13 @@
       "prompt": "What runs when this file is first imported?",
       "code": "function Log(target: Function) {\n  console.log('Loaded: ' + target.name);\n}\n\n@Log\nclass OrderService {}",
       "choices": [
-        "Nothing — decorators are lazy",
+        "Nothing \u2014 decorators are lazy",
         "Logs 'Loaded: OrderService' immediately when the module is loaded",
         "Logs when new OrderService() is called",
         "Logs when a method on OrderService is called"
       ],
       "answerIndex": 1,
-      "explanation": "The `@Log` decorator runs when the class definition is evaluated — at module load time. `console.log('Loaded: OrderService')` executes before any code in your application creates an instance.",
+      "explanation": "The `@Log` decorator runs when the class definition is evaluated \u2014 at module load time. `console.log('Loaded: OrderService')` executes before any code in your application creates an instance.",
       "tags": [
         "decorators",
         "execution-order"
@@ -248,12 +248,12 @@
       "prompt": "A property decorator `(target, propertyKey)` can:",
       "choices": [
         "Read the property's current value",
-        "Store metadata about the property — but NOT intercept get/set without using Object.defineProperty to add a getter/setter",
+        "Store metadata about the property \u2014 but NOT intercept get/set without using Object.defineProperty to add a getter/setter",
         "Change the property's type",
         "Make the property required"
       ],
       "answerIndex": 1,
-      "explanation": "Property decorators receive `target` and `propertyKey` but NOT the property descriptor — there's no value yet at class definition time. They're primarily used to store metadata. To intercept reads/writes, you'd combine with `Object.defineProperty` to swap in a getter/setter.",
+      "explanation": "Property decorators receive `target` and `propertyKey` but NOT the property descriptor \u2014 there's no value yet at class definition time. They're primarily used to store metadata. To intercept reads/writes, you'd combine with `Object.defineProperty` to swap in a getter/setter.",
       "tags": [
         "decorators",
         "property"
@@ -265,12 +265,12 @@
       "prompt": "Why must `import 'reflect-metadata'` appear at the entry point of an app using Angular or NestJS?",
       "choices": [
         "It defines TypeScript's type system",
-        "It polyfills the `Reflect` global object with `defineMetadata`/`getMetadata` — without it, decorator metadata storage throws at runtime",
+        "It polyfills the `Reflect` global object with `defineMetadata`/`getMetadata` \u2014 without it, decorator metadata storage throws at runtime",
         "It speeds up the startup",
         "It is only needed in production builds"
       ],
       "answerIndex": 1,
-      "explanation": "`reflect-metadata` adds `Reflect.defineMetadata` and `Reflect.getMetadata`. The emitted metadata code calls these — if the polyfill isn't loaded, the calls throw. It must be imported before any modules that use decorators.",
+      "explanation": "`reflect-metadata` adds `Reflect.defineMetadata` and `Reflect.getMetadata`. The emitted metadata code calls these \u2014 if the polyfill isn't loaded, the calls throw. It must be imported before any modules that use decorators.",
       "tags": [
         "decorators",
         "reflect-metadata"
@@ -291,7 +291,7 @@
         1,
         2
       ],
-      "explanation": "Method decorators modify the PropertyDescriptor at runtime — they can replace `value`, wrap it, or change `enumerable`, `configurable`, `writable`. They CANNOT change TypeScript's compile-time type information.",
+      "explanation": "Method decorators modify the PropertyDescriptor at runtime \u2014 they can replace `value`, wrap it, or change `enumerable`, `configurable`, `writable`. They CANNOT change TypeScript's compile-time type information.",
       "tags": [
         "decorators",
         "method",
@@ -328,7 +328,7 @@
         "B, A, C"
       ],
       "answerIndex": 1,
-      "explanation": "Decorators are applied bottom-up. C is closest to the class, runs first. Then B, then A. Mental model: `A(B(C(Foo)))` — the innermost wrapping executes first.",
+      "explanation": "Decorators are applied bottom-up. C is closest to the class, runs first. Then B, then A. Mental model: `A(B(C(Foo)))` \u2014 the innermost wrapping executes first.",
       "tags": [
         "decorators",
         "execution-order",
@@ -341,12 +341,12 @@
       "prompt": "How does `@Bind` (an auto-bind decorator) fix the 'this' problem in event callbacks?",
       "choices": [
         "It converts the method to an arrow function at compile time",
-        "Its getter returns `original.bind(this)` — so every access to the method gets a version bound to the current instance",
+        "Its getter returns `original.bind(this)` \u2014 so every access to the method gets a version bound to the current instance",
         "It stores 'this' in a closure at class creation time",
         "It adds a constructor that binds all methods"
       ],
       "answerIndex": 1,
-      "explanation": "The `@Bind` descriptor getter returns `original.bind(this)` — where `this` is the object the property is accessed on. So `instance.handleClick` returns a pre-bound function. No manual `.bind(this)` in the constructor needed.",
+      "explanation": "The `@Bind` descriptor getter returns `original.bind(this)` \u2014 where `this` is the object the property is accessed on. So `instance.handleClick` returns a pre-bound function. No manual `.bind(this)` in the constructor needed.",
       "tags": [
         "decorators",
         "method",
@@ -358,8 +358,8 @@
       "type": "mcq",
       "prompt": "What is the TC39 Stage 3 decorator proposal and how does it differ from legacy TypeScript decorators?",
       "choices": [
-        "They are identical — Stage 3 is just a version number",
-        "Stage 3 decorators are the standardised JavaScript proposal — they have different semantics and APIs than the legacy TypeScript experimentalDecorators system used by Angular/NestJS",
+        "They are identical \u2014 Stage 3 is just a version number",
+        "Stage 3 decorators are the standardised JavaScript proposal \u2014 they have different semantics and APIs than the legacy TypeScript experimentalDecorators system used by Angular/NestJS",
         "Stage 3 requires a separate npm package",
         "Stage 3 only supports class decorators, not method decorators"
       ],
@@ -376,7 +376,7 @@
     {
       "id": "tsd-fc1",
       "front": "Decorator execution time",
-      "back": "Runs at class DEFINITION time (module load), not at instantiation. One run per class definition. Use for metadata registration, augmentation — not per-instance setup.",
+      "back": "Runs at class DEFINITION time (module load), not at instantiation. One run per class definition. Use for metadata registration, augmentation \u2014 not per-instance setup.",
       "tags": [
         "decorators",
         "execution-order"
@@ -385,7 +385,7 @@
     {
       "id": "tsd-fc2",
       "front": "Stacked decorator order",
-      "back": "Applied bottom-up. `@A @B @C class` → C runs first, B, then A. Factories evaluated top-down; returned decorators applied bottom-up. Mental: `A(B(C(Foo)))`.",
+      "back": "Applied bottom-up. `@A @B @C class` \u2192 C runs first, B, then A. Factories evaluated top-down; returned decorators applied bottom-up. Mental: `A(B(C(Foo)))`.",
       "tags": [
         "decorators",
         "stacking"
@@ -402,7 +402,7 @@
     },
     {
       "id": "tsd-fc4",
-      "front": "Method decorator — descriptor.value",
+      "front": "Method decorator \u2014 descriptor.value",
       "back": "Save original = descriptor.value. Replace descriptor.value with a wrapper. Call `original.apply(this, args)` inside wrapper to preserve context. Return modified descriptor.",
       "tags": [
         "decorators",
@@ -412,7 +412,7 @@
     {
       "id": "tsd-fc5",
       "front": "Property decorator limitation",
-      "back": "Receives (target, propertyKey) — NO descriptor, no current value. Property doesn't exist yet at class definition. Use for metadata storage; use Object.defineProperty if you need a getter/setter.",
+      "back": "Receives (target, propertyKey) \u2014 NO descriptor, no current value. Property doesn't exist yet at class definition. Use for metadata storage; use Object.defineProperty if you need a getter/setter.",
       "tags": [
         "decorators",
         "property"
@@ -439,7 +439,7 @@
     {
       "id": "tsd-fc8",
       "front": "Generic type in reflect-metadata",
-      "back": "`design:type` for `Array<string>` reports `Array` (Object). Generics are erased. DI containers cannot distinguish `Array<string>` from `Array<number>` — use injection tokens for generic deps.",
+      "back": "`design:type` for `Array<string>` reports `Array` (Object). Generics are erased. DI containers cannot distinguish `Array<string>` from `Array<number>` \u2014 use injection tokens for generic deps.",
       "tags": [
         "decorators",
         "type-erasure"
@@ -447,7 +447,7 @@
     }
   ],
   "project": {
-    "brief": "Design a lightweight validation decorator system. You have a `User` class with `name: string` and `age: number`. Tasks: 1) Write a `@MinLength(n)` property decorator factory that stores a minimum-length rule in Reflect.metadata on the class prototype. 2) Write a `@Min(n)` decorator for number properties. 3) Write a `validate(instance: object): string[]` function that reads the stored metadata and returns error messages for violations. 4) Apply both decorators and call validate — trace through what the runtime metadata looks like. 5) Explain why the decorator factory pattern (not direct decorator) is necessary here.",
+    "brief": "Design a lightweight validation decorator system. You have a `User` class with `name: string` and `age: number`. Tasks: 1) Write a `@MinLength(n)` property decorator factory that stores a minimum-length rule in Reflect.metadata on the class prototype. 2) Write a `@Min(n)` decorator for number properties. 3) Write a `validate(instance: object): string[]` function that reads the stored metadata and returns error messages for violations. 4) Apply both decorators and call validate \u2014 trace through what the runtime metadata looks like. 5) Explain why the decorator factory pattern (not direct decorator) is necessary here.",
     "checklist": [
       {
         "id": "c1",
@@ -477,9 +477,383 @@
     ],
     "hints": [
       "Metadata array key: 'validations'. Use Reflect.getMetadata('validations', target) || [] to initialise.",
-      "The property decorator target is the PROTOTYPE, not a specific instance — that's correct for class-level metadata.",
+      "The property decorator target is the PROTOTYPE, not a specific instance \u2014 that's correct for class-level metadata.",
       "validate() receives an instance, reads metadata from Object.getPrototypeOf(instance), then checks instance[rule.property].",
-      "Factory is needed because @MinLength(3) is a call that evaluates first — the return value is the decorator. Direct @MinLength would only work without config."
+      "Factory is needed because @MinLength(3) is a call that evaluates first \u2014 the return value is the decorator. Direct @MinLength would only work without config."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for TypeScript. Your scratch directory is pre-seeded with TypeScript sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for TypeScript Decorators.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the TypeScript scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the TypeScript scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/ts-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/ts-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `index.ts`.",
+            "expectCommand": "stat\\s+.*index\\.ts"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `index.ts` with `file`.",
+            "expectCommand": "^file\\s+.*index\\.ts"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/ts-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/ts-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.ts`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ts-lab/backup/log.ts"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `index.ts` to `backup/index.ts.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ts-lab/backup/index.ts.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.ts` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/ts-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/ts-lab/backup/log.ts"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/ts-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search TypeScript Decorators notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `index.ts` with `cat`.",
+            "expectCommand": "cat\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `index.ts` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `index.ts` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `index.ts` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `index.ts` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `TypeScript` in `index.ts`.",
+            "expectCommand": "grep\\s+.*TypeScript.*index\\.ts"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `typescript` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `TypeScript` in `index.ts` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+TypeScript"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform TypeScript Decorators files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"TypeScript practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ts-lab/note.txt",
+              "matches": "TypeScript"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ts-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat index.ts` into `grep TypeScript`.",
+            "expectCommand": "cat\\s+.*index\\.ts\\s*\\|\\s*grep\\s+.*TypeScript"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat index.ts | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*index\\.ts.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `index.ts` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*index\\.ts.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `TypeScript` with DONE in `index.ts`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/TypeScript/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 TypeScript Decorators \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/ts-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/ts-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `index.ts` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*index\\.ts"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/ts-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.ts` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.ts"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

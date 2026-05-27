@@ -7,7 +7,7 @@
   "prereqs": [
     "llms"
   ],
-  "guide": "# Fine-Tuning LLMs\n\nFine-tuning adapts a pre-trained LLM to a **specific domain, task, or style** by continuing training on domain-specific data.\n\n## When to Fine-Tune vs Prompt Engineering\n\n```\nTry in this order (cheapest first):\n  1. Prompt engineering (zero/few-shot) — free, immediate\n  2. RAG — add knowledge without retraining\n  3. Fine-tuning — when you need style/format/domain adaptation\n  4. Train from scratch — almost never\n\nFine-tune when:\n  ✓ Consistent output format (always produce JSON schema X)\n  ✓ Domain vocabulary (medical abbreviations, legal lingo)\n  ✓ Brand voice / style that's hard to describe in prompts\n  ✓ Reducing inference cost (small fine-tuned model vs large base model)\n  ✗ Don't fine-tune for knowledge — use RAG instead\n```\n\n## Parameter-Efficient Fine-Tuning (PEFT / LoRA)\n\nFull fine-tuning updates all model weights — expensive (billions of params).\nLoRA (Low-Rank Adaptation) freezes all weights and trains a tiny adapter:\n\n```\nRegular: update all W params (billions)    // too expensive\n\nLoRA:    freeze W, add small ΔW = A × B   // A and B are small matrices\n         W' = W + α(A × B)\n         Only train A and B — often <1% of model params\n\nResult: ~same performance as full fine-tuning, 1000× less compute.\n\nPEFT library (Hugging Face):\nfrom peft import get_peft_model, LoraConfig\nconfig = LoraConfig(r=16, lora_alpha=32, target_modules=[\"q_proj\",\"v_proj\"])\nmodel  = get_peft_model(base_model, config)\n```\n\n## Training Data Format (OpenAI Fine-Tune)\n\n```jsonl\n// JSONL format — one example per line\n{\"messages\": [\n  {\"role\": \"system\", \"content\": \"You are a SQL assistant.\"},\n  {\"role\": \"user\",   \"content\": \"Get all users older than 30\"},\n  {\"role\": \"assistant\", \"content\": \"SELECT * FROM users WHERE age > 30;\"}\n]}\n{\"messages\": [\n  {\"role\": \"system\", \"content\": \"You are a SQL assistant.\"},\n  {\"role\": \"user\",   \"content\": \"Count orders per user\"},\n  {\"role\": \"assistant\", \"content\": \"SELECT user_id, COUNT(*) FROM orders GROUP BY user_id;\"}\n]}\n// Minimum 50 examples; 100-1000 for good results\n```\n\n## Evaluation\n\n```\nBefore fine-tuning: baseline metrics on eval set\nAfter fine-tuning: compare on same eval set\n\nMetrics for different tasks:\n  Classification: accuracy, F1\n  SQL generation: execution accuracy (does it run? does it return correct row?)\n  Summarization: ROUGE, human eval\n\nAlways: hold out 10-20% of data as eval (never train on eval).\n```\n\n## Common Pitfalls\n- **Fine-tuning for knowledge** — the model won't reliably learn facts from small datasets. Use RAG for knowledge injection.\n- **Too few examples** — < 50 examples often yields no improvement. Minimum 50-100; more is better.\n- **Training on eval data** — data leakage. Never include eval samples in training.\n- **Overfitting** — a fine-tuned model that performs great on training data but poorly on novel inputs. Use validation loss as the metric to stop training.\n\n\n## LoRA — Low-Rank Adaptation\n\n```\nFull fine-tune:\n  Update all W (7B params × fp32 = 28GB gradients)\n  Cost: 8× A100s, days\n\nLoRA:\n  Freeze W, learn small ΔW = A × B  (rank r = 8–64)\n  A: (d × r), B: (r × d) — total params: 2 × d × r  (tiny!)\n  Forward: h = (W + AB)x = Wx + ABx\n\nMemory: 100× less than full fine-tune. Runs on 1× A100.\n```\n\n## Instruction Fine-tuning Format\n\n```json\n{\n  \"messages\": [\n    {\"role\": \"system\", \"content\": \"You are a financial analyst.\"},\n    {\"role\": \"user\",   \"content\": \"What is EBITDA?\"},\n    {\"role\": \"assistant\",\"content\": \"EBITDA = Earnings Before Interest, Taxes, Depreciation and Amortisation...\"}\n  ]\n}\n```\nEach training example = one conversation. 1000–10000 high-quality examples typically suffice.\n\n## RLHF Pipeline\n\n```\nStep 1: Supervised Fine-tuning (SFT)\n  Training data: human-written ideal responses\n\nStep 2: Reward Model\n  Human preferences: rank completions A > B > C\n  Train RM to predict human scores\n\nStep 3: PPO (Proximal Policy Optimisation)\n  LLM generates responses → RM scores → gradient update\n  Penalty term (KL divergence) keeps model close to SFT base\n\nResult: ChatGPT-style helpfulness and safety alignment\n```\n\n## When Is Fine-tuning the Right Choice?\n\n```\n✓ Use fine-tuning when:\n  - Consistent style/persona required\n  - Domain vocabulary not in base model\n  - Latency sensitive (no long system prompt)\n  - Small model needed (distillation)\n\n✗ Don't fine-tune when:\n  - You just need to inject facts → use RAG\n  - You need up-to-date knowledge → RAG + retrieval\n  - You have < 100 examples → few-shot prompting\n  - Budget is tight → prompt engineering first\n```\n\n## References & Further Learning\n- 📄 **LoRA paper**: \"LoRA: Low-Rank Adaptation of Large Language Models\" — Hu et al. (arxiv.org/abs/2106.09685)\n- 📄 **RLHF paper**: \"Training language models to follow instructions with human feedback\" — Ouyang et al. (InstructGPT, arxiv.org/abs/2203.02155)\n- 📄 **QLoRA**: \"QLoRA: Efficient Finetuning of Quantized LLMs\" (arxiv.org/abs/2305.14314)\n- 🎥 **Andrej Karpathy** \"Let's build the GPT Tokenizer\" + \"nanoGPT\" — foundational understanding\n- 🎥 **HuggingFace** — \"Fine-tuning a language model\" tutorial series (YouTube + Docs)\n- 📖 **HuggingFace TRL docs** — SFT, RLHF, DPO trainers: huggingface.co/docs/trl\n- 🖼️ **Diagram**: LoRA matrix decomposition — search \"LoRA low rank adaptation diagram\"\n",
+  "guide": "# Fine-Tuning LLMs\n\nFine-tuning adapts a pre-trained LLM to a **specific domain, task, or style** by continuing training on domain-specific data.\n\n## When to Fine-Tune vs Prompt Engineering\n\n```\nTry in this order (cheapest first):\n  1. Prompt engineering (zero/few-shot) \u2014 free, immediate\n  2. RAG \u2014 add knowledge without retraining\n  3. Fine-tuning \u2014 when you need style/format/domain adaptation\n  4. Train from scratch \u2014 almost never\n\nFine-tune when:\n  \u2713 Consistent output format (always produce JSON schema X)\n  \u2713 Domain vocabulary (medical abbreviations, legal lingo)\n  \u2713 Brand voice / style that's hard to describe in prompts\n  \u2713 Reducing inference cost (small fine-tuned model vs large base model)\n  \u2717 Don't fine-tune for knowledge \u2014 use RAG instead\n```\n\n## Parameter-Efficient Fine-Tuning (PEFT / LoRA)\n\nFull fine-tuning updates all model weights \u2014 expensive (billions of params).\nLoRA (Low-Rank Adaptation) freezes all weights and trains a tiny adapter:\n\n```\nRegular: update all W params (billions)    // too expensive\n\nLoRA:    freeze W, add small \u0394W = A \u00d7 B   // A and B are small matrices\n         W' = W + \u03b1(A \u00d7 B)\n         Only train A and B \u2014 often <1% of model params\n\nResult: ~same performance as full fine-tuning, 1000\u00d7 less compute.\n\nPEFT library (Hugging Face):\nfrom peft import get_peft_model, LoraConfig\nconfig = LoraConfig(r=16, lora_alpha=32, target_modules=[\"q_proj\",\"v_proj\"])\nmodel  = get_peft_model(base_model, config)\n```\n\n## Training Data Format (OpenAI Fine-Tune)\n\n```jsonl\n// JSONL format \u2014 one example per line\n{\"messages\": [\n  {\"role\": \"system\", \"content\": \"You are a SQL assistant.\"},\n  {\"role\": \"user\",   \"content\": \"Get all users older than 30\"},\n  {\"role\": \"assistant\", \"content\": \"SELECT * FROM users WHERE age > 30;\"}\n]}\n{\"messages\": [\n  {\"role\": \"system\", \"content\": \"You are a SQL assistant.\"},\n  {\"role\": \"user\",   \"content\": \"Count orders per user\"},\n  {\"role\": \"assistant\", \"content\": \"SELECT user_id, COUNT(*) FROM orders GROUP BY user_id;\"}\n]}\n// Minimum 50 examples; 100-1000 for good results\n```\n\n## Evaluation\n\n```\nBefore fine-tuning: baseline metrics on eval set\nAfter fine-tuning: compare on same eval set\n\nMetrics for different tasks:\n  Classification: accuracy, F1\n  SQL generation: execution accuracy (does it run? does it return correct row?)\n  Summarization: ROUGE, human eval\n\nAlways: hold out 10-20% of data as eval (never train on eval).\n```\n\n## Common Pitfalls\n- **Fine-tuning for knowledge** \u2014 the model won't reliably learn facts from small datasets. Use RAG for knowledge injection.\n- **Too few examples** \u2014 < 50 examples often yields no improvement. Minimum 50-100; more is better.\n- **Training on eval data** \u2014 data leakage. Never include eval samples in training.\n- **Overfitting** \u2014 a fine-tuned model that performs great on training data but poorly on novel inputs. Use validation loss as the metric to stop training.\n\n\n## LoRA \u2014 Low-Rank Adaptation\n\n```\nFull fine-tune:\n  Update all W (7B params \u00d7 fp32 = 28GB gradients)\n  Cost: 8\u00d7 A100s, days\n\nLoRA:\n  Freeze W, learn small \u0394W = A \u00d7 B  (rank r = 8\u201364)\n  A: (d \u00d7 r), B: (r \u00d7 d) \u2014 total params: 2 \u00d7 d \u00d7 r  (tiny!)\n  Forward: h = (W + AB)x = Wx + ABx\n\nMemory: 100\u00d7 less than full fine-tune. Runs on 1\u00d7 A100.\n```\n\n## Instruction Fine-tuning Format\n\n```json\n{\n  \"messages\": [\n    {\"role\": \"system\", \"content\": \"You are a financial analyst.\"},\n    {\"role\": \"user\",   \"content\": \"What is EBITDA?\"},\n    {\"role\": \"assistant\",\"content\": \"EBITDA = Earnings Before Interest, Taxes, Depreciation and Amortisation...\"}\n  ]\n}\n```\nEach training example = one conversation. 1000\u201310000 high-quality examples typically suffice.\n\n## RLHF Pipeline\n\n```\nStep 1: Supervised Fine-tuning (SFT)\n  Training data: human-written ideal responses\n\nStep 2: Reward Model\n  Human preferences: rank completions A > B > C\n  Train RM to predict human scores\n\nStep 3: PPO (Proximal Policy Optimisation)\n  LLM generates responses \u2192 RM scores \u2192 gradient update\n  Penalty term (KL divergence) keeps model close to SFT base\n\nResult: ChatGPT-style helpfulness and safety alignment\n```\n\n## When Is Fine-tuning the Right Choice?\n\n```\n\u2713 Use fine-tuning when:\n  - Consistent style/persona required\n  - Domain vocabulary not in base model\n  - Latency sensitive (no long system prompt)\n  - Small model needed (distillation)\n\n\u2717 Don't fine-tune when:\n  - You just need to inject facts \u2192 use RAG\n  - You need up-to-date knowledge \u2192 RAG + retrieval\n  - You have < 100 examples \u2192 few-shot prompting\n  - Budget is tight \u2192 prompt engineering first\n```\n\n## References & Further Learning\n- \ud83d\udcc4 **LoRA paper**: \"LoRA: Low-Rank Adaptation of Large Language Models\" \u2014 Hu et al. (arxiv.org/abs/2106.09685)\n- \ud83d\udcc4 **RLHF paper**: \"Training language models to follow instructions with human feedback\" \u2014 Ouyang et al. (InstructGPT, arxiv.org/abs/2203.02155)\n- \ud83d\udcc4 **QLoRA**: \"QLoRA: Efficient Finetuning of Quantized LLMs\" (arxiv.org/abs/2305.14314)\n- \ud83c\udfa5 **Andrej Karpathy** \"Let's build the GPT Tokenizer\" + \"nanoGPT\" \u2014 foundational understanding\n- \ud83c\udfa5 **HuggingFace** \u2014 \"Fine-tuning a language model\" tutorial series (YouTube + Docs)\n- \ud83d\udcd6 **HuggingFace TRL docs** \u2014 SFT, RLHF, DPO trainers: huggingface.co/docs/trl\n- \ud83d\uddbc\ufe0f **Diagram**: LoRA matrix decomposition \u2014 search \"LoRA low rank adaptation diagram\"\n",
   "questions": [
     {
       "id": "ft-q1",
@@ -15,7 +15,7 @@
       "prompt": "What is LoRA (Low-Rank Adaptation) and why is it important?",
       "choices": [
         "A fine-tuning dataset format",
-        "Parameter-efficient fine-tuning: freezes all original weights, adds tiny low-rank adapter matrices (A × B). Updates only the adapters — <1% of parameters — achieving near full fine-tune performance at 1000× less compute",
+        "Parameter-efficient fine-tuning: freezes all original weights, adds tiny low-rank adapter matrices (A \u00d7 B). Updates only the adapters \u2014 <1% of parameters \u2014 achieving near full fine-tune performance at 1000\u00d7 less compute",
         "A regularization technique",
         "Required for OpenAI fine-tuning"
       ],
@@ -33,12 +33,12 @@
       "prompt": "You want the model to always output valid JSON in a specific schema. Fine-tune or prompt?",
       "choices": [
         "RAG",
-        "Fine-tuning — consistent output format (structure) is exactly where fine-tuning excels. Prompt engineering alone often produces inconsistent JSON with hallucinated fields",
+        "Fine-tuning \u2014 consistent output format (structure) is exactly where fine-tuning excels. Prompt engineering alone often produces inconsistent JSON with hallucinated fields",
         "Not possible",
         "System prompt only"
       ],
       "answerIndex": 1,
-      "explanation": "Use case: structured output (always JSON, always this schema). Training 100 examples of input → correct schema JSON fine-tunes the model to produce reliable format. Prompt engineering struggles to reliably enforce complex schemas.",
+      "explanation": "Use case: structured output (always JSON, always this schema). Training 100 examples of input \u2192 correct schema JSON fine-tunes the model to produce reliable format. Prompt engineering struggles to reliably enforce complex schemas.",
       "tags": [
         "fine-tuning",
         "use-cases"
@@ -67,12 +67,12 @@
       "prompt": "LoRA reduces fine-tuning cost by:",
       "choices": [
         "Reducing the number of training steps",
-        "Freezing the original weights and only training small low-rank matrices ΔW = A×B",
+        "Freezing the original weights and only training small low-rank matrices \u0394W = A\u00d7B",
         "Using 8-bit quantization",
         "Distilling into a smaller model"
       ],
       "answerIndex": 1,
-      "explanation": "LoRA inserts trainable rank-r matrices alongside frozen weights. Instead of updating billions of params, you update millions. Memory drops ~100×.",
+      "explanation": "LoRA inserts trainable rank-r matrices alongside frozen weights. Instead of updating billions of params, you update millions. Memory drops ~100\u00d7.",
       "tags": [
         "fine-tuning",
         "LoRA"
@@ -106,7 +106,7 @@
         "Reducing hallucination directly"
       ],
       "answerIndex": 1,
-      "explanation": "The reward model is trained on human pairwise preferences (A>B). It then scores the LLM's outputs during PPO — the LLM learns to maximize these scores.",
+      "explanation": "The reward model is trained on human pairwise preferences (A>B). It then scores the LLM's outputs during PPO \u2014 the LLM learns to maximize these scores.",
       "tags": [
         "fine-tuning",
         "RLHF"
@@ -118,7 +118,7 @@
       "prompt": "When should you use RAG instead of fine-tuning?",
       "choices": [
         "When you want style consistency",
-        "When you need to inject up-to-date or large factual knowledge — fine-tuning can't store documents",
+        "When you need to inject up-to-date or large factual knowledge \u2014 fine-tuning can't store documents",
         "When latency is critical",
         "When using a small model"
       ],
@@ -135,7 +135,7 @@
       "prompt": "Why split training data into train/validation sets for fine-tuning?",
       "choices": [
         "Required by the framework",
-        "To detect overfitting — training loss drops but validation loss rising = memorization, not generalization",
+        "To detect overfitting \u2014 training loss drops but validation loss rising = memorization, not generalization",
         "To speed up training",
         "Validation used for RLHF only"
       ],
@@ -152,7 +152,7 @@
       "prompt": "Data contamination in fine-tuning means:",
       "choices": [
         "Noisy labels",
-        "Evaluation examples included in training data — inflates benchmark scores falsely",
+        "Evaluation examples included in training data \u2014 inflates benchmark scores falsely",
         "Duplicate examples",
         "Missing labels"
       ],
@@ -169,7 +169,7 @@
       "prompt": "QLoRA combines LoRA with:",
       "choices": [
         "RLHF",
-        "4-bit quantization of the base model — reducing memory further while maintaining trainable LoRA adapters",
+        "4-bit quantization of the base model \u2014 reducing memory further while maintaining trainable LoRA adapters",
         "Distillation",
         "Mixture of Experts"
       ],
@@ -186,7 +186,7 @@
       "prompt": "DPO (Direct Preference Optimization) replaces which RLHF component?",
       "choices": [
         "SFT",
-        "PPO + Reward Model — directly optimizes on preference pairs without separate RM training",
+        "PPO + Reward Model \u2014 directly optimizes on preference pairs without separate RM training",
         "The tokenizer",
         "LoRA"
       ],
@@ -223,13 +223,13 @@
       "type": "mcq",
       "prompt": "How many examples are typically needed for LoRA instruction fine-tuning?",
       "choices": [
-        "10–50",
-        "1,000–10,000 high-quality examples — quality > quantity",
+        "10\u201350",
+        "1,000\u201310,000 high-quality examples \u2014 quality > quantity",
         "100,000+",
         "Millions (same as pretraining)"
       ],
       "answerIndex": 1,
-      "explanation": "Fine-tuning adapts behavior, not knowledge. 1K–10K well-formatted instruction pairs from your domain are typically sufficient with LoRA.",
+      "explanation": "Fine-tuning adapts behavior, not knowledge. 1K\u201310K well-formatted instruction pairs from your domain are typically sufficient with LoRA.",
       "tags": [
         "fine-tuning",
         "data"
@@ -241,12 +241,12 @@
       "prompt": "The KL divergence penalty in PPO training does what?",
       "choices": [
         "Prevents gradient explosion",
-        "Keeps the RLHF-trained model close to the SFT base — prevents reward hacking / policy collapse",
+        "Keeps the RLHF-trained model close to the SFT base \u2014 prevents reward hacking / policy collapse",
         "Speeds up training",
         "Measures validation loss"
       ],
       "answerIndex": 1,
-      "explanation": "Without KL penalty, the model optimizes the reward model excessively — reward hacking. KL penalty anchors the policy near the original SFT model's distribution.",
+      "explanation": "Without KL penalty, the model optimizes the reward model excessively \u2014 reward hacking. KL penalty anchors the policy near the original SFT model's distribution.",
       "tags": [
         "fine-tuning",
         "RLHF"
@@ -258,7 +258,7 @@
       "prompt": "What is the SFT stage in RLHF?",
       "choices": [
         "Self-supervised pretraining",
-        "Supervised Fine-Tuning on human-written ideal responses — teaches the base format before RM+PPO",
+        "Supervised Fine-Tuning on human-written ideal responses \u2014 teaches the base format before RM+PPO",
         "Sparse Feature Transfer",
         "Safety Filter Training"
       ],
@@ -272,7 +272,7 @@
     {
       "id": "ft-q16",
       "type": "mcq",
-      "prompt": "LoRA rank r=4 vs r=64 — trade-off is:",
+      "prompt": "LoRA rank r=4 vs r=64 \u2014 trade-off is:",
       "choices": [
         "r=4 is more accurate",
         "Lower r = fewer params, faster training, less expressive. Higher r = more capacity but closer to full fine-tune cost.",
@@ -292,7 +292,7 @@
       "prompt": "Instruction fine-tuning data format requires:",
       "choices": [
         "Raw text paragraphs",
-        "Input-output pairs formatted as conversations — system prompt, user message, assistant response",
+        "Input-output pairs formatted as conversations \u2014 system prompt, user message, assistant response",
         "Just the assistant responses",
         "Code files only"
       ],
@@ -309,7 +309,7 @@
       "prompt": "What metric should you monitor during fine-tuning to decide when to stop?",
       "choices": [
         "Training loss only",
-        "Validation loss — stop when it stops improving (early stopping) to prevent overfitting",
+        "Validation loss \u2014 stop when it stops improving (early stopping) to prevent overfitting",
         "Reward model score",
         "Token throughput"
       ],
@@ -341,13 +341,13 @@
       "type": "mcq",
       "prompt": "Merging LoRA adapters back to the base model at inference time:",
       "choices": [
-        "Impossible — must keep separate",
+        "Impossible \u2014 must keep separate",
         "Can be done: merged_W = W + AB. Result: single weight matrix, no adapter overhead at inference",
         "Degrades quality",
         "Requires retraining"
       ],
       "answerIndex": 1,
-      "explanation": "LoRA adapters can be merged: W_merged = W_frozen + A×B. After merging, deployment is a standard model with no latency overhead from adapter computation.",
+      "explanation": "LoRA adapters can be merged: W_merged = W_frozen + A\u00d7B. After merging, deployment is a standard model with no latency overhead from adapter computation.",
       "tags": [
         "fine-tuning",
         "LoRA"
@@ -358,7 +358,7 @@
     {
       "id": "ft-fc1",
       "front": "When to fine-tune (hierarchy)",
-      "back": "1. Prompt engineering first. 2. RAG for knowledge. 3. Fine-tune for style/format/domain. 4. Scratch-train never. Fine-tune for: consistent output format, domain vocabulary, brand voice — NOT for factual knowledge.",
+      "back": "1. Prompt engineering first. 2. RAG for knowledge. 3. Fine-tune for style/format/domain. 4. Scratch-train never. Fine-tune for: consistent output format, domain vocabulary, brand voice \u2014 NOT for factual knowledge.",
       "tags": [
         "fine-tuning"
       ]
@@ -366,7 +366,7 @@
     {
       "id": "ft-fc2",
       "front": "LoRA / PEFT",
-      "back": "Freeze all original weights. Add small adapter matrices A × B per layer. Only A and B train (~1% params). Near full fine-tune quality at 1000× lower cost. Adapters can be merged for inference.",
+      "back": "Freeze all original weights. Add small adapter matrices A \u00d7 B per layer. Only A and B train (~1% params). Near full fine-tune quality at 1000\u00d7 lower cost. Adapters can be merged for inference.",
       "tags": [
         "fine-tuning",
         "LoRA"
@@ -384,7 +384,7 @@
     {
       "id": "ft-fc4",
       "front": "LoRA rank trade-off",
-      "back": "Low r (4–8): fast, few params, less expressive. High r (32–64): more capacity, approaches full fine-tune cost. Start at r=8; increase only if quality insufficient.",
+      "back": "Low r (4\u20138): fast, few params, less expressive. High r (32\u201364): more capacity, approaches full fine-tune cost. Start at r=8; increase only if quality insufficient.",
       "tags": [
         "fine-tuning",
         "LoRA"
@@ -401,7 +401,7 @@
     {
       "id": "ft-fc6",
       "front": "DPO vs PPO",
-      "back": "DPO: optimize directly on (chosen, rejected) preference pairs. No separate RM needed, no RL instability. PPO: RM scores completions → gradient. DPO simpler and often competitive.",
+      "back": "DPO: optimize directly on (chosen, rejected) preference pairs. No separate RM needed, no RL instability. PPO: RM scores completions \u2192 gradient. DPO simpler and often competitive.",
       "tags": [
         "fine-tuning",
         "RLHF",
@@ -411,7 +411,7 @@
     {
       "id": "ft-fc7",
       "front": "QLoRA",
-      "back": "Base model quantized to 4-bit (NF4) for inference. Trainable LoRA adapters in bf16. Enables 70B fine-tuning on 1× 48GB GPU.",
+      "back": "Base model quantized to 4-bit (NF4) for inference. Trainable LoRA adapters in bf16. Enables 70B fine-tuning on 1\u00d7 48GB GPU.",
       "tags": [
         "fine-tuning",
         "QLoRA"
@@ -460,6 +460,375 @@
       "Start with the problem. What pain does Fine-Tuning LLMs remove?",
       "Configuration: think timeouts, retries, consistency levels, batch sizes.",
       "Monitoring: error_rate, p50/p99 latency, queue_depth, saturation are starting points."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for AI/ML. Your scratch directory is pre-seeded with AI/ML sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Fine-Tuning LLMs.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the AI/ML scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the AI/ML scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/ai-lab",
+          "files": {
+            "train.py": "import torch\nmodel = torch.nn.Linear(10, 1)\n# TODO: training loop\n",
+            "prompt.txt": "You are a helpful assistant.\nUser: explain transformers in one line.\n",
+            "config.yml": "model: gpt-4\ntemperature: 0.7\nmax_tokens: 500\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/ai-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/ai-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `train.py`.",
+            "expectCommand": "stat\\s+.*train\\.py"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `train.py` with `file`.",
+            "expectCommand": "^file\\s+.*train\\.py"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/ai-lab",
+          "files": {
+            "train.py": "import torch\nmodel = torch.nn.Linear(10, 1)\n# TODO: training loop\n",
+            "prompt.txt": "You are a helpful assistant.\nUser: explain transformers in one line.\n",
+            "config.yml": "model: gpt-4\ntemperature: 0.7\nmax_tokens: 500\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/ai-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/ai-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.py`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ai-lab/backup/log.py"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `train.py` to `backup/train.py.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ai-lab/backup/train.py.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.py` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/ai-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/ai-lab/backup/log.py"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/ai-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Fine-Tuning LLMs notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/ai-lab",
+          "files": {
+            "train.py": "import torch\nmodel = torch.nn.Linear(10, 1)\n# TODO: training loop\n",
+            "prompt.txt": "You are a helpful assistant.\nUser: explain transformers in one line.\n",
+            "config.yml": "model: gpt-4\ntemperature: 0.7\nmax_tokens: 500\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `train.py` with `cat`.",
+            "expectCommand": "cat\\s+.*train\\.py"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `train.py` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*train\\.py"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `train.py` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*train\\.py"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `train.py` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*train\\.py"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `train.py` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*train\\.py"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Fine` in `train.py`.",
+            "expectCommand": "grep\\s+.*Fine.*train\\.py"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `fine` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Fine` in `train.py` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Fine"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Fine-Tuning LLMs files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/ai-lab",
+          "files": {
+            "train.py": "import torch\nmodel = torch.nn.Linear(10, 1)\n# TODO: training loop\n",
+            "prompt.txt": "You are a helpful assistant.\nUser: explain transformers in one line.\n",
+            "config.yml": "model: gpt-4\ntemperature: 0.7\nmax_tokens: 500\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"AI/ML practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ai-lab/note.txt",
+              "matches": "AI/ML"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ai-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat train.py` into `grep Fine`.",
+            "expectCommand": "cat\\s+.*train\\.py\\s*\\|\\s*grep\\s+.*Fine"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat train.py | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*train\\.py.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `train.py` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*train\\.py.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Fine` with DONE in `train.py`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Fine/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Fine-Tuning LLMs \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/ai-lab",
+          "files": {
+            "train.py": "import torch\nmodel = torch.nn.Linear(10, 1)\n# TODO: training loop\n",
+            "prompt.txt": "You are a helpful assistant.\nUser: explain transformers in one line.\n",
+            "config.yml": "model: gpt-4\ntemperature: 0.7\nmax_tokens: 500\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/ai-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/ai-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `train.py` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*train\\.py"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/ai-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.py` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.py"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

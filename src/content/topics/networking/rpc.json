@@ -7,7 +7,7 @@
   "prereqs": [
     "websockets"
   ],
-  "guide": "# RPC — Remote Procedure Call (gRPC vs REST)\n\n## What Is RPC? The Big Picture\n\nWhen function A in your code calls function B — that's a local procedure call.\nThe call is fast (nanoseconds), strongly typed, and the caller and callee share\nthe same process memory.\n\n**RPC (Remote Procedure Call)** makes calling code in ANOTHER computer (or service)\nfeel like a local function call. The network complexity is hidden from the developer.\n\n```\nLOCAL CALL:                         REMOTE CALL (RPC):\n  result = getUserById(123)           result = userService.getUserById(123)\n  |                                   |\n  | direct function call              | looks the same in code!\n  | nanoseconds                       | but actually:\n  | same process memory               |   serialize arguments\n                                      |   send over network (TCP/HTTP)\n                                      |   remote server deserializes\n                                      |   remote function executes\n                                      |   serialize result\n                                      |   send back over network\n                                      |   deserialize result\n                                      | 1-10ms (network latency)\n```\n\n**REST vs RPC mental model:**\n- REST: \"I want to GET the resource at /users/123\"\n- RPC: \"I want to CALL the function getUserById(123)\"\n\nREST is resource-oriented. RPC is action-oriented. gRPC is modern RPC.\n\n---\n\n## REST — The Dominant API Style\n\nREST (Representational State Transfer) uses HTTP methods to operate on resources\nidentified by URLs.\n\n```\nHTTP Method -> CRUD mapping:\n  GET    /users/123        -> Read user 123\n  POST   /users            -> Create new user (body contains user data)\n  PUT    /users/123        -> Replace user 123 entirely\n  PATCH  /users/123        -> Partially update user 123\n  DELETE /users/123        -> Delete user 123\n\nJSON over HTTP:\n  Request:\n    GET /users/123\n    Accept: application/json\n    Authorization: Bearer eyJhbGci...\n\n  Response:\n    HTTP/1.1 200 OK\n    Content-Type: application/json\n    {\n      \"id\": 123,\n      \"name\": \"Alice\",\n      \"email\": \"alice@example.com\",\n      \"createdAt\": \"2026-01-15T10:30:00Z\"\n    }\n\nHTTP Status Codes (must know):\n  200 OK            -> success\n  201 Created       -> resource created (after POST)\n  204 No Content    -> success, no body (after DELETE)\n  400 Bad Request   -> client sent bad data\n  401 Unauthorized  -> not authenticated\n  403 Forbidden     -> authenticated but not allowed\n  404 Not Found     -> resource doesn't exist\n  409 Conflict      -> duplicate (unique constraint violation)\n  422 Unprocessable -> validation failed\n  429 Too Many Req  -> rate limited\n  500 Internal Err  -> server bug\n  503 Unavailable   -> server overloaded / downstream down\n\nREST strengths:\n  Universal: every language, every client (browser, mobile, server) speaks HTTP\n  Human readable: JSON is inspectable, curl-able, logged clearly\n  Cacheable: GET responses cached by browsers, CDNs, proxies\n  Stateless: each request is self-contained\n  Tooling: Swagger/OpenAPI, Postman, every HTTP library ever\n\nREST weaknesses:\n  No contract enforcement (anyone can send wrong JSON shape)\n  HTTP/1.1: one request per TCP connection by default (HTTP/2 fixes this)\n  Over/under-fetching: endpoint returns too much or not enough\n  Not ideal for streaming or bidirectional communication\n```\n\n---\n\n## gRPC — Modern High-Performance RPC\n\ngRPC was developed by Google and is built on Protocol Buffers + HTTP/2.\n\n```\nHOW gRPC WORKS:\n\n1. Define service in .proto file:\n   service UserService {\n     rpc GetUser (GetUserRequest) returns (User);\n     rpc ListUsers (ListUsersRequest) returns (stream User);\n     rpc CreateUser (stream CreateUserRequest) returns (CreateUserResponse);\n     rpc Chat (stream ChatMessage) returns (stream ChatMessage);\n   }\n\n   message GetUserRequest { int64 user_id = 1; }\n   message User {\n     int64 id = 1;\n     string name = 2;\n     string email = 3;\n   }\n\n2. Run protoc compiler:\n   Generates strongly-typed client + server code in YOUR language.\n   Java, Python, Go, Node.js, C++, Kotlin, Swift, Rust, etc.\n\n3. Use generated client:\n   // Java client (generated stub)\n   UserServiceGrpc.UserServiceBlockingStub stub = ...;\n   User user = stub.getUser(GetUserRequest.newBuilder().setUserId(123).build());\n   System.out.println(user.getName()); // type-safe!\n\n4. Wire format: Protocol Buffers (binary, not JSON)\n   JSON \"id\": 123    -> 3+ bytes: 7 chars + quotes + colon + space\n   Proto field 1=123 -> 2 bytes: field tag + varint\n   ~5-10x smaller. 5-10x faster to serialize/deserialize.\n```\n\n---\n\n## gRPC vs REST Comparison\n\n```\n+------------------+---------------------------+---------------------------+\n| Feature          | gRPC                      | REST/JSON                 |\n+------------------+---------------------------+---------------------------+\n| Protocol         | HTTP/2                    | HTTP/1.1 or HTTP/2        |\n| Serialization    | Protocol Buffers (binary) | JSON (text)               |\n| Contract         | .proto file (strict)      | Optional (OpenAPI/Swagger)|\n| Code generation  | Built-in (protoc)         | Optional (openapi-gen)    |\n| Streaming        | Bidirectional streams     | HTTP/2 only               |\n| Browser support  | Limited (grpc-web needed) | Native                    |\n| Human readable   | No (binary wire format)   | Yes (JSON)                |\n| Performance      | ~5-10x faster             | Baseline                  |\n| Typed            | Strongly typed            | Weakly typed (JSON)       |\n| Use case         | Internal microservices    | Public APIs, browser      |\n+------------------+---------------------------+---------------------------+\n\nWHEN TO USE gRPC:\n  Internal microservice communication (service-to-service)\n  Performance-critical paths (thousands of calls per second)\n  Bidirectional streaming (chat, live updates, sensor data)\n  Polyglot services (generate client in each service's language)\n  Mobile clients (smaller payload = less data usage, faster on 4G)\n\nWHEN TO USE REST:\n  Public APIs that third parties and browsers must consume\n  Debugging/inspectability is important\n  Team unfamiliar with Protocol Buffers\n  Simple CRUD with no performance pressure\n  Webhooks and callbacks\n```\n\n---\n\n## Protocol Buffers Deep Dive\n\n```\n.proto file defines message structure and service:\n\nsyntax = \"proto3\";\npackage users;\n\nmessage User {\n  int64 id = 1;           // field number 1\n  string name = 2;        // field number 2\n  string email = 3;       // field number 3\n  bool active = 4;\n  repeated string tags = 5;  // repeated = array\n  UserStatus status = 6;\n}\n\nenum UserStatus {\n  ACTIVE = 0;\n  INACTIVE = 1;\n  SUSPENDED = 2;\n}\n\nmessage GetUserRequest {\n  int64 user_id = 1;\n}\n\nservice UserService {\n  rpc GetUser (GetUserRequest) returns (User);\n}\n\nWIRE FORMAT (binary, field number + type + value):\n  {id: 123, name: \"Alice\", email: \"a@b.com\"}\n  JSON:   38 bytes: {\"id\":123,\"name\":\"Alice\",\"email\":\"a@b.com\"}\n  Proto:  ~15 bytes: \b{\u0012\u0005Alice\u001a\u0007a@b.com\n\nBACKWARDS COMPATIBILITY:\n  Add new fields with new numbers: v1 clients ignore unknown fields.\n  NEVER change existing field numbers (breaks wire format).\n  NEVER remove required fields.\n  This is Proto's key advantage: schema evolution without breaking clients.\n```\n\n---\n\n## gRPC Streaming — Four Patterns\n\n```\n1. UNARY RPC (request-response, like REST):\n   client.getUser(request) -> single response\n   Use: standard queries\n\n2. SERVER STREAMING:\n   client.listUsers(request) -> stream of responses\n   Server sends multiple response messages as they become available.\n   Client reads stream until server closes.\n   Use: return large result sets without buffering, live logs\n\n3. CLIENT STREAMING:\n   client.uploadFile(stream of chunks) -> single response\n   Client sends multiple request messages before getting response.\n   Use: file upload, bulk insert\n\n4. BIDIRECTIONAL STREAMING:\n   Chat(stream of messages) -> stream of messages\n   Both client and server can send independently.\n   Use: real-time chat, collaborative editing, game state\n```\n\n---\n\n## GraphQL — Third Option for APIs\n\n```\nREST problem: over-fetching and under-fetching.\n  GET /users/123 -> returns ALL user fields even if you only need name\n  GET /users/123/orders -> separate request, N+1 for all users\n\nGraphQL solves this:\n  Client specifies EXACTLY what fields it needs in one query.\n\n  query {\n    user(id: 123) {\n      name\n      email\n      orders(last: 5) {\n        total\n        status\n      }\n    }\n  }\n\n  Returns: only name, email, last 5 orders with total and status.\n  One request. No over-fetching. No under-fetching. No N+1.\n\nGraphQL vs REST vs gRPC:\n  REST: simple CRUD, public APIs, browser-native\n  GraphQL: complex queries from frontend, mobile clients with data efficiency\n  gRPC: internal microservices, high performance, streaming\n\nNot a silver bullet: GraphQL has N+1 issues on server side (use DataLoader),\ncomplex schema management, no caching by default.\n```\n\n---\n\n## Mind Map\n\n```\nRPC / gRPC / REST\n|\n+-- REST\n|   +-- HTTP methods (GET/POST/PUT/PATCH/DELETE)\n|   +-- Resources identified by URL\n|   +-- JSON (human-readable)\n|   +-- Universal browser/client support\n|   +-- Status codes (200/404/500...)\n|\n+-- gRPC\n|   +-- Protocol Buffers (.proto IDL)\n|   +-- Binary wire format (5-10x smaller/faster)\n|   +-- HTTP/2 (multiplexing, server push)\n|   +-- Code generation (typed stubs)\n|   +-- 4 streaming modes\n|   +-- Internal microservices\n|\n+-- GraphQL\n|   +-- Client specifies exact fields needed\n|   +-- One endpoint (/graphql)\n|   +-- Solves over/under-fetching\n|   +-- Frontend-driven API\n|\n+-- WHEN TO USE\n    +-- REST: public API, browser, simplicity\n    +-- gRPC: internal services, performance, streaming\n    +-- GraphQL: complex frontend data requirements\n```\n\n---\n\n## References and Further Learning\n\n### Videos\n- **gRPC vs REST: Understanding gRPC, OpenAPI and REST** by Google:\n  https://www.youtube.com/watch?v=k5BU28dPTgY\n  - Official comparison with use case guidance.\n- **gRPC Crash Course** by Traversy Media:\n  https://www.youtube.com/watch?v=Yw4rkaTc0f8\n  - Hands-on gRPC with Node.js demo.\n\n### Articles\n- **Protocol Buffers encoding**: https://protobuf.dev/programming-guides/encoding/\n  - How binary encoding works under the hood.\n- **gRPC official docs**: https://grpc.io/docs/\n  - Language-specific quickstarts (Java, Python, Go, Node.js).\n\n### Practice\n- Build a gRPC service in Go or Python. Compare payload size with equivalent REST JSON.\n- **Buf Schema Registry**: https://buf.build — modern Proto toolchain\n",
+  "guide": "# RPC \u2014 Remote Procedure Call (gRPC vs REST)\n\n## What Is RPC? The Big Picture\n\nWhen function A in your code calls function B \u2014 that's a local procedure call.\nThe call is fast (nanoseconds), strongly typed, and the caller and callee share\nthe same process memory.\n\n**RPC (Remote Procedure Call)** makes calling code in ANOTHER computer (or service)\nfeel like a local function call. The network complexity is hidden from the developer.\n\n```\nLOCAL CALL:                         REMOTE CALL (RPC):\n  result = getUserById(123)           result = userService.getUserById(123)\n  |                                   |\n  | direct function call              | looks the same in code!\n  | nanoseconds                       | but actually:\n  | same process memory               |   serialize arguments\n                                      |   send over network (TCP/HTTP)\n                                      |   remote server deserializes\n                                      |   remote function executes\n                                      |   serialize result\n                                      |   send back over network\n                                      |   deserialize result\n                                      | 1-10ms (network latency)\n```\n\n**REST vs RPC mental model:**\n- REST: \"I want to GET the resource at /users/123\"\n- RPC: \"I want to CALL the function getUserById(123)\"\n\nREST is resource-oriented. RPC is action-oriented. gRPC is modern RPC.\n\n---\n\n## REST \u2014 The Dominant API Style\n\nREST (Representational State Transfer) uses HTTP methods to operate on resources\nidentified by URLs.\n\n```\nHTTP Method -> CRUD mapping:\n  GET    /users/123        -> Read user 123\n  POST   /users            -> Create new user (body contains user data)\n  PUT    /users/123        -> Replace user 123 entirely\n  PATCH  /users/123        -> Partially update user 123\n  DELETE /users/123        -> Delete user 123\n\nJSON over HTTP:\n  Request:\n    GET /users/123\n    Accept: application/json\n    Authorization: Bearer eyJhbGci...\n\n  Response:\n    HTTP/1.1 200 OK\n    Content-Type: application/json\n    {\n      \"id\": 123,\n      \"name\": \"Alice\",\n      \"email\": \"alice@example.com\",\n      \"createdAt\": \"2026-01-15T10:30:00Z\"\n    }\n\nHTTP Status Codes (must know):\n  200 OK            -> success\n  201 Created       -> resource created (after POST)\n  204 No Content    -> success, no body (after DELETE)\n  400 Bad Request   -> client sent bad data\n  401 Unauthorized  -> not authenticated\n  403 Forbidden     -> authenticated but not allowed\n  404 Not Found     -> resource doesn't exist\n  409 Conflict      -> duplicate (unique constraint violation)\n  422 Unprocessable -> validation failed\n  429 Too Many Req  -> rate limited\n  500 Internal Err  -> server bug\n  503 Unavailable   -> server overloaded / downstream down\n\nREST strengths:\n  Universal: every language, every client (browser, mobile, server) speaks HTTP\n  Human readable: JSON is inspectable, curl-able, logged clearly\n  Cacheable: GET responses cached by browsers, CDNs, proxies\n  Stateless: each request is self-contained\n  Tooling: Swagger/OpenAPI, Postman, every HTTP library ever\n\nREST weaknesses:\n  No contract enforcement (anyone can send wrong JSON shape)\n  HTTP/1.1: one request per TCP connection by default (HTTP/2 fixes this)\n  Over/under-fetching: endpoint returns too much or not enough\n  Not ideal for streaming or bidirectional communication\n```\n\n---\n\n## gRPC \u2014 Modern High-Performance RPC\n\ngRPC was developed by Google and is built on Protocol Buffers + HTTP/2.\n\n```\nHOW gRPC WORKS:\n\n1. Define service in .proto file:\n   service UserService {\n     rpc GetUser (GetUserRequest) returns (User);\n     rpc ListUsers (ListUsersRequest) returns (stream User);\n     rpc CreateUser (stream CreateUserRequest) returns (CreateUserResponse);\n     rpc Chat (stream ChatMessage) returns (stream ChatMessage);\n   }\n\n   message GetUserRequest { int64 user_id = 1; }\n   message User {\n     int64 id = 1;\n     string name = 2;\n     string email = 3;\n   }\n\n2. Run protoc compiler:\n   Generates strongly-typed client + server code in YOUR language.\n   Java, Python, Go, Node.js, C++, Kotlin, Swift, Rust, etc.\n\n3. Use generated client:\n   // Java client (generated stub)\n   UserServiceGrpc.UserServiceBlockingStub stub = ...;\n   User user = stub.getUser(GetUserRequest.newBuilder().setUserId(123).build());\n   System.out.println(user.getName()); // type-safe!\n\n4. Wire format: Protocol Buffers (binary, not JSON)\n   JSON \"id\": 123    -> 3+ bytes: 7 chars + quotes + colon + space\n   Proto field 1=123 -> 2 bytes: field tag + varint\n   ~5-10x smaller. 5-10x faster to serialize/deserialize.\n```\n\n---\n\n## gRPC vs REST Comparison\n\n```\n+------------------+---------------------------+---------------------------+\n| Feature          | gRPC                      | REST/JSON                 |\n+------------------+---------------------------+---------------------------+\n| Protocol         | HTTP/2                    | HTTP/1.1 or HTTP/2        |\n| Serialization    | Protocol Buffers (binary) | JSON (text)               |\n| Contract         | .proto file (strict)      | Optional (OpenAPI/Swagger)|\n| Code generation  | Built-in (protoc)         | Optional (openapi-gen)    |\n| Streaming        | Bidirectional streams     | HTTP/2 only               |\n| Browser support  | Limited (grpc-web needed) | Native                    |\n| Human readable   | No (binary wire format)   | Yes (JSON)                |\n| Performance      | ~5-10x faster             | Baseline                  |\n| Typed            | Strongly typed            | Weakly typed (JSON)       |\n| Use case         | Internal microservices    | Public APIs, browser      |\n+------------------+---------------------------+---------------------------+\n\nWHEN TO USE gRPC:\n  Internal microservice communication (service-to-service)\n  Performance-critical paths (thousands of calls per second)\n  Bidirectional streaming (chat, live updates, sensor data)\n  Polyglot services (generate client in each service's language)\n  Mobile clients (smaller payload = less data usage, faster on 4G)\n\nWHEN TO USE REST:\n  Public APIs that third parties and browsers must consume\n  Debugging/inspectability is important\n  Team unfamiliar with Protocol Buffers\n  Simple CRUD with no performance pressure\n  Webhooks and callbacks\n```\n\n---\n\n## Protocol Buffers Deep Dive\n\n```\n.proto file defines message structure and service:\n\nsyntax = \"proto3\";\npackage users;\n\nmessage User {\n  int64 id = 1;           // field number 1\n  string name = 2;        // field number 2\n  string email = 3;       // field number 3\n  bool active = 4;\n  repeated string tags = 5;  // repeated = array\n  UserStatus status = 6;\n}\n\nenum UserStatus {\n  ACTIVE = 0;\n  INACTIVE = 1;\n  SUSPENDED = 2;\n}\n\nmessage GetUserRequest {\n  int64 user_id = 1;\n}\n\nservice UserService {\n  rpc GetUser (GetUserRequest) returns (User);\n}\n\nWIRE FORMAT (binary, field number + type + value):\n  {id: 123, name: \"Alice\", email: \"a@b.com\"}\n  JSON:   38 bytes: {\"id\":123,\"name\":\"Alice\",\"email\":\"a@b.com\"}\n  Proto:  ~15 bytes: \b{\u0012\u0005Alice\u001a\u0007a@b.com\n\nBACKWARDS COMPATIBILITY:\n  Add new fields with new numbers: v1 clients ignore unknown fields.\n  NEVER change existing field numbers (breaks wire format).\n  NEVER remove required fields.\n  This is Proto's key advantage: schema evolution without breaking clients.\n```\n\n---\n\n## gRPC Streaming \u2014 Four Patterns\n\n```\n1. UNARY RPC (request-response, like REST):\n   client.getUser(request) -> single response\n   Use: standard queries\n\n2. SERVER STREAMING:\n   client.listUsers(request) -> stream of responses\n   Server sends multiple response messages as they become available.\n   Client reads stream until server closes.\n   Use: return large result sets without buffering, live logs\n\n3. CLIENT STREAMING:\n   client.uploadFile(stream of chunks) -> single response\n   Client sends multiple request messages before getting response.\n   Use: file upload, bulk insert\n\n4. BIDIRECTIONAL STREAMING:\n   Chat(stream of messages) -> stream of messages\n   Both client and server can send independently.\n   Use: real-time chat, collaborative editing, game state\n```\n\n---\n\n## GraphQL \u2014 Third Option for APIs\n\n```\nREST problem: over-fetching and under-fetching.\n  GET /users/123 -> returns ALL user fields even if you only need name\n  GET /users/123/orders -> separate request, N+1 for all users\n\nGraphQL solves this:\n  Client specifies EXACTLY what fields it needs in one query.\n\n  query {\n    user(id: 123) {\n      name\n      email\n      orders(last: 5) {\n        total\n        status\n      }\n    }\n  }\n\n  Returns: only name, email, last 5 orders with total and status.\n  One request. No over-fetching. No under-fetching. No N+1.\n\nGraphQL vs REST vs gRPC:\n  REST: simple CRUD, public APIs, browser-native\n  GraphQL: complex queries from frontend, mobile clients with data efficiency\n  gRPC: internal microservices, high performance, streaming\n\nNot a silver bullet: GraphQL has N+1 issues on server side (use DataLoader),\ncomplex schema management, no caching by default.\n```\n\n---\n\n## Mind Map\n\n```\nRPC / gRPC / REST\n|\n+-- REST\n|   +-- HTTP methods (GET/POST/PUT/PATCH/DELETE)\n|   +-- Resources identified by URL\n|   +-- JSON (human-readable)\n|   +-- Universal browser/client support\n|   +-- Status codes (200/404/500...)\n|\n+-- gRPC\n|   +-- Protocol Buffers (.proto IDL)\n|   +-- Binary wire format (5-10x smaller/faster)\n|   +-- HTTP/2 (multiplexing, server push)\n|   +-- Code generation (typed stubs)\n|   +-- 4 streaming modes\n|   +-- Internal microservices\n|\n+-- GraphQL\n|   +-- Client specifies exact fields needed\n|   +-- One endpoint (/graphql)\n|   +-- Solves over/under-fetching\n|   +-- Frontend-driven API\n|\n+-- WHEN TO USE\n    +-- REST: public API, browser, simplicity\n    +-- gRPC: internal services, performance, streaming\n    +-- GraphQL: complex frontend data requirements\n```\n\n---\n\n## References and Further Learning\n\n### Videos\n- **gRPC vs REST: Understanding gRPC, OpenAPI and REST** by Google:\n  https://www.youtube.com/watch?v=k5BU28dPTgY\n  - Official comparison with use case guidance.\n- **gRPC Crash Course** by Traversy Media:\n  https://www.youtube.com/watch?v=Yw4rkaTc0f8\n  - Hands-on gRPC with Node.js demo.\n\n### Articles\n- **Protocol Buffers encoding**: https://protobuf.dev/programming-guides/encoding/\n  - How binary encoding works under the hood.\n- **gRPC official docs**: https://grpc.io/docs/\n  - Language-specific quickstarts (Java, Python, Go, Node.js).\n\n### Practice\n- Build a gRPC service in Go or Python. Compare payload size with equivalent REST JSON.\n- **Buf Schema Registry**: https://buf.build \u2014 modern Proto toolchain\n",
   "questions": [
     {
       "id": "rpc-q1",
@@ -15,12 +15,12 @@
       "prompt": "Main performance advantage of gRPC over REST/JSON?",
       "choices": [
         "gRPC uses UDP",
-        "Protobuf binary serialization is ~10x smaller than JSON + HTTP/2 multiplexing eliminates head-of-line blocking — significantly faster for internal service communication",
+        "Protobuf binary serialization is ~10x smaller than JSON + HTTP/2 multiplexing eliminates head-of-line blocking \u2014 significantly faster for internal service communication",
         "gRPC has no overhead",
         "gRPC compresses JSON"
       ],
       "answerIndex": 1,
-      "explanation": "Two advantages: (1) Protobuf binary is far smaller than JSON text (no field names, binary encoding). (2) HTTP/2 allows request multiplexing — multiple concurrent RPC calls on a single connection without blocking.",
+      "explanation": "Two advantages: (1) Protobuf binary is far smaller than JSON text (no field names, binary encoding). (2) HTTP/2 allows request multiplexing \u2014 multiple concurrent RPC calls on a single connection without blocking.",
       "tags": [
         "gRPC",
         "protobuf",
@@ -33,7 +33,7 @@
       "prompt": "When should you prefer REST over gRPC?",
       "choices": [
         "Always prefer REST",
-        "For public APIs or browser clients — gRPC doesn't work natively in browsers (needs proxy), harder to explore (no curl/postman natively), and JSON is more human-readable for public consumption",
+        "For public APIs or browser clients \u2014 gRPC doesn't work natively in browsers (needs proxy), harder to explore (no curl/postman natively), and JSON is more human-readable for public consumption",
         "gRPC is deprecated",
         "REST has better streaming"
       ],
@@ -51,7 +51,7 @@
       "prompt": "In protobuf, what rule is critical for backward compatibility?",
       "choices": [
         "Field names must be unique",
-        "Field numbers must never be reused or removed — they identify fields in the binary format. Add new fields with new numbers; never recycle an old number",
+        "Field numbers must never be reused or removed \u2014 they identify fields in the binary format. Add new fields with new numbers; never recycle an old number",
         "Always use proto2",
         "Messages can't be nested"
       ],
@@ -69,12 +69,12 @@
       "prompt": "What is the core idea behind gRPC?",
       "choices": [
         "A REST API specification",
-        "Define services in .proto files, use Protocol Buffers for binary serialization over HTTP/2 — generates strongly-typed client/server code in any language",
+        "Define services in .proto files, use Protocol Buffers for binary serialization over HTTP/2 \u2014 generates strongly-typed client/server code in any language",
         "A JSON API standard",
         "An HTTP/1.1 optimization"
       ],
       "answerIndex": 1,
-      "explanation": "gRPC: 1) Write .proto IDL (interface definition). 2) Run protoc to generate typed stubs for your language. 3) Use generated client — looks like local function calls. Wire: binary Protocol Buffers over HTTP/2. 5-10x faster/smaller than JSON/REST.",
+      "explanation": "gRPC: 1) Write .proto IDL (interface definition). 2) Run protoc to generate typed stubs for your language. 3) Use generated client \u2014 looks like local function calls. Wire: binary Protocol Buffers over HTTP/2. 5-10x faster/smaller than JSON/REST.",
       "tags": [
         "grpc",
         "protocol-buffers"
@@ -87,7 +87,7 @@
       "choices": [
         "XML",
         "YAML",
-        "Protocol Buffers — binary encoding with field numbers instead of field names. ~5-10x smaller payload, ~10x faster to serialize/deserialize vs JSON text parsing.",
+        "Protocol Buffers \u2014 binary encoding with field numbers instead of field names. ~5-10x smaller payload, ~10x faster to serialize/deserialize vs JSON text parsing.",
         "MessagePack"
       ],
       "answerIndex": 2,
@@ -105,11 +105,11 @@
       "choices": [
         "HTTP/1.0",
         "HTTP/1.1",
-        "HTTP/2 — provides multiplexing (multiple concurrent streams on one TCP connection), header compression, server push, used for all 4 gRPC streaming modes",
+        "HTTP/2 \u2014 provides multiplexing (multiple concurrent streams on one TCP connection), header compression, server push, used for all 4 gRPC streaming modes",
         "HTTP/3 (QUIC)"
       ],
       "answerIndex": 2,
-      "explanation": "HTTP/2: single TCP connection, multiple streams. gRPC bidirectional streaming needs both sides to send anytime on same connection — impossible with HTTP/1.1's request-response model. HTTP/2 also: header compression (HPACK), binary protocol = less overhead.",
+      "explanation": "HTTP/2: single TCP connection, multiple streams. gRPC bidirectional streaming needs both sides to send anytime on same connection \u2014 impossible with HTTP/1.1's request-response model. HTTP/2 also: header compression (HPACK), binary protocol = less overhead.",
       "tags": [
         "grpc",
         "http2"
@@ -156,7 +156,7 @@
       "prompt": "What is backward compatibility in Protocol Buffers?",
       "choices": [
         "New proto versions break old clients always",
-        "Add new fields with new field numbers — old clients ignore unknown fields (forward compatible). Never change existing field numbers or remove required fields.",
+        "Add new fields with new field numbers \u2014 old clients ignore unknown fields (forward compatible). Never change existing field numbers or remove required fields.",
         "Backward compat requires versioning",
         "Proto is not backward compatible"
       ],
@@ -175,7 +175,7 @@
       "choices": [
         "401 Unauthorized",
         "404 Not Found",
-        "403 Forbidden — user is authenticated (401 would mean not authenticated) but lacks permission for this specific resource",
+        "403 Forbidden \u2014 user is authenticated (401 would mean not authenticated) but lacks permission for this specific resource",
         "400 Bad Request"
       ],
       "answerIndex": 2,
@@ -192,7 +192,7 @@
       "prompt": "What problem does GraphQL solve that REST doesn't?",
       "choices": [
         "GraphQL is faster than REST",
-        "Over-fetching (getting too many fields) and under-fetching (needing multiple requests for related data) — GraphQL lets client specify exactly what fields it needs in one request",
+        "Over-fetching (getting too many fields) and under-fetching (needing multiple requests for related data) \u2014 GraphQL lets client specify exactly what fields it needs in one request",
         "GraphQL supports binary encoding",
         "GraphQL has better authentication"
       ],
@@ -265,7 +265,7 @@
       "prompt": "What is a .proto file in gRPC?",
       "choices": [
         "A protocol configuration file",
-        "Interface Definition Language (IDL) file specifying messages (data types) and services (RPC methods) — compiled by protoc to generate typed client/server code",
+        "Interface Definition Language (IDL) file specifying messages (data types) and services (RPC methods) \u2014 compiled by protoc to generate typed client/server code",
         "A deployment configuration",
         "A gRPC test file"
       ],
@@ -283,7 +283,7 @@
       "prompt": "What is HATEOAS in REST?",
       "choices": [
         "A REST security model",
-        "Hypermedia As The Engine Of Application State — responses include links to related actions. Client discovers API by following links, not hardcoding URLs.",
+        "Hypermedia As The Engine Of Application State \u2014 responses include links to related actions. Client discovers API by following links, not hardcoding URLs.",
         "HTTP Authentication standard",
         "A caching strategy"
       ],
@@ -306,7 +306,7 @@
         "Proto versioning handles this"
       ],
       "answerIndex": 1,
-      "explanation": "URL versioning: /api/v1/users vs /api/v2/users — clear, cacheable, easy to route. Header versioning: cleaner URLs but less visible. Breaking changes require new version. Non-breaking (adding fields): backwards compatible, no new version needed. Proto's field numbers handle versioning implicitly.",
+      "explanation": "URL versioning: /api/v1/users vs /api/v2/users \u2014 clear, cacheable, easy to route. Header versioning: cleaner URLs but less visible. Breaking changes require new version. Non-breaking (adding fields): backwards compatible, no new version needed. Proto's field numbers handle versioning implicitly.",
       "tags": [
         "rest",
         "versioning",
@@ -354,7 +354,7 @@
       "prompt": "What is an OpenAPI (Swagger) specification?",
       "choices": [
         "A gRPC contract format",
-        "YAML/JSON file describing a REST API — endpoints, request/response schemas, auth method. Generates documentation, client SDKs, server stubs, test cases automatically.",
+        "YAML/JSON file describing a REST API \u2014 endpoints, request/response schemas, auth method. Generates documentation, client SDKs, server stubs, test cases automatically.",
         "A database schema format",
         "A security standard"
       ],
@@ -379,7 +379,7 @@
     {
       "id": "rpc-fc2",
       "front": "gRPC streaming types",
-      "back": "Unary: 1 req → 1 resp. Server streaming: 1 req → stream of responses. Client streaming: stream → 1 resp. Bidirectional: stream → stream. Defined in .proto with stream keyword.",
+      "back": "Unary: 1 req \u2192 1 resp. Server streaming: 1 req \u2192 stream of responses. Client streaming: stream \u2192 1 resp. Bidirectional: stream \u2192 stream. Defined in .proto with stream keyword.",
       "tags": [
         "gRPC",
         "streaming"
@@ -474,6 +474,375 @@
       "Start with the problem. What pain does RPC - Remote Procedure Calls remove?",
       "Configuration: think timeouts, retries, consistency levels, batch sizes.",
       "Monitoring: error_rate, p50/p99 latency, queue_depth, saturation are starting points."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Networking. Your scratch directory is pre-seeded with Networking sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for RPC - Remote Procedure Calls.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Networking scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Networking scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/net-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `nginx.conf`.",
+            "expectCommand": "stat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `nginx.conf` with `file`.",
+            "expectCommand": "^file\\s+.*nginx\\.conf"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/net-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.conf`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/log.conf"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `nginx.conf` to `backup/nginx.conf.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/nginx.conf.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.conf` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/net-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/net-lab/backup/log.conf"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/net-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search RPC - Remote Procedure Calls notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `nginx.conf` with `cat`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `nginx.conf` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `nginx.conf` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `nginx.conf` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `nginx.conf` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `RPC` in `nginx.conf`.",
+            "expectCommand": "grep\\s+.*RPC.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `rpc` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `RPC` in `nginx.conf` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+RPC"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform RPC - Remote Procedure Calls files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Networking practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "Networking"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat nginx.conf` into `grep RPC`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf\\s*\\|\\s*grep\\s+.*RPC"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat nginx.conf | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `nginx.conf` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `RPC` with DONE in `nginx.conf`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/RPC/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 RPC - Remote Procedure Calls \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/net-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/net-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `nginx.conf` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/net-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.conf` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.conf"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

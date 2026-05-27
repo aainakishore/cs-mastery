@@ -7,7 +7,7 @@
   "prereqs": [
     "system-design-fundamentals"
   ],
-  "guide": "# Event-Driven Architecture — React to What Happened\n\n## Mental Model\nIn a traditional request/response system, Service A *calls* Service B and waits. In event-driven architecture, Service A *publishes* that something happened. Service B (and C and D) *subscribe* and react — without A knowing or caring.\n\n```\nTraditional (tight coupling):\n  OrderService ─────────────────► InventoryService (sync call, waits)\n  OrderService ─────────────────► PaymentService (another sync call)\n  OrderService ─────────────────► EmailService   (another sync call)\n  Total latency = sum of all calls. If Email is down, order fails.\n\nEvent-Driven (loose coupling):\n  OrderService ──► OrderPlaced event ──► Message Bus\n                                              │\n                                     ┌────────┼────────┐\n                                     ▼        ▼        ▼\n                              Inventory  Payment   Email\n                              (async)    (async)   (async)\n  Total latency = time to publish. If Email is down, order still succeeds.\n```\n\n## Core Concepts\n\n### Events vs Commands vs Queries\n```\nCommand: \"PlaceOrder\" — an intent, directed at one service, may be rejected\nEvent:   \"OrderPlaced\" — a fact, broadcast, cannot be rejected (already happened)\nQuery:   \"GetOrder\"   — asks for state, no side effects\n\nRule: Events are FACTS. Name them in past tense: OrderPlaced, PaymentFailed.\n```\n\n### Event Sourcing\nInstead of storing the current state, store the entire *sequence of events* that produced it:\n```\nTraditional DB:           Event Store:\n  Order table:              events table:\n  id: 123                   OrderCreated   {orderId:123, items:[...]}\n  status: \"shipped\"         PaymentCharged {orderId:123, amount:50}\n  total: 50                 OrderShipped   {orderId:123, trackingId:\"X\"}\n\n  ← single row, current state     ← append-only log, full history\n```\n\n**Benefits:** full audit trail, time-travel queries, replay events to rebuild state, debug by replaying.\n**Tradeoff:** queries require replaying all events (use snapshots to optimise).\n\n### CQRS — Command Query Responsibility Segregation\n```\nWrite side (Commands):          Read side (Queries):\n  ┌──────────────┐               ┌──────────────┐\n  │ Command Model│               │ Read Model   │\n  │ (normalised  │──events──────►│ (denormalised│\n  │  domain)     │               │  for queries)│\n  └──────────────┘               └──────────────┘\n  Complex aggregates             Flat, fast views\n  Strong consistency             Eventual consistency (milliseconds behind)\n```\n\nUse CQRS when read and write patterns differ radically — e.g., millions of reads of simple data, rare complex writes.\n\n### Saga Pattern — Distributed Transactions\nWithout a distributed transaction coordinator (2PC), use sagas:\n```\nChoreography Saga (event-driven):\n  OrderService    ──► OrderCreated\n  PaymentService  ◄── OrderCreated → charges card → PaymentSucceeded\n  InventoryService◄── PaymentSucceeded → reserves items → ItemsReserved\n  ShipService     ◄── ItemsReserved → creates shipment → OrderShipped\n\n  If PaymentService fails → publishes PaymentFailed\n  OrderService ◄── PaymentFailed → cancels order → OrderCancelled\n\n  Pro: no central coordinator. Con: hard to follow the flow.\n\nOrchestration Saga (command-driven):\n  SagaOrchestrator ──► ChargePayment command ──► PaymentService\n  SagaOrchestrator ◄── PaymentSucceeded       ◄── PaymentService\n  SagaOrchestrator ──► ReserveItems command   ──► InventoryService\n  ...\n\n  Pro: clear flow, easy to observe. Con: orchestrator can become a bottleneck.\n```\n\n### Outbox Pattern — Reliable Event Publishing\n```\nThe problem: write to DB AND publish event — what if crash between them?\n\nTransaction DB:                Message Bus:\n  INSERT order ──────┐\n  INSERT outbox ─────┘ (same TX)    ← atomic\n                            ↑\n                     Outbox Relay reads\n                     new rows, publishes\n                     to Message Bus ──────► published!\n                     marks as sent\n\nGuarantees: at-least-once delivery. Make consumers idempotent.\n```\n\n## Common Pitfalls\n- **Eventual consistency surprise**: after publishing OrderPlaced, if you immediately query the read model it might not reflect the order yet. Communicate this to users (optimistic UI).\n- **Event schema evolution**: once events are published and consumed, you can't just change their structure. Use versioning or additive changes only.\n- **Lost events**: use durable message brokers (Kafka, RabbitMQ with persistence). Don't use in-memory queues for critical events.\n- **Event storms**: a cascade where one event triggers many events which trigger more. Design with circuit breakers and dead letter queues.\n- **Not making consumers idempotent**: at-least-once delivery means duplicates. Always handle duplicate events gracefully.\n\n## ASCII Flow: Order Processing\n```\nUser ──► POST /orders\n              │\n         OrderService\n              │ (1) Write to DB\n              │ (2) Write to outbox table (same TX)\n              ▼\n         Outbox Relay ──► Kafka topic: \"order.created\"\n                                │\n              ┌─────────────────┼─────────────────┐\n              ▼                 ▼                 ▼\n        PaymentWorker    InventoryWorker    Analytics\n        processes event  reserves stock    updates dashboards\n        publishes:       publishes:\n        payment.charged  items.reserved\n```\n\n## Connections\n- `kafka` — the backbone of most event-driven systems\n- `distributed-systems` — CAP theorem applies; choose AP for event systems\n- `caching-advanced` — read models in CQRS are often cached\n- `observability` — tracing events across services requires distributed tracing\n",
+  "guide": "# Event-Driven Architecture \u2014 React to What Happened\n\n## Mental Model\nIn a traditional request/response system, Service A *calls* Service B and waits. In event-driven architecture, Service A *publishes* that something happened. Service B (and C and D) *subscribe* and react \u2014 without A knowing or caring.\n\n```\nTraditional (tight coupling):\n  OrderService \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba InventoryService (sync call, waits)\n  OrderService \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba PaymentService (another sync call)\n  OrderService \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba EmailService   (another sync call)\n  Total latency = sum of all calls. If Email is down, order fails.\n\nEvent-Driven (loose coupling):\n  OrderService \u2500\u2500\u25ba OrderPlaced event \u2500\u2500\u25ba Message Bus\n                                              \u2502\n                                     \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n                                     \u25bc        \u25bc        \u25bc\n                              Inventory  Payment   Email\n                              (async)    (async)   (async)\n  Total latency = time to publish. If Email is down, order still succeeds.\n```\n\n## Core Concepts\n\n### Events vs Commands vs Queries\n```\nCommand: \"PlaceOrder\" \u2014 an intent, directed at one service, may be rejected\nEvent:   \"OrderPlaced\" \u2014 a fact, broadcast, cannot be rejected (already happened)\nQuery:   \"GetOrder\"   \u2014 asks for state, no side effects\n\nRule: Events are FACTS. Name them in past tense: OrderPlaced, PaymentFailed.\n```\n\n### Event Sourcing\nInstead of storing the current state, store the entire *sequence of events* that produced it:\n```\nTraditional DB:           Event Store:\n  Order table:              events table:\n  id: 123                   OrderCreated   {orderId:123, items:[...]}\n  status: \"shipped\"         PaymentCharged {orderId:123, amount:50}\n  total: 50                 OrderShipped   {orderId:123, trackingId:\"X\"}\n\n  \u2190 single row, current state     \u2190 append-only log, full history\n```\n\n**Benefits:** full audit trail, time-travel queries, replay events to rebuild state, debug by replaying.\n**Tradeoff:** queries require replaying all events (use snapshots to optimise).\n\n### CQRS \u2014 Command Query Responsibility Segregation\n```\nWrite side (Commands):          Read side (Queries):\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510               \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502 Command Model\u2502               \u2502 Read Model   \u2502\n  \u2502 (normalised  \u2502\u2500\u2500events\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502 (denormalised\u2502\n  \u2502  domain)     \u2502               \u2502  for queries)\u2502\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518               \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n  Complex aggregates             Flat, fast views\n  Strong consistency             Eventual consistency (milliseconds behind)\n```\n\nUse CQRS when read and write patterns differ radically \u2014 e.g., millions of reads of simple data, rare complex writes.\n\n### Saga Pattern \u2014 Distributed Transactions\nWithout a distributed transaction coordinator (2PC), use sagas:\n```\nChoreography Saga (event-driven):\n  OrderService    \u2500\u2500\u25ba OrderCreated\n  PaymentService  \u25c4\u2500\u2500 OrderCreated \u2192 charges card \u2192 PaymentSucceeded\n  InventoryService\u25c4\u2500\u2500 PaymentSucceeded \u2192 reserves items \u2192 ItemsReserved\n  ShipService     \u25c4\u2500\u2500 ItemsReserved \u2192 creates shipment \u2192 OrderShipped\n\n  If PaymentService fails \u2192 publishes PaymentFailed\n  OrderService \u25c4\u2500\u2500 PaymentFailed \u2192 cancels order \u2192 OrderCancelled\n\n  Pro: no central coordinator. Con: hard to follow the flow.\n\nOrchestration Saga (command-driven):\n  SagaOrchestrator \u2500\u2500\u25ba ChargePayment command \u2500\u2500\u25ba PaymentService\n  SagaOrchestrator \u25c4\u2500\u2500 PaymentSucceeded       \u25c4\u2500\u2500 PaymentService\n  SagaOrchestrator \u2500\u2500\u25ba ReserveItems command   \u2500\u2500\u25ba InventoryService\n  ...\n\n  Pro: clear flow, easy to observe. Con: orchestrator can become a bottleneck.\n```\n\n### Outbox Pattern \u2014 Reliable Event Publishing\n```\nThe problem: write to DB AND publish event \u2014 what if crash between them?\n\nTransaction DB:                Message Bus:\n  INSERT order \u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  INSERT outbox \u2500\u2500\u2500\u2500\u2500\u2518 (same TX)    \u2190 atomic\n                            \u2191\n                     Outbox Relay reads\n                     new rows, publishes\n                     to Message Bus \u2500\u2500\u2500\u2500\u2500\u2500\u25ba published!\n                     marks as sent\n\nGuarantees: at-least-once delivery. Make consumers idempotent.\n```\n\n## Common Pitfalls\n- **Eventual consistency surprise**: after publishing OrderPlaced, if you immediately query the read model it might not reflect the order yet. Communicate this to users (optimistic UI).\n- **Event schema evolution**: once events are published and consumed, you can't just change their structure. Use versioning or additive changes only.\n- **Lost events**: use durable message brokers (Kafka, RabbitMQ with persistence). Don't use in-memory queues for critical events.\n- **Event storms**: a cascade where one event triggers many events which trigger more. Design with circuit breakers and dead letter queues.\n- **Not making consumers idempotent**: at-least-once delivery means duplicates. Always handle duplicate events gracefully.\n\n## ASCII Flow: Order Processing\n```\nUser \u2500\u2500\u25ba POST /orders\n              \u2502\n         OrderService\n              \u2502 (1) Write to DB\n              \u2502 (2) Write to outbox table (same TX)\n              \u25bc\n         Outbox Relay \u2500\u2500\u25ba Kafka topic: \"order.created\"\n                                \u2502\n              \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n              \u25bc                 \u25bc                 \u25bc\n        PaymentWorker    InventoryWorker    Analytics\n        processes event  reserves stock    updates dashboards\n        publishes:       publishes:\n        payment.charged  items.reserved\n```\n\n## Connections\n- `kafka` \u2014 the backbone of most event-driven systems\n- `distributed-systems` \u2014 CAP theorem applies; choose AP for event systems\n- `caching-advanced` \u2014 read models in CQRS are often cached\n- `observability` \u2014 tracing events across services requires distributed tracing\n",
   "questions": [
     {
       "id": "eda-q1",
@@ -20,7 +20,7 @@
         "Commands are stored, events are not"
       ],
       "answerIndex": 1,
-      "explanation": "Events record what happened — they can't be rejected because they already occurred. Commands express intent and can fail/be rejected. Name events in past tense: OrderPlaced, not PlaceOrder.",
+      "explanation": "Events record what happened \u2014 they can't be rejected because they already occurred. Commands express intent and can fail/be rejected. Name events in past tense: OrderPlaced, not PlaceOrder.",
       "tags": [
         "events",
         "fundamentals"
@@ -37,7 +37,7 @@
         "SQL transactions"
       ],
       "answerIndex": 2,
-      "explanation": "Event Sourcing keeps an immutable append-only log of all events. Current state is derived by replaying events. Full audit trail, time-travel, and replay are free — at the cost of query complexity.",
+      "explanation": "Event Sourcing keeps an immutable append-only log of all events. Current state is derived by replaying events. Full audit trail, time-travel, and replay are free \u2014 at the cost of query complexity.",
       "tags": [
         "event-sourcing"
       ]
@@ -64,7 +64,7 @@
       "prompt": "In a Choreography Saga, who coordinates the flow?",
       "choices": [
         "A central orchestrator service",
-        "No central coordinator — each service reacts to events and publishes its own",
+        "No central coordinator \u2014 each service reacts to events and publishes its own",
         "The database",
         "An API gateway"
       ],
@@ -98,7 +98,7 @@
       "prompt": "Why must event consumers be idempotent?",
       "choices": [
         "For performance",
-        "At-least-once delivery means the same event can arrive multiple times — processing it twice must not cause double side effects",
+        "At-least-once delivery means the same event can arrive multiple times \u2014 processing it twice must not cause double side effects",
         "Events are always exactly-once",
         "For security"
       ],
@@ -115,7 +115,7 @@
       "prompt": "Eventual consistency in event-driven systems means:",
       "choices": [
         "Data is never consistent",
-        "After all events are processed, all services will have consistent state — but there may be a short lag",
+        "After all events are processed, all services will have consistent state \u2014 but there may be a short lag",
         "Only the write model is consistent",
         "Transactions are used everywhere"
       ],
@@ -133,7 +133,7 @@
       "choices": [
         "Delete fields freely",
         "Rename events anytime",
-        "Make only additive changes (new optional fields) — never remove or rename fields in existing events",
+        "Make only additive changes (new optional fields) \u2014 never remove or rename fields in existing events",
         "Versioning is not needed"
       ],
       "answerIndex": 2,
@@ -170,7 +170,7 @@
       "prompt": "What is a Dead Letter Queue (DLQ)?",
       "choices": [
         "A queue for deleted messages",
-        "A queue where messages go after repeated processing failures — for debugging and manual reprocessing",
+        "A queue where messages go after repeated processing failures \u2014 for debugging and manual reprocessing",
         "A high priority queue",
         "A backup database"
       ],
@@ -238,9 +238,9 @@
       "prompt": "Why is CQRS read model 'eventually consistent'?",
       "choices": [
         "Because it uses NoSQL",
-        "Because it's updated asynchronously from events — there's a lag between write and read model update",
+        "Because it's updated asynchronously from events \u2014 there's a lag between write and read model update",
         "Because developers chose weak consistency",
-        "It's not — read models are always current"
+        "It's not \u2014 read models are always current"
       ],
       "answerIndex": 1,
       "explanation": "The read model is updated by consuming events from the write side. Events have propagation delay (usually milliseconds). During this window, reads may return slightly stale data. This is the fundamental tradeoff of CQRS.",
@@ -255,7 +255,7 @@
       "prompt": "Which is the main benefit of event-driven architecture over synchronous microservices?",
       "choices": [
         "Lower latency",
-        "Decoupling — publishers don't know or depend on consumers; consumers can be added/changed without changing publishers",
+        "Decoupling \u2014 publishers don't know or depend on consumers; consumers can be added/changed without changing publishers",
         "Simpler debugging",
         "Fewer services"
       ],
@@ -272,7 +272,7 @@
       "prompt": "What does 'at-least-once' delivery mean for Kafka consumers?",
       "choices": [
         "Messages are delivered exactly once",
-        "Messages may be delivered more than once — consumers MUST be idempotent",
+        "Messages may be delivered more than once \u2014 consumers MUST be idempotent",
         "Messages may be lost",
         "Messages arrive in strict order"
       ],
@@ -289,7 +289,7 @@
       "prompt": "An event schema registry is used to:",
       "choices": [
         "Store events permanently",
-        "Enforce schema contracts between producers and consumers — prevent breaking schema changes",
+        "Enforce schema contracts between producers and consumers \u2014 prevent breaking schema changes",
         "Route events to correct consumers",
         "Monitor event throughput"
       ],
@@ -323,7 +323,7 @@
       "prompt": "Which pattern should you use when you need a full audit trail and time-travel queries?",
       "choices": [
         "CRUD with updated_at timestamps",
-        "Event Sourcing — store all events, derive state by replay",
+        "Event Sourcing \u2014 store all events, derive state by replay",
         "CQRS without event sourcing",
         "Append-only logging"
       ],
@@ -377,7 +377,7 @@
     {
       "id": "eda-fc3",
       "front": "CQRS read model consistency",
-      "back": "Eventually consistent — updated asynchronously from events. May lag milliseconds. Design UIs for optimistic updates. Never block reads on write completion.",
+      "back": "Eventually consistent \u2014 updated asynchronously from events. May lag milliseconds. Design UIs for optimistic updates. Never block reads on write completion.",
       "tags": [
         "cqrs"
       ]
@@ -456,9 +456,378 @@
     ],
     "hints": [
       "Events: OrderCreated, PaymentCharged, PaymentFailed, InventoryReserved, InventoryReleased, OrderShipped, OrderCancelled.",
-      "Compensation order: if OrderShipped fails after InventoryReserved + PaymentCharged → first release inventory, then refund payment (reverse order).",
+      "Compensation order: if OrderShipped fails after InventoryReserved + PaymentCharged \u2192 first release inventory, then refund payment (reverse order).",
       "Outbox goes in OrderService: INSERT order + INSERT outbox_event in single DB transaction. Relay publishes to Kafka.",
       "Idempotency: InventoryConsumer stores processed event IDs in a ProcessedEvents table. On receive, check if ID exists before processing."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Event-Driven Architecture. Your scratch directory is pre-seeded with event-driven architecture sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Event-Driven Architecture.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the  scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the  scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/scratch"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `README.md`.",
+            "expectCommand": "stat\\s+.*README\\.md"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `README.md` with `file`.",
+            "expectCommand": "^file\\s+.*README\\.md"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/scratch/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.txt`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/log.txt"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `README.md` to `backup/README.md.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/README.md.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.txt` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/scratch/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/scratch/backup/log.txt"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/scratch/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Event-Driven Architecture notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `README.md` with `cat`.",
+            "expectCommand": "cat\\s+.*README\\.md"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `README.md` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*README\\.md"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `README.md` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*README\\.md"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `README.md` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*README\\.md"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `README.md` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*README\\.md"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Event` in `README.md`.",
+            "expectCommand": "grep\\s+.*Event.*README\\.md"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `event` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Event` in `README.md` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Event"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Event-Driven Architecture files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \" practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "practice"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat README.md` into `grep Event`.",
+            "expectCommand": "cat\\s+.*README\\.md\\s*\\|\\s*grep\\s+.*Event"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat README.md | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `README.md` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Event` with DONE in `README.md`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Event/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Event-Driven Architecture \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/scratch` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/scratch"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `README.md` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*README\\.md"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/scratch` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.txt` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.txt"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

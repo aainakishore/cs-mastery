@@ -3,21 +3,21 @@
   "unit": 4,
   "order": 28,
   "title": "React Fundamentals",
-  "summary": "JSX, components, props, and the virtual DOM mental model — how React figures out what to paint on screen.",
+  "summary": "JSX, components, props, and the virtual DOM mental model \u2014 how React figures out what to paint on screen.",
   "prereqs": [
     "ts-fundamentals"
   ],
-  "guide": "# React Fundamentals\n\nReact is a **UI-as-a-function** library. The core idea: your entire UI is the output of calling a function with some data. Give it the same data, get the same screen. Change the data, React figures out the smallest set of DOM changes needed to match.\n\n```\n     Data (props + state)\n          │\n          ▼  Your component functions\n     Virtual DOM   ← lightweight JS object tree\n          │\n          ▼  React's reconciler (the \"diff\")\n     Minimal DOM patches\n          │\n          ▼\n     Real browser DOM → pixels on screen\n```\n\n## JSX — HTML inside JavaScript\n\nJSX is syntactic sugar. The browser never sees it — the build tool (Vite/Babel) transforms it to `React.createElement()` calls.\n\n```tsx\n// What you write\nconst el = <h1 className=\"title\">Hello</h1>;\n\n// What the compiler emits\nconst el = React.createElement('h1', { className: 'title' }, 'Hello');\n\n// JSX rules:\n// 1. One root element (or use <> Fragment shorthand)\n// 2. Attributes use camelCase: className, onClick, htmlFor\n// 3. Expressions in {curly braces}\n// 4. Self-closing tags must close: <img />, <br />\n\nconst Greeting = ({ name }: { name: string }) => (\n  <div>\n    <h1>Hello, {name}!</h1>        {/* expression */}\n    <p>Today is {new Date().toDateString()}</p>\n  </div>\n);\n```\n\n## Components — the building blocks\n\nA component is a **function that returns JSX** (or null). React calls it, gets a virtual DOM description, and paints accordingly.\n\n```\n     App\n    /   \\\n  Nav   Page\n        /  \\\n     List  Sidebar\n     /  \\\n  Item  Item\n\nEach box is a function call.\nEach function returns a JSX description.\nReact assembles the whole tree and renders it.\n```\n\n```tsx\n// Functional component — the modern standard\ntype CardProps = {\n  title: string;\n  body: string;\n  onClick?: () => void;\n};\n\nfunction Card({ title, body, onClick }: CardProps) {\n  return (\n    <article onClick={onClick}>\n      <h2>{title}</h2>\n      <p>{body}</p>\n    </article>\n  );\n}\n\n// Usage — props are just function arguments\n<Card title=\"TypeScript\" body=\"Static types\" onClick={() => alert('clicked')} />\n```\n\n## Props — data flows down, events flow up\n\n```\n         <App data={users} />\n              │  data down\n              ▼\n         <UserList users={users} onSelect={setSelected} />\n              │  data down        event up ↑\n              ▼\n         <UserRow user={u} onClick={() => onSelect(u)} />\n```\n\nProps are **read-only**. A component must NEVER mutate its own props — this would break React's one-directional data flow guarantee.\n\n```tsx\n// ✗ WRONG — never mutate props\nfunction Badge({ count }: { count: number }) {\n  count++;  // TS error + logical bug\n  return <span>{count}</span>;\n}\n\n// ✓ CORRECT — derive a new value\nfunction Badge({ count }: { count: number }) {\n  const display = count + 1;  // derived, not mutated\n  return <span>{display}</span>;\n}\n```\n\n## Virtual DOM — the diff engine\n\nReact never directly tells the browser 'change this div'. Instead:\n1. Calls your component functions → builds a **virtual DOM** (plain JS objects)\n2. Compares the new virtual DOM with the previous snapshot (the **diff**)\n3. Converts only the *differences* into real DOM operations\n\n```\nPrevious vDOM:         New vDOM after state change:\n<ul>                   <ul>\n  <li>Alice</li>         <li>Alice</li>\n  <li>Bob</li>           <li>Bob</li>\n</ul>                    <li>Charlie</li>  ← only this DOM node is added\n                       </ul>\n\n React only calls createElement for <li>Charlie</li>\n → 1 DOM operation instead of rebuilding the whole list\n```\n\n## Keys — help React match old and new elements\n\nWhen you render a list, React needs a way to match items in the old and new virtual DOM. **Keys are that identity signal.**\n\n```tsx\n// ✗ Using array index as key — breaks on reorder/insert\n{items.map((item, i) => <li key={i}>{item.name}</li>)}\n\n// ✓ Using stable unique id\n{items.map(item => <li key={item.id}>{item.name}</li>)}\n\n// Without keys / wrong keys:\n// React may REUSE the wrong DOM node → stale input state, animation glitches\n```\n\n```\nWith key=id:   items=[A, B, C]  →  insert D at start  →  [D, A, B, C]\n  React matches A↔A, B↔B, C↔C by key, only creates D  → 1 DOM op\n\nWith key=index: same operation\n  React sees index 0 changed A→D, 1 changed B→A, 2 changed C→B, 3 is new C\n  → 4 DOM ops + potential state bugs\n```\n\n## Conditional Rendering\n\n```tsx\n// Ternary — two branches\n{isLoggedIn ? <Dashboard /> : <Login />}\n\n// Short-circuit — one branch (falsy = render nothing)\n{error && <ErrorBanner message={error} />}\n\n// Careful: 0 is falsy but JSX renders it as '0' text!\n// Use Boolean coercion:\n{count > 0 && <Badge count={count} />}  // ✓\n{!!count && <Badge count={count} />}    // ✓\n{count && <Badge count={count} />}      // ✗ renders '0' when count=0\n```\n\n## Complexity Cheatsheet\n\n| Concept | Key rule |\n|---|---|\n| Component re-render | Happens when props or state change |\n| Props mutation | Never — always read-only |\n| Key for lists | Must be stable, unique, not array index |\n| JSX compilation | Transformed to createElement at build time |\n| Fragment `<>` | Groups elements without adding a DOM node |\n\n## Common Pitfalls\n- Using array index as list `key` — causes state bugs on reorder\n- `{count && <X />}` renders `0` when count is zero — use `count > 0 &&`\n- Mutating props — breaks data flow, causes unreliable rendering\n- Returning two sibling elements without a wrapper or Fragment\n- Forgetting that JSX must use `className`, not `class`\n\n## Connections\n- **react-state-effects** — add state and side effects to components\n- **react-rendering** — deep dive into reconciliation and when components re-render\n- **ts-fundamentals** — type your props with TypeScript interfaces\n- **react-hooks** — custom hooks extract and reuse stateful logic",
+  "guide": "# React Fundamentals\n\nReact is a **UI-as-a-function** library. The core idea: your entire UI is the output of calling a function with some data. Give it the same data, get the same screen. Change the data, React figures out the smallest set of DOM changes needed to match.\n\n```\n     Data (props + state)\n          \u2502\n          \u25bc  Your component functions\n     Virtual DOM   \u2190 lightweight JS object tree\n          \u2502\n          \u25bc  React's reconciler (the \"diff\")\n     Minimal DOM patches\n          \u2502\n          \u25bc\n     Real browser DOM \u2192 pixels on screen\n```\n\n## JSX \u2014 HTML inside JavaScript\n\nJSX is syntactic sugar. The browser never sees it \u2014 the build tool (Vite/Babel) transforms it to `React.createElement()` calls.\n\n```tsx\n// What you write\nconst el = <h1 className=\"title\">Hello</h1>;\n\n// What the compiler emits\nconst el = React.createElement('h1', { className: 'title' }, 'Hello');\n\n// JSX rules:\n// 1. One root element (or use <> Fragment shorthand)\n// 2. Attributes use camelCase: className, onClick, htmlFor\n// 3. Expressions in {curly braces}\n// 4. Self-closing tags must close: <img />, <br />\n\nconst Greeting = ({ name }: { name: string }) => (\n  <div>\n    <h1>Hello, {name}!</h1>        {/* expression */}\n    <p>Today is {new Date().toDateString()}</p>\n  </div>\n);\n```\n\n## Components \u2014 the building blocks\n\nA component is a **function that returns JSX** (or null). React calls it, gets a virtual DOM description, and paints accordingly.\n\n```\n     App\n    /   \\\n  Nav   Page\n        /  \\\n     List  Sidebar\n     /  \\\n  Item  Item\n\nEach box is a function call.\nEach function returns a JSX description.\nReact assembles the whole tree and renders it.\n```\n\n```tsx\n// Functional component \u2014 the modern standard\ntype CardProps = {\n  title: string;\n  body: string;\n  onClick?: () => void;\n};\n\nfunction Card({ title, body, onClick }: CardProps) {\n  return (\n    <article onClick={onClick}>\n      <h2>{title}</h2>\n      <p>{body}</p>\n    </article>\n  );\n}\n\n// Usage \u2014 props are just function arguments\n<Card title=\"TypeScript\" body=\"Static types\" onClick={() => alert('clicked')} />\n```\n\n## Props \u2014 data flows down, events flow up\n\n```\n         <App data={users} />\n              \u2502  data down\n              \u25bc\n         <UserList users={users} onSelect={setSelected} />\n              \u2502  data down        event up \u2191\n              \u25bc\n         <UserRow user={u} onClick={() => onSelect(u)} />\n```\n\nProps are **read-only**. A component must NEVER mutate its own props \u2014 this would break React's one-directional data flow guarantee.\n\n```tsx\n// \u2717 WRONG \u2014 never mutate props\nfunction Badge({ count }: { count: number }) {\n  count++;  // TS error + logical bug\n  return <span>{count}</span>;\n}\n\n// \u2713 CORRECT \u2014 derive a new value\nfunction Badge({ count }: { count: number }) {\n  const display = count + 1;  // derived, not mutated\n  return <span>{display}</span>;\n}\n```\n\n## Virtual DOM \u2014 the diff engine\n\nReact never directly tells the browser 'change this div'. Instead:\n1. Calls your component functions \u2192 builds a **virtual DOM** (plain JS objects)\n2. Compares the new virtual DOM with the previous snapshot (the **diff**)\n3. Converts only the *differences* into real DOM operations\n\n```\nPrevious vDOM:         New vDOM after state change:\n<ul>                   <ul>\n  <li>Alice</li>         <li>Alice</li>\n  <li>Bob</li>           <li>Bob</li>\n</ul>                    <li>Charlie</li>  \u2190 only this DOM node is added\n                       </ul>\n\n React only calls createElement for <li>Charlie</li>\n \u2192 1 DOM operation instead of rebuilding the whole list\n```\n\n## Keys \u2014 help React match old and new elements\n\nWhen you render a list, React needs a way to match items in the old and new virtual DOM. **Keys are that identity signal.**\n\n```tsx\n// \u2717 Using array index as key \u2014 breaks on reorder/insert\n{items.map((item, i) => <li key={i}>{item.name}</li>)}\n\n// \u2713 Using stable unique id\n{items.map(item => <li key={item.id}>{item.name}</li>)}\n\n// Without keys / wrong keys:\n// React may REUSE the wrong DOM node \u2192 stale input state, animation glitches\n```\n\n```\nWith key=id:   items=[A, B, C]  \u2192  insert D at start  \u2192  [D, A, B, C]\n  React matches A\u2194A, B\u2194B, C\u2194C by key, only creates D  \u2192 1 DOM op\n\nWith key=index: same operation\n  React sees index 0 changed A\u2192D, 1 changed B\u2192A, 2 changed C\u2192B, 3 is new C\n  \u2192 4 DOM ops + potential state bugs\n```\n\n## Conditional Rendering\n\n```tsx\n// Ternary \u2014 two branches\n{isLoggedIn ? <Dashboard /> : <Login />}\n\n// Short-circuit \u2014 one branch (falsy = render nothing)\n{error && <ErrorBanner message={error} />}\n\n// Careful: 0 is falsy but JSX renders it as '0' text!\n// Use Boolean coercion:\n{count > 0 && <Badge count={count} />}  // \u2713\n{!!count && <Badge count={count} />}    // \u2713\n{count && <Badge count={count} />}      // \u2717 renders '0' when count=0\n```\n\n## Complexity Cheatsheet\n\n| Concept | Key rule |\n|---|---|\n| Component re-render | Happens when props or state change |\n| Props mutation | Never \u2014 always read-only |\n| Key for lists | Must be stable, unique, not array index |\n| JSX compilation | Transformed to createElement at build time |\n| Fragment `<>` | Groups elements without adding a DOM node |\n\n## Common Pitfalls\n- Using array index as list `key` \u2014 causes state bugs on reorder\n- `{count && <X />}` renders `0` when count is zero \u2014 use `count > 0 &&`\n- Mutating props \u2014 breaks data flow, causes unreliable rendering\n- Returning two sibling elements without a wrapper or Fragment\n- Forgetting that JSX must use `className`, not `class`\n\n## Connections\n- **react-state-effects** \u2014 add state and side effects to components\n- **react-rendering** \u2014 deep dive into reconciliation and when components re-render\n- **ts-fundamentals** \u2014 type your props with TypeScript interfaces\n- **react-hooks** \u2014 custom hooks extract and reuse stateful logic",
   "questions": [
     {
       "id": "rf-q1",
       "type": "mcq",
       "prompt": "JSX is valid JavaScript that browsers execute directly:",
       "choices": [
-        "True — modern browsers support JSX natively",
-        "False — JSX is transformed to React.createElement() calls by the build tool before reaching the browser",
-        "True — only for Chrome",
-        "False — JSX is converted to HTML strings"
+        "True \u2014 modern browsers support JSX natively",
+        "False \u2014 JSX is transformed to React.createElement() calls by the build tool before reaching the browser",
+        "True \u2014 only for Chrome",
+        "False \u2014 JSX is converted to HTML strings"
       ],
       "answerIndex": 1,
       "explanation": "Browsers have no knowledge of JSX. Vite/Babel transforms `<h1>Hello</h1>` to `React.createElement('h1', null, 'Hello')` before bundling. The browser only ever sees JavaScript.",
@@ -32,13 +32,13 @@
       "prompt": "What renders when count = 0?",
       "code": "function Badge({ count }: { count: number }) {\n  return <div>{count && <span>Items: {count}</span>}</div>;\n}",
       "choices": [
-        "Nothing — falsy short-circuits",
+        "Nothing \u2014 falsy short-circuits",
         "Items: 0",
         "The text '0'",
         "An empty <div/>"
       ],
       "answerIndex": 2,
-      "explanation": "`count && <span>…</span>` when count=0: `0` is falsy so the right side is not evaluated. JSX renders the left side value `0` as the text character '0'. Use `count > 0 &&` to fix this.",
+      "explanation": "`count && <span>\u2026</span>` when count=0: `0` is falsy so the right side is not evaluated. JSX renders the left side value `0` as the text character '0'. Use `count > 0 &&` to fix this.",
       "tags": [
         "jsx",
         "conditional-rendering",
@@ -51,7 +51,7 @@
       "prompt": "Props in React are:",
       "choices": [
         "Mutable state managed by the child component",
-        "Read-only data passed from parent to child — the child must never mutate them",
+        "Read-only data passed from parent to child \u2014 the child must never mutate them",
         "Shared global state between siblings",
         "Only available in class components"
       ],
@@ -68,12 +68,12 @@
       "prompt": "Why should list items use a stable, unique id as the React key instead of array index?",
       "choices": [
         "Index keys cause a console warning only",
-        "With index keys, React cannot match elements correctly on reorder/insert — DOM nodes get wrong state and animations break",
+        "With index keys, React cannot match elements correctly on reorder/insert \u2014 DOM nodes get wrong state and animations break",
         "Index keys are slower to compute",
         "React ignores index keys entirely"
       ],
       "answerIndex": 1,
-      "explanation": "Keys are React's identity signal. If item B moves from index 1 to index 0, an index key tells React 'index 0 changed' — it reuses the DOM node from the old index 0 (item A). Stable IDs ensure each item keeps its correct DOM node.",
+      "explanation": "Keys are React's identity signal. If item B moves from index 1 to index 0, an index key tells React 'index 0 changed' \u2014 it reuses the DOM node from the old index 0 (item A). Stable IDs ensure each item keeps its correct DOM node.",
       "tags": [
         "keys",
         "lists",
@@ -86,13 +86,13 @@
       "prompt": "Which attribute name is correct in JSX?",
       "code": "// Option A:\n<label class=\"title\" for=\"name\">Name</label>\n// Option B:\n<label className=\"title\" htmlFor=\"name\">Name</label>",
       "choices": [
-        "Option A — JSX uses HTML attribute names",
-        "Option B — JSX uses camelCase DOM property names",
+        "Option A \u2014 JSX uses HTML attribute names",
+        "Option B \u2014 JSX uses camelCase DOM property names",
         "Both are valid",
-        "Neither — use style prop instead"
+        "Neither \u2014 use style prop instead"
       ],
       "answerIndex": 1,
-      "explanation": "JSX maps to DOM properties, not HTML attributes. `class` → `className` (class is a reserved JS word). `for` → `htmlFor` (for is a reserved JS word). HTML attributes work in actual HTML files, not JSX.",
+      "explanation": "JSX maps to DOM properties, not HTML attributes. `class` \u2192 `className` (class is a reserved JS word). `for` \u2192 `htmlFor` (for is a reserved JS word). HTML attributes work in actual HTML files, not JSX.",
       "tags": [
         "jsx",
         "attributes"
@@ -109,7 +109,7 @@
         "A cached copy of the real DOM stored in localStorage"
       ],
       "answerIndex": 1,
-      "explanation": "The virtual DOM is just plain JavaScript objects — lightweight and fast to create. React diffs (compares) old and new vDOM trees to figure out the minimum set of real DOM changes needed.",
+      "explanation": "The virtual DOM is just plain JavaScript objects \u2014 lightweight and fast to create. React diffs (compares) old and new vDOM trees to figure out the minimum set of real DOM changes needed.",
       "tags": [
         "virtual-dom",
         "reconciliation"
@@ -166,7 +166,7 @@
         "A comment node"
       ],
       "answerIndex": 1,
-      "explanation": "`<React.Fragment>` or `<>…</>` groups children without emitting a DOM element. Using `<div>` adds an extra DOM node that may break CSS layouts.",
+      "explanation": "`<React.Fragment>` or `<>\u2026</>` groups children without emitting a DOM element. Using `<div>` adds an extra DOM node that may break CSS layouts.",
       "tags": [
         "jsx",
         "fragment"
@@ -180,7 +180,7 @@
         "On every browser tick",
         "When its props or internal state changes, or when an ancestor re-renders",
         "Only when the user interacts",
-        "Once — on initial mount only"
+        "Once \u2014 on initial mount only"
       ],
       "answerIndex": 1,
       "explanation": "React re-renders a component when: its own state changes, its props change, or any ancestor re-renders (unless memoised). This is why managing what triggers re-renders is central to React performance.",
@@ -195,13 +195,13 @@
       "prompt": "What does this component return when `show` is false?",
       "code": "function Toggle({ show }: { show: boolean }) {\n  return <div>{show ? <p>Visible</p> : null}</div>;\n}",
       "choices": [
-        "Nothing — the component throws",
-        "<div></div> — an empty div with no children",
+        "Nothing \u2014 the component throws",
+        "<div></div> \u2014 an empty div with no children",
         "<div>null</div>",
         "The component is unmounted"
       ],
       "answerIndex": 1,
-      "explanation": "`null` is a valid JSX return value meaning 'render nothing here'. The outer `<div>` still renders. The component is not unmounted — it stays in the tree but its child is absent.",
+      "explanation": "`null` is a valid JSX return value meaning 'render nothing here'. The outer `<div>` still renders. The component is not unmounted \u2014 it stays in the tree but its child is absent.",
       "tags": [
         "conditional-rendering",
         "null"
@@ -212,8 +212,8 @@
       "type": "mcq",
       "prompt": "Data flow in React is:",
       "choices": [
-        "Bidirectional — child can push data back up via props",
-        "Unidirectional — data flows down via props; events flow up via callback props",
+        "Bidirectional \u2014 child can push data back up via props",
+        "Unidirectional \u2014 data flows down via props; events flow up via callback props",
         "Any direction via the Context API",
         "Managed entirely by the browser event system"
       ],
@@ -230,13 +230,13 @@
       "prompt": "Identify the bug:",
       "code": "function Counter({ count }: { count: number }) {\n  count = count + 1;  // fix the count before displaying\n  return <div>{count}</div>;\n}",
       "choices": [
-        "No bug — count is a local variable in the function scope",
+        "No bug \u2014 count is a local variable in the function scope",
         "count++ would be better",
-        "Mutating a prop parameter — TypeScript should flag this; the parent's state is not actually changed, but this pattern is confusing and wrong",
+        "Mutating a prop parameter \u2014 TypeScript should flag this; the parent's state is not actually changed, but this pattern is confusing and wrong",
         "The return statement is missing parentheses"
       ],
       "answerIndex": 2,
-      "explanation": "Props are conceptually read-only. While JavaScript lets you reassign a parameter, it doesn't change the parent's value. TypeScript with `readonly` would error. The intent should be `const display = count + 1` — a derived value, not mutation.",
+      "explanation": "Props are conceptually read-only. While JavaScript lets you reassign a parameter, it doesn't change the parent's value. TypeScript with `readonly` would error. The intent should be `const display = count + 1` \u2014 a derived value, not mutation.",
       "tags": [
         "props",
         "mutation",
@@ -305,12 +305,12 @@
       "code": "// Before: items = [{id:'a', name:'Alice'}, {id:'b', name:'Bob'}]\n// After insert: items = [{id:'c', name:'Charlie'}, {id:'a', name:'Alice'}, {id:'b', name:'Bob'}]\n// Using key={index}:",
       "choices": [
         "React creates 1 new DOM node (Charlie) and keeps Alice and Bob",
-        "React creates 3 new DOM nodes — sees all indices changed",
-        "React updates all 3 text nodes — same number of ops as stable keys",
+        "React creates 3 new DOM nodes \u2014 sees all indices changed",
+        "React updates all 3 text nodes \u2014 same number of ops as stable keys",
         "React moves DOM nodes without recreating them"
       ],
       "answerIndex": 2,
-      "explanation": "With index keys: index 0 changed Alice→Charlie, index 1 changed Bob→Alice, index 2 is new Bob. React updates all 3 text content. With id keys: only 1 new node (Charlie) is created; Alice and Bob are reused. Same op count here BUT state (input focus, checked state) would be wrong.",
+      "explanation": "With index keys: index 0 changed Alice\u2192Charlie, index 1 changed Bob\u2192Alice, index 2 is new Bob. React updates all 3 text content. With id keys: only 1 new node (Charlie) is created; Alice and Bob are reused. Same op count here BUT state (input focus, checked state) would be wrong.",
       "tags": [
         "keys",
         "reconciliation",
@@ -324,7 +324,7 @@
       "choices": [
         "Mounted but renders nothing to the DOM",
         "Unmounted from the tree",
-        "An error — components must return JSX",
+        "An error \u2014 components must return JSX",
         "A portal"
       ],
       "answerIndex": 0,
@@ -346,7 +346,7 @@
         "ReactDOM.render(MyComponent)"
       ],
       "answerIndex": 1,
-      "explanation": "Lowercase tags (`<div>`) compile to `createElement('div', …)` (string). Capitalized tags (`<MyComponent>`) compile to `createElement(MyComponent, …)` (function reference). This is how React distinguishes HTML elements from custom components.",
+      "explanation": "Lowercase tags (`<div>`) compile to `createElement('div', \u2026)` (string). Capitalized tags (`<MyComponent>`) compile to `createElement(MyComponent, \u2026)` (function reference). This is how React distinguishes HTML elements from custom components.",
       "tags": [
         "jsx",
         "compilation"
@@ -357,10 +357,10 @@
       "type": "mcq",
       "prompt": "You have a list component receiving an array prop. The parent re-renders with the same array contents but a new array reference. The child:",
       "choices": [
-        "Does not re-render — React does deep equality on arrays",
-        "Re-renders — React does shallow (reference) equality on props by default",
+        "Does not re-render \u2014 React does deep equality on arrays",
+        "Re-renders \u2014 React does shallow (reference) equality on props by default",
         "Re-renders only if the array length changed",
-        "Throws an error — arrays cannot be props"
+        "Throws an error \u2014 arrays cannot be props"
       ],
       "answerIndex": 1,
       "explanation": "React.memo and React.PureComponent use shallow equality (===). A new array `[]` !== the previous `[]` even with the same contents. Without memoisation, the child re-renders. This is why `useMemo` / stable references matter.",
@@ -375,7 +375,7 @@
     {
       "id": "rf-fc1",
       "front": "Virtual DOM purpose",
-      "back": "Lightweight JS object tree. React diffs old vs new vDOM → computes minimal real DOM operations. Never write to the DOM directly.",
+      "back": "Lightweight JS object tree. React diffs old vs new vDOM \u2192 computes minimal real DOM operations. Never write to the DOM directly.",
       "tags": [
         "virtual-dom",
         "reconciliation"
@@ -393,7 +393,7 @@
     {
       "id": "rf-fc3",
       "front": "Props rule",
-      "back": "Read-only. Data flows down, events flow up via callback props. Never mutate props — derive new values instead.",
+      "back": "Read-only. Data flows down, events flow up via callback props. Never mutate props \u2014 derive new values instead.",
       "tags": [
         "props",
         "data-flow"
@@ -401,8 +401,8 @@
     },
     {
       "id": "rf-fc4",
-      "front": "List keys — correct choice",
-      "back": "Use stable, unique IDs from data. Never array index. Wrong keys → wrong DOM reuse → state bugs on list reorder.",
+      "front": "List keys \u2014 correct choice",
+      "back": "Use stable, unique IDs from data. Never array index. Wrong keys \u2192 wrong DOM reuse \u2192 state bugs on list reorder.",
       "tags": [
         "keys",
         "lists"
@@ -411,7 +411,7 @@
     {
       "id": "rf-fc5",
       "front": "count && <X /> when count=0",
-      "back": "Renders the text '0' — falsy value propagates to DOM. Fix: `count > 0 && <X />` or `Boolean(count) && <X />`.",
+      "back": "Renders the text '0' \u2014 falsy value propagates to DOM. Fix: `count > 0 && <X />` or `Boolean(count) && <X />`.",
       "tags": [
         "conditional-rendering",
         "gotcha"
@@ -438,7 +438,7 @@
     {
       "id": "rf-fc8",
       "front": "Returning null from a component",
-      "back": "Valid — component stays mounted (state preserved), but renders nothing to DOM. Different from unmounting, which destroys state.",
+      "back": "Valid \u2014 component stays mounted (state preserved), but renders nothing to DOM. Different from unmounting, which destroys state.",
       "tags": [
         "conditional-rendering",
         "lifecycle"
@@ -446,7 +446,7 @@
     }
   ],
   "project": {
-    "brief": "Design the component tree for a 'Contact List' feature: a search box, a list of contact cards, and a detail panel that appears when a card is clicked. 1) Draw the component tree with component names and props shown on each edge. 2) Identify which component owns the search query state and which owns the selected contact state — justify why. 3) Show how the search query flows down to filter the list, without the ContactCard knowing about the query. 4) Identify two places where wrong keys would cause bugs and explain what the bug would be. 5) Which props in your design should be optional? Why?",
+    "brief": "Design the component tree for a 'Contact List' feature: a search box, a list of contact cards, and a detail panel that appears when a card is clicked. 1) Draw the component tree with component names and props shown on each edge. 2) Identify which component owns the search query state and which owns the selected contact state \u2014 justify why. 3) Show how the search query flows down to filter the list, without the ContactCard knowing about the query. 4) Identify two places where wrong keys would cause bugs and explain what the bug would be. 5) Which props in your design should be optional? Why?",
     "checklist": [
       {
         "id": "c1",
@@ -455,12 +455,12 @@
       },
       {
         "id": "c2",
-        "text": "State ownership justified — explains lifting state to the right level",
+        "text": "State ownership justified \u2014 explains lifting state to the right level",
         "weight": 1
       },
       {
         "id": "c3",
-        "text": "Filtering logic stays in parent — ContactCard only receives filtered data",
+        "text": "Filtering logic stays in parent \u2014 ContactCard only receives filtered data",
         "weight": 1
       },
       {
@@ -476,9 +476,378 @@
     ],
     "hints": [
       "State should live in the closest common ancestor of all components that need it.",
-      "ContactCard should not know about the search query — it just renders data. The parent filters before passing.",
-      "Key bug scenario 1: list reorder with index keys — focused input jumps to wrong item.",
-      "Key bug scenario 2: removing first item with index keys — all items shift, React reuses wrong DOM nodes."
+      "ContactCard should not know about the search query \u2014 it just renders data. The parent filters before passing.",
+      "Key bug scenario 1: list reorder with index keys \u2014 focused input jumps to wrong item.",
+      "Key bug scenario 2: removing first item with index keys \u2014 all items shift, React reuses wrong DOM nodes."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for React. Your scratch directory is pre-seeded with React sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for React Fundamentals.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the React scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the React scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/react-lab",
+          "files": {
+            "App.tsx": "import { useState } from \"react\"\nexport function App() {\n  const [n, setN] = useState(0)\n  return <button onClick={() => setN(n + 1)}>{n}</button>\n}\n// TODO: extract hook\n",
+            "hooks.ts": "import { useEffect } from \"react\"\nexport function useTitle(t: string) {\n  useEffect(() => { document.title = t }, [t])\n}\n",
+            "package.json": "{\"name\":\"react-lab\",\"scripts\":{\"build\":\"vite build\"}}\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/react-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/react-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `App.tsx`.",
+            "expectCommand": "stat\\s+.*App\\.tsx"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `App.tsx` with `file`.",
+            "expectCommand": "^file\\s+.*App\\.tsx"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/react-lab",
+          "files": {
+            "App.tsx": "import { useState } from \"react\"\nexport function App() {\n  const [n, setN] = useState(0)\n  return <button onClick={() => setN(n + 1)}>{n}</button>\n}\n// TODO: extract hook\n",
+            "hooks.ts": "import { useEffect } from \"react\"\nexport function useTitle(t: string) {\n  useEffect(() => { document.title = t }, [t])\n}\n",
+            "package.json": "{\"name\":\"react-lab\",\"scripts\":{\"build\":\"vite build\"}}\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/react-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/react-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.tsx`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/react-lab/backup/log.tsx"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `App.tsx` to `backup/App.tsx.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/react-lab/backup/App.tsx.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.tsx` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/react-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/react-lab/backup/log.tsx"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/react-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search React Fundamentals notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/react-lab",
+          "files": {
+            "App.tsx": "import { useState } from \"react\"\nexport function App() {\n  const [n, setN] = useState(0)\n  return <button onClick={() => setN(n + 1)}>{n}</button>\n}\n// TODO: extract hook\n",
+            "hooks.ts": "import { useEffect } from \"react\"\nexport function useTitle(t: string) {\n  useEffect(() => { document.title = t }, [t])\n}\n",
+            "package.json": "{\"name\":\"react-lab\",\"scripts\":{\"build\":\"vite build\"}}\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `App.tsx` with `cat`.",
+            "expectCommand": "cat\\s+.*App\\.tsx"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `App.tsx` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*App\\.tsx"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `App.tsx` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*App\\.tsx"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `App.tsx` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*App\\.tsx"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `App.tsx` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*App\\.tsx"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `React` in `App.tsx`.",
+            "expectCommand": "grep\\s+.*React.*App\\.tsx"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `react` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `React` in `App.tsx` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+React"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform React Fundamentals files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/react-lab",
+          "files": {
+            "App.tsx": "import { useState } from \"react\"\nexport function App() {\n  const [n, setN] = useState(0)\n  return <button onClick={() => setN(n + 1)}>{n}</button>\n}\n// TODO: extract hook\n",
+            "hooks.ts": "import { useEffect } from \"react\"\nexport function useTitle(t: string) {\n  useEffect(() => { document.title = t }, [t])\n}\n",
+            "package.json": "{\"name\":\"react-lab\",\"scripts\":{\"build\":\"vite build\"}}\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"React practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/react-lab/note.txt",
+              "matches": "React"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/react-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat App.tsx` into `grep React`.",
+            "expectCommand": "cat\\s+.*App\\.tsx\\s*\\|\\s*grep\\s+.*React"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat App.tsx | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*App\\.tsx.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `App.tsx` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*App\\.tsx.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `React` with DONE in `App.tsx`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/React/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 React Fundamentals \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/react-lab",
+          "files": {
+            "App.tsx": "import { useState } from \"react\"\nexport function App() {\n  const [n, setN] = useState(0)\n  return <button onClick={() => setN(n + 1)}>{n}</button>\n}\n// TODO: extract hook\n",
+            "hooks.ts": "import { useEffect } from \"react\"\nexport function useTitle(t: string) {\n  useEffect(() => { document.title = t }, [t])\n}\n",
+            "package.json": "{\"name\":\"react-lab\",\"scripts\":{\"build\":\"vite build\"}}\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/react-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/react-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `App.tsx` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*App\\.tsx"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/react-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.tsx` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.tsx"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

@@ -7,7 +7,7 @@
   "prereqs": [
     "relational-databases"
   ],
-  "guide": "# Database Sharding\n\n## What Is Sharding? (Start From Zero)\n\nImagine a library with a million books. One librarian handles all requests.\nWhen the library gets popular, one librarian can't keep up — too many visitors.\n\nOne solution: hire more librarians and split the books. Librarian A handles\nauthors A-G, Librarian B handles H-N, Librarian C handles O-Z.\nNow three librarians work in parallel, each handling a third of the load.\n\nThat is sharding. You split your database into multiple smaller databases\n(shards), each responsible for a subset of the data, running on separate\nmachines. All shards together hold the complete dataset.\n\n```\nWithout sharding (one DB, vertical scaling):\n  DB Server: 128GB RAM, 32 cores, 10TB storage\n  Can't scale further — hardware limit reached\n  Single point of failure\n\nWith sharding (horizontal scaling):\n  Shard 1: users 0-33M      (DB server 1)\n  Shard 2: users 33M-66M    (DB server 2)\n  Shard 3: users 66M-100M   (DB server 3)\n\n  Add more shards when needed. Near-linear scale.\n  3x the capacity, 3x the throughput.\n```\n\n---\n\n## Sharding vs Replication — Different Problems\n\n```\nREPLICATION:\n  Same data on multiple servers.\n  Purpose: high availability + read scaling.\n  Master writes -> replicas receive copies.\n\n  Master: [A B C D E F G]\n  Replica 1: [A B C D E F G]  <- exact copy\n  Replica 2: [A B C D E F G]  <- exact copy\n\n  Reads distributed across replicas.\n  If Master fails: promote a replica (no data loss).\n\nSHARDING:\n  Different data on each server.\n  Purpose: write scaling + storage scaling beyond one machine.\n  Each shard has different rows.\n\n  Shard 1: [A B C]\n  Shard 2: [D E F]\n  Shard 3: [G H I]\n\n  Writes distributed across shards (parallel write capacity).\n  If Shard 1 fails: those records are UNAVAILABLE (or lost without shard replica).\n\nCOMBINED (production pattern):\n  Each shard also has replication:\n  Shard 1 Master + Shard 1 Replica\n  Shard 2 Master + Shard 2 Replica\n  Shard 3 Master + Shard 3 Replica\n  Best of both: horizontal scale + high availability\n```\n\n---\n\n## Sharding Strategies\n\n### Range-Based Sharding\n```\nDivide data by value ranges of the shard key.\n\nuser_id < 33M   -> Shard 1\nuser_id 33M-66M -> Shard 2\nuser_id > 66M   -> Shard 3\n\nPros:\n  Simple to understand and implement\n  Range queries are efficient (all users 1-1000 on one shard)\nCons:\n  HOTSPOT RISK: new users always go to the last shard (highest IDs)\n  Uneven distribution if data is skewed\n  Rebalancing needed when a shard fills up\n```\n\n### Hash-Based Sharding\n```\nApply hash function to shard key, modulo by shard count.\n\nshard = hash(user_id) % 3\n\nuser_id=1:   hash(1) % 3 = 1  -> Shard 2\nuser_id=5:   hash(5) % 3 = 2  -> Shard 3\nuser_id=9:   hash(9) % 3 = 0  -> Shard 1\n\nPros:\n  Even distribution (no hotspots for sequential IDs)\n  Predictable routing\nCons:\n  Range queries are EXPENSIVE (must scan all shards)\n  Adding/removing shards requires resharding (almost all data moves)\n  % N strategy breaks when N changes\n```\n\n### Consistent Hashing\n```\nAlternative to hash(key) % N that solves the resharding problem.\n\nVirtual hash ring (0 to 2^32):\n  Shard 1 owns tokens 0-1B\n  Shard 2 owns tokens 1B-2B\n  Shard 3 owns tokens 2B-3B\n  ...\n  (ring wraps around)\n\nhash(user_id) -> position on ring -> find shard responsible for that range\n\nAdding Shard 4:\n  Shard 4 takes a portion of Shard 1's range\n  Only ~25% of data moves (vs 100% with simple hash % N)\n\nUsed by: Cassandra, DynamoDB, Redis Cluster, Riak\n```\n\n### Directory-Based Sharding\n```\nLookup table maps every record to its shard.\n\nShard Directory (stored in a highly available cache):\n  user_id=1 -> Shard 2\n  user_id=5 -> Shard 1\n  user_id=9 -> Shard 3\n\nPros:\n  Maximum flexibility: move any record to any shard easily\n  No re-hashing needed\nCons:\n  Directory is a SINGLE POINT OF FAILURE (must be highly available)\n  Directory lookup adds latency to every query\n  Directory can become very large\n```\n\n---\n\n## The Sharding Key — Most Critical Decision\n\nThe shard key determines how data is distributed. A bad shard key creates\nhotspots that negate all benefits of sharding.\n\n```\nBAD SHARD KEY: created_at (timestamp)\n  All new records go to the \"latest\" shard\n  That shard gets ALL writes while others are idle\n  Hotspot!\n\nBAD SHARD KEY: status (only 3 values: active/inactive/deleted)\n  Only 3 shards possible\n  Doesn't scale beyond 3 nodes\n\nGOOD SHARD KEY: user_id\n  Evenly distributed across all users\n  Most queries filter by user_id\n\nGOOD SHARD KEY: hash(email)\n  Uniform distribution\n  Single-user queries are fast\n\nMULTI-TENANT: tenant_id\n  All data for one tenant on one shard (good for isolation)\n  Risk: large tenants create hotspots\n\nRULES FOR CHOOSING SHARD KEY:\n  1. High cardinality (many unique values — not just a few)\n  2. Uniform distribution (no value dominates)\n  3. Your most common query filter (queries without shard key = scatter-gather)\n  4. Immutable (changing the key means moving the record)\n```\n\n---\n\n## The Downsides of Sharding\n\n```\n1. CROSS-SHARD JOINS:\n   SELECT users.name, orders.amount\n   FROM users JOIN orders ON users.id = orders.user_id\n   WHERE users.country = 'US'\n\n   If users on Shard 1-3 and orders on Shard 4-6:\n   Must query all shards and join in application code.\n   Expensive, complex.\n\n2. CROSS-SHARD TRANSACTIONS:\n   Transfer money from user_id=1 (Shard 1) to user_id=100 (Shard 3)\n   No native distributed transactions in most DBs.\n   Must use 2-phase commit (slow) or sagas (complex).\n\n3. REBALANCING:\n   When shard data grows unevenly or you add new shards,\n   data must be moved. During rebalancing: traffic must continue,\n   data must not be lost. Very complex operation.\n\n4. OPERATIONAL COMPLEXITY:\n   3x the DB instances to monitor, backup, patch, failover.\n   Schema changes must be applied to every shard.\n   Debugging: which shard has the bad data?\n\n5. SCATTER-GATHER QUERIES:\n   \"How many total users?\" -> query ALL shards, sum results\n   \"Top 10 users by activity?\" -> query all shards, merge, sort\n   Slow and expensive.\n```\n\n---\n\n## When to Shard vs Alternatives\n\n```\nDO THESE FIRST (in order):\n  1. Optimise queries (missing indexes, N+1, slow queries)\n  2. Add read replicas (for read-heavy workloads)\n  3. Add caching (Redis in front of DB)\n  4. Vertical scaling (bigger DB server: more RAM, faster SSD)\n  5. Partition tables (within one DB — simpler than sharding)\n  THEN: Shard when nothing else works\n\nSHARD WHEN:\n  Single DB server maxes out on writes (not reads — use replicas for that)\n  Data size exceeds single server capacity (>5-10TB)\n  Write throughput exceeds single master capacity\n  Google/Facebook scale: billions of records\n\nDON'T SHARD WHEN:\n  You just need more read capacity (use read replicas)\n  You need to run complex joins often (sharding makes this hell)\n  Your data fits on one server (most apps never need sharding)\n  Startup / early stage (premature optimisation)\n```\n\n---\n\n## Mind Map\n\n```\nSHARDING\n|\n+-- CONCEPT\n|   +-- Split data across multiple DB instances\n|   +-- Each shard = subset of data\n|   +-- All shards = complete dataset\n|\n+-- STRATEGIES\n|   +-- Range-based  (simple but hotspot risk)\n|   +-- Hash-based   (even dist, bad for range queries)\n|   +-- Consistent hashing (good for adding shards)\n|   +-- Directory-based (most flexible, needs lookup table)\n|\n+-- SHARD KEY RULES\n|   +-- High cardinality\n|   +-- Even distribution\n|   +-- Matches common query patterns\n|   +-- Immutable\n|\n+-- PROBLEMS\n|   +-- Cross-shard joins (do in app layer)\n|   +-- Cross-shard transactions (2PC or Sagas)\n|   +-- Rebalancing (hard)\n|   +-- Scatter-gather queries (slow)\n|\n+-- ALTERNATIVES FIRST\n    +-- Indexes -> replicas -> caching -> vertical scale -> partition -> THEN shard\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Database Sharding Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=5faMjKuB9bc\n  - Visual walkthrough of sharding strategies.\n- **Consistent Hashing Explained** by Tech Dummies Narendra L:\n  https://www.youtube.com/watch?v=UF9Iqmg94tk\n  - Deep dive into consistent hashing with visual ring diagrams.\n\n### Free Books and Articles\n- **System Design Primer — Sharding**: https://github.com/donnemartin/system-design-primer#sharding\n- **AWS DynamoDB Sharding**: https://aws.amazon.com/blogs/database/choosing-the-right-dynamodb-partition-key/\n\n### Practice\n- **Design a URL shortener with sharding**: classic system design exercise.\n  How do you shard the mapping table? What is the shard key?\n",
+  "guide": "# Database Sharding\n\n## What Is Sharding? (Start From Zero)\n\nImagine a library with a million books. One librarian handles all requests.\nWhen the library gets popular, one librarian can't keep up \u2014 too many visitors.\n\nOne solution: hire more librarians and split the books. Librarian A handles\nauthors A-G, Librarian B handles H-N, Librarian C handles O-Z.\nNow three librarians work in parallel, each handling a third of the load.\n\nThat is sharding. You split your database into multiple smaller databases\n(shards), each responsible for a subset of the data, running on separate\nmachines. All shards together hold the complete dataset.\n\n```\nWithout sharding (one DB, vertical scaling):\n  DB Server: 128GB RAM, 32 cores, 10TB storage\n  Can't scale further \u2014 hardware limit reached\n  Single point of failure\n\nWith sharding (horizontal scaling):\n  Shard 1: users 0-33M      (DB server 1)\n  Shard 2: users 33M-66M    (DB server 2)\n  Shard 3: users 66M-100M   (DB server 3)\n\n  Add more shards when needed. Near-linear scale.\n  3x the capacity, 3x the throughput.\n```\n\n---\n\n## Sharding vs Replication \u2014 Different Problems\n\n```\nREPLICATION:\n  Same data on multiple servers.\n  Purpose: high availability + read scaling.\n  Master writes -> replicas receive copies.\n\n  Master: [A B C D E F G]\n  Replica 1: [A B C D E F G]  <- exact copy\n  Replica 2: [A B C D E F G]  <- exact copy\n\n  Reads distributed across replicas.\n  If Master fails: promote a replica (no data loss).\n\nSHARDING:\n  Different data on each server.\n  Purpose: write scaling + storage scaling beyond one machine.\n  Each shard has different rows.\n\n  Shard 1: [A B C]\n  Shard 2: [D E F]\n  Shard 3: [G H I]\n\n  Writes distributed across shards (parallel write capacity).\n  If Shard 1 fails: those records are UNAVAILABLE (or lost without shard replica).\n\nCOMBINED (production pattern):\n  Each shard also has replication:\n  Shard 1 Master + Shard 1 Replica\n  Shard 2 Master + Shard 2 Replica\n  Shard 3 Master + Shard 3 Replica\n  Best of both: horizontal scale + high availability\n```\n\n---\n\n## Sharding Strategies\n\n### Range-Based Sharding\n```\nDivide data by value ranges of the shard key.\n\nuser_id < 33M   -> Shard 1\nuser_id 33M-66M -> Shard 2\nuser_id > 66M   -> Shard 3\n\nPros:\n  Simple to understand and implement\n  Range queries are efficient (all users 1-1000 on one shard)\nCons:\n  HOTSPOT RISK: new users always go to the last shard (highest IDs)\n  Uneven distribution if data is skewed\n  Rebalancing needed when a shard fills up\n```\n\n### Hash-Based Sharding\n```\nApply hash function to shard key, modulo by shard count.\n\nshard = hash(user_id) % 3\n\nuser_id=1:   hash(1) % 3 = 1  -> Shard 2\nuser_id=5:   hash(5) % 3 = 2  -> Shard 3\nuser_id=9:   hash(9) % 3 = 0  -> Shard 1\n\nPros:\n  Even distribution (no hotspots for sequential IDs)\n  Predictable routing\nCons:\n  Range queries are EXPENSIVE (must scan all shards)\n  Adding/removing shards requires resharding (almost all data moves)\n  % N strategy breaks when N changes\n```\n\n### Consistent Hashing\n```\nAlternative to hash(key) % N that solves the resharding problem.\n\nVirtual hash ring (0 to 2^32):\n  Shard 1 owns tokens 0-1B\n  Shard 2 owns tokens 1B-2B\n  Shard 3 owns tokens 2B-3B\n  ...\n  (ring wraps around)\n\nhash(user_id) -> position on ring -> find shard responsible for that range\n\nAdding Shard 4:\n  Shard 4 takes a portion of Shard 1's range\n  Only ~25% of data moves (vs 100% with simple hash % N)\n\nUsed by: Cassandra, DynamoDB, Redis Cluster, Riak\n```\n\n### Directory-Based Sharding\n```\nLookup table maps every record to its shard.\n\nShard Directory (stored in a highly available cache):\n  user_id=1 -> Shard 2\n  user_id=5 -> Shard 1\n  user_id=9 -> Shard 3\n\nPros:\n  Maximum flexibility: move any record to any shard easily\n  No re-hashing needed\nCons:\n  Directory is a SINGLE POINT OF FAILURE (must be highly available)\n  Directory lookup adds latency to every query\n  Directory can become very large\n```\n\n---\n\n## The Sharding Key \u2014 Most Critical Decision\n\nThe shard key determines how data is distributed. A bad shard key creates\nhotspots that negate all benefits of sharding.\n\n```\nBAD SHARD KEY: created_at (timestamp)\n  All new records go to the \"latest\" shard\n  That shard gets ALL writes while others are idle\n  Hotspot!\n\nBAD SHARD KEY: status (only 3 values: active/inactive/deleted)\n  Only 3 shards possible\n  Doesn't scale beyond 3 nodes\n\nGOOD SHARD KEY: user_id\n  Evenly distributed across all users\n  Most queries filter by user_id\n\nGOOD SHARD KEY: hash(email)\n  Uniform distribution\n  Single-user queries are fast\n\nMULTI-TENANT: tenant_id\n  All data for one tenant on one shard (good for isolation)\n  Risk: large tenants create hotspots\n\nRULES FOR CHOOSING SHARD KEY:\n  1. High cardinality (many unique values \u2014 not just a few)\n  2. Uniform distribution (no value dominates)\n  3. Your most common query filter (queries without shard key = scatter-gather)\n  4. Immutable (changing the key means moving the record)\n```\n\n---\n\n## The Downsides of Sharding\n\n```\n1. CROSS-SHARD JOINS:\n   SELECT users.name, orders.amount\n   FROM users JOIN orders ON users.id = orders.user_id\n   WHERE users.country = 'US'\n\n   If users on Shard 1-3 and orders on Shard 4-6:\n   Must query all shards and join in application code.\n   Expensive, complex.\n\n2. CROSS-SHARD TRANSACTIONS:\n   Transfer money from user_id=1 (Shard 1) to user_id=100 (Shard 3)\n   No native distributed transactions in most DBs.\n   Must use 2-phase commit (slow) or sagas (complex).\n\n3. REBALANCING:\n   When shard data grows unevenly or you add new shards,\n   data must be moved. During rebalancing: traffic must continue,\n   data must not be lost. Very complex operation.\n\n4. OPERATIONAL COMPLEXITY:\n   3x the DB instances to monitor, backup, patch, failover.\n   Schema changes must be applied to every shard.\n   Debugging: which shard has the bad data?\n\n5. SCATTER-GATHER QUERIES:\n   \"How many total users?\" -> query ALL shards, sum results\n   \"Top 10 users by activity?\" -> query all shards, merge, sort\n   Slow and expensive.\n```\n\n---\n\n## When to Shard vs Alternatives\n\n```\nDO THESE FIRST (in order):\n  1. Optimise queries (missing indexes, N+1, slow queries)\n  2. Add read replicas (for read-heavy workloads)\n  3. Add caching (Redis in front of DB)\n  4. Vertical scaling (bigger DB server: more RAM, faster SSD)\n  5. Partition tables (within one DB \u2014 simpler than sharding)\n  THEN: Shard when nothing else works\n\nSHARD WHEN:\n  Single DB server maxes out on writes (not reads \u2014 use replicas for that)\n  Data size exceeds single server capacity (>5-10TB)\n  Write throughput exceeds single master capacity\n  Google/Facebook scale: billions of records\n\nDON'T SHARD WHEN:\n  You just need more read capacity (use read replicas)\n  You need to run complex joins often (sharding makes this hell)\n  Your data fits on one server (most apps never need sharding)\n  Startup / early stage (premature optimisation)\n```\n\n---\n\n## Mind Map\n\n```\nSHARDING\n|\n+-- CONCEPT\n|   +-- Split data across multiple DB instances\n|   +-- Each shard = subset of data\n|   +-- All shards = complete dataset\n|\n+-- STRATEGIES\n|   +-- Range-based  (simple but hotspot risk)\n|   +-- Hash-based   (even dist, bad for range queries)\n|   +-- Consistent hashing (good for adding shards)\n|   +-- Directory-based (most flexible, needs lookup table)\n|\n+-- SHARD KEY RULES\n|   +-- High cardinality\n|   +-- Even distribution\n|   +-- Matches common query patterns\n|   +-- Immutable\n|\n+-- PROBLEMS\n|   +-- Cross-shard joins (do in app layer)\n|   +-- Cross-shard transactions (2PC or Sagas)\n|   +-- Rebalancing (hard)\n|   +-- Scatter-gather queries (slow)\n|\n+-- ALTERNATIVES FIRST\n    +-- Indexes -> replicas -> caching -> vertical scale -> partition -> THEN shard\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Database Sharding Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=5faMjKuB9bc\n  - Visual walkthrough of sharding strategies.\n- **Consistent Hashing Explained** by Tech Dummies Narendra L:\n  https://www.youtube.com/watch?v=UF9Iqmg94tk\n  - Deep dive into consistent hashing with visual ring diagrams.\n\n### Free Books and Articles\n- **System Design Primer \u2014 Sharding**: https://github.com/donnemartin/system-design-primer#sharding\n- **AWS DynamoDB Sharding**: https://aws.amazon.com/blogs/database/choosing-the-right-dynamodb-partition-key/\n\n### Practice\n- **Design a URL shortener with sharding**: classic system design exercise.\n  How do you shard the mapping table? What is the shard key?\n",
   "questions": [
     {
       "id": "shard-q1",
@@ -15,7 +15,7 @@
       "prompt": "What is the primary purpose of database sharding?",
       "choices": [
         "Improve read performance with copies",
-        "Horizontal partitioning — split data across multiple DB instances to scale writes and storage beyond what a single machine can handle",
+        "Horizontal partitioning \u2014 split data across multiple DB instances to scale writes and storage beyond what a single machine can handle",
         "Encrypt database data",
         "Backup and disaster recovery"
       ],
@@ -51,12 +51,12 @@
       "prompt": "What is the problem with using `status` (active/inactive/deleted) as a shard key?",
       "choices": [
         "Status is a reserved word",
-        "Low cardinality — only 3 possible values means only 3 possible shards, and active users create a hotspot on the 'active' shard",
+        "Low cardinality \u2014 only 3 possible values means only 3 possible shards, and active users create a hotspot on the 'active' shard",
         "Status changes too frequently",
         "Status is not indexed"
       ],
       "answerIndex": 1,
-      "explanation": "A good shard key needs HIGH cardinality (many unique values) and EVEN distribution. Status has 3 values — almost all records are 'active', creating a massive hotspot. Never use boolean or low-enum fields as shard keys.",
+      "explanation": "A good shard key needs HIGH cardinality (many unique values) and EVEN distribution. Status has 3 values \u2014 almost all records are 'active', creating a massive hotspot. Never use boolean or low-enum fields as shard keys.",
       "tags": [
         "sharding",
         "shard-key",
@@ -69,12 +69,12 @@
       "prompt": "What is consistent hashing and why is it better than hash(key) % N for sharding?",
       "choices": [
         "It gives the same hash every time",
-        "It maps keys to positions on a virtual ring — adding/removing a shard only requires moving ~1/N of data instead of rehashing everything",
+        "It maps keys to positions on a virtual ring \u2014 adding/removing a shard only requires moving ~1/N of data instead of rehashing everything",
         "It is faster than modulo hashing",
         "It prevents hash collisions"
       ],
       "answerIndex": 1,
-      "explanation": "hash(key) % 3: add a 4th shard and hash(key) % 4 changes mappings for ~75% of data — massive data movement. Consistent hashing: adding a node only affects the adjacent range on the ring, ~25% data movement.",
+      "explanation": "hash(key) % 3: add a 4th shard and hash(key) % 4 changes mappings for ~75% of data \u2014 massive data movement. Consistent hashing: adding a node only affects the adjacent range on the ring, ~25% data movement.",
       "tags": [
         "sharding",
         "consistent-hashing"
@@ -86,12 +86,12 @@
       "prompt": "What is a scatter-gather query in a sharded database?",
       "choices": [
         "A write that goes to multiple shards",
-        "A query that must be sent to ALL shards because it cannot be routed to a single shard — results are merged in the application layer",
+        "A query that must be sent to ALL shards because it cannot be routed to a single shard \u2014 results are merged in the application layer",
         "A query that uses wildcards",
         "A distributed join"
       ],
       "answerIndex": 1,
-      "explanation": "'Select top 10 users by total spend' — total spend is spread across all shards. Must query all N shards, merge all results, sort globally. Expensive: N network round trips, N query executions. Avoid by designing queries to be shard-local.",
+      "explanation": "'Select top 10 users by total spend' \u2014 total spend is spread across all shards. Must query all N shards, merge all results, sort globally. Expensive: N network round trips, N query executions. Avoid by designing queries to be shard-local.",
       "tags": [
         "sharding",
         "scatter-gather",
@@ -121,7 +121,7 @@
       "prompt": "Why are cross-shard transactions difficult?",
       "choices": [
         "They are not difficult at all",
-        "Standard DB transactions (ACID) require all operations on the same DB server. Cross-shard = operations on different servers — requires 2-phase commit (slow) or sagas (complex application logic)",
+        "Standard DB transactions (ACID) require all operations on the same DB server. Cross-shard = operations on different servers \u2014 requires 2-phase commit (slow) or sagas (complex application logic)",
         "Cross-shard transactions are blocked by firewalls",
         "You must use NoSQL for cross-shard"
       ],
@@ -139,7 +139,7 @@
       "prompt": "What should you do BEFORE sharding your database?",
       "choices": [
         "Shard immediately at startup",
-        "Optimise queries with indexes, add read replicas for read load, add caching (Redis), try vertical scaling — shard only when these are exhausted",
+        "Optimise queries with indexes, add read replicas for read load, add caching (Redis), try vertical scaling \u2014 shard only when these are exhausted",
         "Always start with sharding",
         "Sharding has no prerequisites"
       ],
@@ -175,7 +175,7 @@
       "prompt": "How does directory-based sharding work?",
       "choices": [
         "Uses a hash function",
-        "Uses a lookup table (directory) mapping each record or key range to its shard — maximum flexibility, any record can be on any shard",
+        "Uses a lookup table (directory) mapping each record or key range to its shard \u2014 maximum flexibility, any record can be on any shard",
         "Shards based on alphabetical order",
         "Uses consistent hashing ring"
       ],
@@ -193,11 +193,11 @@
       "choices": [
         "Use a foreign key constraint",
         "Both accounts are on the same shard always",
-        "Use 2-phase commit (distributed transaction protocol) or Saga pattern (compensating transactions) — no native ACID across shards",
+        "Use 2-phase commit (distributed transaction protocol) or Saga pattern (compensating transactions) \u2014 no native ACID across shards",
         "Use database replication"
       ],
       "answerIndex": 2,
-      "explanation": "Cross-shard atomicity requires: 2PC (coordinator asks both shards to prepare, then commit — slow, coordinator is bottleneck) or Saga (each step has a compensating rollback action — eventual consistency, complex orchestration). Design to avoid cross-shard transactions when possible.",
+      "explanation": "Cross-shard atomicity requires: 2PC (coordinator asks both shards to prepare, then commit \u2014 slow, coordinator is bottleneck) or Saga (each step has a compensating rollback action \u2014 eventual consistency, complex orchestration). Design to avoid cross-shard transactions when possible.",
       "tags": [
         "sharding",
         "transactions",
@@ -211,7 +211,7 @@
       "choices": [
         "System shuts down completely",
         "Traffic is paused until data moves",
-        "Data is migrated between shards while the system continues operating — requires careful coordination to avoid serving from both old and new locations simultaneously",
+        "Data is migrated between shards while the system continues operating \u2014 requires careful coordination to avoid serving from both old and new locations simultaneously",
         "Rebalancing is instant"
       ],
       "answerIndex": 2,
@@ -233,7 +233,7 @@
         "DynamoDB"
       ],
       "answerIndex": 2,
-      "explanation": "MongoDB, Cassandra, DynamoDB — built-in distributed sharding. PostgreSQL is single-node by default. Sharding options: Citus (extension for horizontal scale), Vitess (middleware by YouTube), or manual application-level sharding. This is why NoSQL DBs are often chosen for massive scale.",
+      "explanation": "MongoDB, Cassandra, DynamoDB \u2014 built-in distributed sharding. PostgreSQL is single-node by default. Sharding options: Citus (extension for horizontal scale), Vitess (middleware by YouTube), or manual application-level sharding. This is why NoSQL DBs are often chosen for massive scale.",
       "tags": [
         "sharding",
         "databases",
@@ -247,7 +247,7 @@
       "choices": [
         "A shard with no data",
         "A shard in read-only mode",
-        "Multiple positions on the hash ring assigned to one physical shard — ensures even distribution even with few shards and handles node weight differences",
+        "Multiple positions on the hash ring assigned to one physical shard \u2014 ensures even distribution even with few shards and handles node weight differences",
         "A backup shard"
       ],
       "answerIndex": 2,
@@ -264,7 +264,7 @@
       "prompt": "What is the fan-out problem in sharded writes?",
       "choices": [
         "Fan-out is a network issue",
-        "When one user action must write to multiple shards simultaneously (e.g., updating a timeline for 1M followers spread across all shards) — creates write amplification",
+        "When one user action must write to multiple shards simultaneously (e.g., updating a timeline for 1M followers spread across all shards) \u2014 creates write amplification",
         "Fan-out only affects reads",
         "Fan-out is specific to Redis"
       ],
@@ -282,7 +282,7 @@
       "prompt": "How does sharding affect schema migrations?",
       "choices": [
         "Schema migration is easier with sharding",
-        "Schema changes must be applied to EVERY shard — requires careful rolling migrations, backward compatibility, and coordination across all shard instances",
+        "Schema changes must be applied to EVERY shard \u2014 requires careful rolling migrations, backward compatibility, and coordination across all shard instances",
         "Sharding prevents schema changes",
         "Schema only applies to Shard 1"
       ],
@@ -300,7 +300,7 @@
       "prompt": "What is 'resharding' and when is it needed?",
       "choices": [
         "Initial sharding setup",
-        "Redistributing existing sharded data across a different number of shards — needed when shards become uneven, full, or when adding new shard nodes",
+        "Redistributing existing sharded data across a different number of shards \u2014 needed when shards become uneven, full, or when adding new shard nodes",
         "Moving a shard to a different cloud",
         "Deleting duplicate shards"
       ],
@@ -318,7 +318,7 @@
       "prompt": "How does Vitess (YouTube's MySQL sharding layer) work?",
       "choices": [
         "It replaces MySQL entirely",
-        "A middleware layer that sits in front of MySQL instances, handling sharding logic, connection pooling, and query routing — apps talk to Vitess as if it were a single MySQL",
+        "A middleware layer that sits in front of MySQL instances, handling sharding logic, connection pooling, and query routing \u2014 apps talk to Vitess as if it were a single MySQL",
         "Vitess is a NoSQL database",
         "Vitess only works with Google Cloud"
       ],
@@ -336,7 +336,7 @@
       "prompt": "What is a hotspot in sharding and how do you fix it?",
       "choices": [
         "A shard that runs out of disk",
-        "A shard that receives disproportionate traffic due to a popular or sequential shard key — fix by adding random salt, using hash-based sharding, or splitting the hot shard",
+        "A shard that receives disproportionate traffic due to a popular or sequential shard key \u2014 fix by adding random salt, using hash-based sharding, or splitting the hot shard",
         "A shard with corrupted data",
         "Multiple shards using same hardware"
       ],
@@ -358,7 +358,7 @@
         "SELECT AVG(salary) FROM employees"
       ],
       "answerIndex": 2,
-      "explanation": "Query by shard key (user_id = 12345) routes to exactly ONE shard — fast. Queries without the shard key (COUNT(*), AVG, range on non-shard field) must hit ALL shards and aggregate results — scatter-gather. Design your most common queries to filter by shard key.",
+      "explanation": "Query by shard key (user_id = 12345) routes to exactly ONE shard \u2014 fast. Queries without the shard key (COUNT(*), AVG, range on non-shard field) must hit ALL shards and aggregate results \u2014 scatter-gather. Design your most common queries to filter by shard key.",
       "tags": [
         "sharding",
         "query-routing",
@@ -474,6 +474,375 @@
       "Start with the problem. What pain does Sharding remove?",
       "Configuration: think timeouts, retries, consistency levels, batch sizes.",
       "Monitoring: error_rate, p50/p99 latency, queue_depth, saturation are starting points."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Sharding. Your scratch directory is pre-seeded with sharding sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Sharding.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the  scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the  scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/scratch"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `README.md`.",
+            "expectCommand": "stat\\s+.*README\\.md"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `README.md` with `file`.",
+            "expectCommand": "^file\\s+.*README\\.md"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/scratch/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.txt`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/log.txt"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `README.md` to `backup/README.md.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/README.md.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.txt` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/scratch/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/scratch/backup/log.txt"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/scratch/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Sharding notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `README.md` with `cat`.",
+            "expectCommand": "cat\\s+.*README\\.md"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `README.md` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*README\\.md"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `README.md` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*README\\.md"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `README.md` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*README\\.md"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `README.md` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*README\\.md"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Sharding` in `README.md`.",
+            "expectCommand": "grep\\s+.*Sharding.*README\\.md"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `sharding` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Sharding` in `README.md` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Sharding"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Sharding files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \" practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "practice"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat README.md` into `grep Sharding`.",
+            "expectCommand": "cat\\s+.*README\\.md\\s*\\|\\s*grep\\s+.*Sharding"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat README.md | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `README.md` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Sharding` with DONE in `README.md`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Sharding/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Sharding \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/scratch` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/scratch"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `README.md` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*README\\.md"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/scratch` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.txt` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.txt"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

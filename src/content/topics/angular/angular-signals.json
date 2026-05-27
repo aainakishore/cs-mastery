@@ -8,7 +8,7 @@
     "angular-data-binding",
     "angular-rxjs"
   ],
-  "guide": "# Angular Signals\n\nSignals (stable Angular 17) are reactive value containers. Angular tracks which template expressions read a signal and updates only those — surgical vs Zone.js broad-checking everything. Think of signals as **spreadsheet cells**: a cell has a value, other cells can reference it, and downstream cells auto-update when it changes.\n\n```\nZone.js approach:                 Signals approach:\n  Any async event                   count.set(5)\n       ↓                                ↓\n  Check EVERY component            Mark only watchers of count\n  top to bottom                    Update those bindings only\n  O(n) component tree              O(k) listeners\n```\n\n## Creating and Reading Signals\n```typescript\nconst count = signal(0);       // WritableSignal<number>\ncount();                        // read: 0  — CALL the function!\ncount.set(5);                   // replace\ncount.update(v => v + 1);      // compute from old: 6\n```\n\n## computed — Lazy Derived Values\n```typescript\nconst doubled = computed(() => count() * 2);  // memoized\n// Recalculates ONLY when count() changes\n// Lazy: only evaluates when someone reads it\n```\n\n```\ncount (signal)  →  doubled (computed)  →  template\n   signal(3)            () => count()*2       {{ doubled() }}\n        ↓                    lazy\n   count.set(4)         invalidated (not yet recalculated)\n                              ↓\n                        template reads doubled()\n                        → recalculated: 8\n```\n\n## effect — Side Effects\n```typescript\nconstructor() {\n  effect(() => {\n    document.body.className = this.theme();\n    // Re-runs whenever theme() changes\n  });\n  // Must be called in injection context\n}\n```\n**Use effect() for**: storage, analytics, non-Angular DOM.\n**NOT for**: deriving values (use computed instead).\n\n## Signal Inputs / Outputs (Angular 17.1+)\n```typescript\nlabel    = input<string>();             // InputSignal<string | undefined>\ndisabled = input(false);               // with default\nsize     = input.required<'sm'|'lg'>(); // required\nclicked  = output<void>();             // OutputEmitterRef\nvalue    = model(0);                   // two-way: [(value)]\n```\n\n## Bridging RxJS\n```typescript\nusers    = toSignal(this.svc.users$(), { initialValue: [] });  // Observable → Signal\nresults$ = toObservable(searchTerm).pipe(debounceTime(300), switchMap(s => this.search(s)));\n```\n\n## Signals + OnPush: The Optimal Combo\n```\nComponent(OnPush)\n  count = signal(0)\n  doubled = computed(() => count() * 2)\n  template: {{ doubled() }}\n\n  count.set(5)  →  Angular marks component dirty (not immediate)\n                →  On next CD cycle, only this component checked\n                →  doubled() recalculated: 10\n                →  DOM patched\n```\n\n## Common Pitfalls\n- Read with `()`: `count()` not `count`.\n- Arrays: `arr.update(a => [...a, item])` not `arr().push(item)`.\n- `effect()` must be in injection context.\n- Never `effect(() => other.set(...))` — use `computed()`.\n- `toSignal` initial value: undefined by default if no `initialValue` — causes null-check issues in template.\n- `untracked(() => signalName())` reads a signal without creating a dependency in computed/effect.\n",
+  "guide": "# Angular Signals\n\nSignals (stable Angular 17) are reactive value containers. Angular tracks which template expressions read a signal and updates only those \u2014 surgical vs Zone.js broad-checking everything. Think of signals as **spreadsheet cells**: a cell has a value, other cells can reference it, and downstream cells auto-update when it changes.\n\n```\nZone.js approach:                 Signals approach:\n  Any async event                   count.set(5)\n       \u2193                                \u2193\n  Check EVERY component            Mark only watchers of count\n  top to bottom                    Update those bindings only\n  O(n) component tree              O(k) listeners\n```\n\n## Creating and Reading Signals\n```typescript\nconst count = signal(0);       // WritableSignal<number>\ncount();                        // read: 0  \u2014 CALL the function!\ncount.set(5);                   // replace\ncount.update(v => v + 1);      // compute from old: 6\n```\n\n## computed \u2014 Lazy Derived Values\n```typescript\nconst doubled = computed(() => count() * 2);  // memoized\n// Recalculates ONLY when count() changes\n// Lazy: only evaluates when someone reads it\n```\n\n```\ncount (signal)  \u2192  doubled (computed)  \u2192  template\n   signal(3)            () => count()*2       {{ doubled() }}\n        \u2193                    lazy\n   count.set(4)         invalidated (not yet recalculated)\n                              \u2193\n                        template reads doubled()\n                        \u2192 recalculated: 8\n```\n\n## effect \u2014 Side Effects\n```typescript\nconstructor() {\n  effect(() => {\n    document.body.className = this.theme();\n    // Re-runs whenever theme() changes\n  });\n  // Must be called in injection context\n}\n```\n**Use effect() for**: storage, analytics, non-Angular DOM.\n**NOT for**: deriving values (use computed instead).\n\n## Signal Inputs / Outputs (Angular 17.1+)\n```typescript\nlabel    = input<string>();             // InputSignal<string | undefined>\ndisabled = input(false);               // with default\nsize     = input.required<'sm'|'lg'>(); // required\nclicked  = output<void>();             // OutputEmitterRef\nvalue    = model(0);                   // two-way: [(value)]\n```\n\n## Bridging RxJS\n```typescript\nusers    = toSignal(this.svc.users$(), { initialValue: [] });  // Observable \u2192 Signal\nresults$ = toObservable(searchTerm).pipe(debounceTime(300), switchMap(s => this.search(s)));\n```\n\n## Signals + OnPush: The Optimal Combo\n```\nComponent(OnPush)\n  count = signal(0)\n  doubled = computed(() => count() * 2)\n  template: {{ doubled() }}\n\n  count.set(5)  \u2192  Angular marks component dirty (not immediate)\n                \u2192  On next CD cycle, only this component checked\n                \u2192  doubled() recalculated: 10\n                \u2192  DOM patched\n```\n\n## Common Pitfalls\n- Read with `()`: `count()` not `count`.\n- Arrays: `arr.update(a => [...a, item])` not `arr().push(item)`.\n- `effect()` must be in injection context.\n- Never `effect(() => other.set(...))` \u2014 use `computed()`.\n- `toSignal` initial value: undefined by default if no `initialValue` \u2014 causes null-check issues in template.\n- `untracked(() => signalName())` reads a signal without creating a dependency in computed/effect.\n",
   "questions": [
     {
       "id": "asig-q1",
@@ -50,7 +50,7 @@
       "prompt": "computed() recalculates:",
       "choices": [
         "Every CD cycle",
-        "Only when a signal it reads changes — lazy and memoized",
+        "Only when a signal it reads changes \u2014 lazy and memoized",
         "Asynchronously",
         "Never after init"
       ],
@@ -67,7 +67,7 @@
       "prompt": "Why use computed() not effect() for derived values?",
       "choices": [
         "Computed is faster",
-        "effect() → set() creates cycles; computed() is the correct reactive derivation tool",
+        "effect() \u2192 set() creates cycles; computed() is the correct reactive derivation tool",
         "Identical",
         "effect() can't read signals"
       ],
@@ -85,7 +85,7 @@
       "prompt": "What does model() provide?",
       "choices": [
         "Read-only input",
-        "Two-way bindable signal — parent binds with [(value)], component reads and updates",
+        "Two-way bindable signal \u2014 parent binds with [(value)], component reads and updates",
         "Model layer only",
         "Async input"
       ],
@@ -103,7 +103,7 @@
       "choices": [
         "Anywhere",
         "Only constructor",
-        "Injection context — constructor, field initializer, or runInInjectionContext",
+        "Injection context \u2014 constructor, field initializer, or runInInjectionContext",
         "Only services"
       ],
       "answerIndex": 2,
@@ -124,7 +124,7 @@
         "Wraps in BehaviorSubject"
       ],
       "answerIndex": 1,
-      "explanation": "toSignal bridges RxJS → Signals. Synchronously readable in templates.",
+      "explanation": "toSignal bridges RxJS \u2192 Signals. Synchronously readable in templates.",
       "tags": [
         "signals",
         "rxjs-interop"
@@ -145,7 +145,7 @@
         1,
         2
       ],
-      "explanation": "set, update, mutate — the three mutation methods. .next() is RxJS.",
+      "explanation": "set, update, mutate \u2014 the three mutation methods. .next() is RxJS.",
       "tags": [
         "signals"
       ]
@@ -182,7 +182,7 @@
         "Signals don't support arrays"
       ],
       "answerIndex": 1,
-      "explanation": "Signals track by reference. Push mutates in place — same reference, no update triggered.",
+      "explanation": "Signals track by reference. Push mutates in place \u2014 same reference, no update triggered.",
       "tags": [
         "signals",
         "arrays"
@@ -193,8 +193,8 @@
       "type": "mcq",
       "prompt": "What does `untracked(() => count())` do inside a computed?",
       "choices": [
-        "Throws error — untracked not allowed in computed",
-        "Reads count without creating a dependency — computed won't re-run when count changes",
+        "Throws error \u2014 untracked not allowed in computed",
+        "Reads count without creating a dependency \u2014 computed won't re-run when count changes",
         "Makes count read-only inside the computed",
         "Same as count()"
       ],
@@ -217,7 +217,7 @@
         "undefined"
       ],
       "answerIndex": 1,
-      "explanation": "computed is lazy — recalculates on first read after a dependency changes. a.set(3) invalidates b; b() triggers recalc: 3 * 10 = 30.",
+      "explanation": "computed is lazy \u2014 recalculates on first read after a dependency changes. a.set(3) invalidates b; b() triggers recalc: 3 * 10 = 30.",
       "tags": [
         "signals",
         "computed"
@@ -243,10 +243,10 @@
     {
       "id": "asig-q14",
       "type": "mcq",
-      "prompt": "Signal input vs @Input() decorator — key advantage?",
+      "prompt": "Signal input vs @Input() decorator \u2014 key advantage?",
       "choices": [
         "Signal input is faster to type",
-        "Signal input returns an InputSignal — reactive, readable in template/computed without ngOnChanges",
+        "Signal input returns an InputSignal \u2014 reactive, readable in template/computed without ngOnChanges",
         "Signal input supports default values; @Input does not",
         "Signal input is required only"
       ],
@@ -263,12 +263,12 @@
       "prompt": "The best Angular 17+ combo for performance is:",
       "choices": [
         "Default CD + Zone.js",
-        "OnPush + signals — signals notify Angular which component tree node to update",
+        "OnPush + signals \u2014 signals notify Angular which component tree node to update",
         "OnPush + @Input only",
         "Zoneless only"
       ],
       "answerIndex": 1,
-      "explanation": "OnPush alone limits checks to inputs/events. Signals add surgical intra-component tracking — only the exact DOM binding updates.",
+      "explanation": "OnPush alone limits checks to inputs/events. Signals add surgical intra-component tracking \u2014 only the exact DOM binding updates.",
       "tags": [
         "signals",
         "change-detection"
@@ -281,7 +281,7 @@
       "choices": [
         "It is read-only (no set/update)",
         "Re-evaluates eagerly whenever dependencies change",
-        "Memoized — same value returned until dependencies change",
+        "Memoized \u2014 same value returned until dependencies change",
         "Can read other computed() signals"
       ],
       "answerIndexes": [
@@ -289,7 +289,7 @@
         2,
         3
       ],
-      "explanation": "computed() is read-only, lazy, memoized. It evaluates only when read after a dependency change — not eagerly. It can depend on other computed signals.",
+      "explanation": "computed() is read-only, lazy, memoized. It evaluates only when read after a dependency change \u2014 not eagerly. It can depend on other computed signals.",
       "tags": [
         "signals",
         "computed"
@@ -301,7 +301,7 @@
       "prompt": "model() in a component replaces which pattern?",
       "choices": [
         "@ViewChild + reference",
-        "@Input() value + @Output() valueChange — the traditional two-way binding pair",
+        "@Input() value + @Output() valueChange \u2014 the traditional two-way binding pair",
         "ngModel for form controls",
         "BehaviorSubject service pattern"
       ],
@@ -318,7 +318,7 @@
       "prompt": "What happens at runtime?",
       "code": "// Outside constructor\nclass MyComponent {\n  data = signal(0);\n  // NOT in constructor:\n  sideEffect = effect(() => console.log(this.data()));\n}",
       "choices": [
-        "Works fine — field initializers are injection context",
+        "Works fine \u2014 field initializers are injection context",
         "Runtime error: effect() called outside injection context",
         "Works but effect never runs",
         "Compiles but leaks memory"
@@ -353,12 +353,12 @@
       "prompt": "toObservable(signal) emits:",
       "choices": [
         "Once with initial value then never",
-        "Each time the signal's value changes — synchronously in the same microtask",
+        "Each time the signal's value changes \u2014 synchronously in the same microtask",
         "In an async scheduled microtask after each signal change",
         "Only on component lifecycle hooks"
       ],
       "answerIndex": 2,
-      "explanation": "toObservable schedules emissions via effect() under the hood. Emissions happen asynchronously — not in the same synchronous flush as the signal set().",
+      "explanation": "toObservable schedules emissions via effect() under the hood. Emissions happen asynchronously \u2014 not in the same synchronous flush as the signal set().",
       "tags": [
         "signals",
         "rxjs-interop"
@@ -377,7 +377,7 @@
     {
       "id": "asig-fc2",
       "front": "computed() guarantees",
-      "back": "Lazy, memoized, auto-tracked. Only recalculates when a read signal changes. Read-only — no set/update.",
+      "back": "Lazy, memoized, auto-tracked. Only recalculates when a read signal changes. Read-only \u2014 no set/update.",
       "tags": [
         "signals",
         "computed"
@@ -386,7 +386,7 @@
     {
       "id": "asig-fc3",
       "front": "effect() rules",
-      "back": "Side effects only. Injection context required. Never set another signal inside — use computed() for derivations.",
+      "back": "Side effects only. Injection context required. Never set another signal inside \u2014 use computed() for derivations.",
       "tags": [
         "signals",
         "effect"
@@ -395,7 +395,7 @@
     {
       "id": "asig-fc4",
       "front": "Signal inputs (Angular 17.1+)",
-      "back": "input<T>(): optional. input(default). input.required<T>(). Returns InputSignal — reactive, no ngOnChanges needed.",
+      "back": "input<T>(): optional. input(default). input.required<T>(). Returns InputSignal \u2014 reactive, no ngOnChanges needed.",
       "tags": [
         "signals",
         "signal-inputs"
@@ -404,7 +404,7 @@
     {
       "id": "asig-fc5",
       "front": "toSignal / toObservable",
-      "back": "toSignal(obs$, { initialValue: [] }): Observable → Signal. toObservable(sig): Signal → Observable (for RxJS pipelines). Both require injection context.",
+      "back": "toSignal(obs$, { initialValue: [] }): Observable \u2192 Signal. toObservable(sig): Signal \u2192 Observable (for RxJS pipelines). Both require injection context.",
       "tags": [
         "signals",
         "rxjs-interop"
@@ -413,7 +413,7 @@
     {
       "id": "asig-fc6",
       "front": "Signals + OnPush",
-      "back": "Optimal combo — OnPush + signals. Angular tracks template signal reads. Updates only affected components. No markForCheck() needed.",
+      "back": "Optimal combo \u2014 OnPush + signals. Angular tracks template signal reads. Updates only affected components. No markForCheck() needed.",
       "tags": [
         "signals",
         "change-detection"
@@ -438,16 +438,16 @@
     }
   ],
   "project": {
-    "brief": "Design a live dashboard: (1) metrics Observable → toSignal; (2) selectedId: writable signal; (3) selectedMetric: computed from both; (4) theme toggle → effect to localStorage; (5) search: toObservable(term) → debounce → switchMap → toSignal. Where are signals vs computed vs effect?",
+    "brief": "Design a live dashboard: (1) metrics Observable \u2192 toSignal; (2) selectedId: writable signal; (3) selectedMetric: computed from both; (4) theme toggle \u2192 effect to localStorage; (5) search: toObservable(term) \u2192 debounce \u2192 switchMap \u2192 toSignal. Where are signals vs computed vs effect?",
     "checklist": [
       {
         "id": "c1",
-        "text": "metrics = toSignal(svc.getMetrics$(), { initialValue: [] }) — Observable bridged to Signal",
+        "text": "metrics = toSignal(svc.getMetrics$(), { initialValue: [] }) \u2014 Observable bridged to Signal",
         "weight": 1
       },
       {
         "id": "c2",
-        "text": "selectedId = signal<string|null>(null) — writable, user updates on click",
+        "text": "selectedId = signal<string|null>(null) \u2014 writable, user updates on click",
         "weight": 1
       },
       {
@@ -457,7 +457,7 @@
       },
       {
         "id": "c4",
-        "text": "effect(() => localStorage.setItem('theme', theme())) — legitimate side effect",
+        "text": "effect(() => localStorage.setItem('theme', theme())) \u2014 legitimate side effect",
         "weight": 1
       },
       {
@@ -467,9 +467,378 @@
       }
     ],
     "hints": [
-      "effect() must NOT set another signal — that's computed()'s domain.",
+      "effect() must NOT set another signal \u2014 that's computed()'s domain.",
       "All toSignal/toObservable calls go in constructor (injection context).",
       "selectedMetric defaults to metrics()[0] if selectedId() is null."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Angular. Your scratch directory is pre-seeded with Angular sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Angular Signals.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Angular scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Angular scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/angular-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/angular-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `app.component.ts`.",
+            "expectCommand": "stat\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `app.component.ts` with `file`.",
+            "expectCommand": "^file\\s+.*app\\.component\\.ts"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/angular-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/angular-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.ts`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/angular-lab/backup/log.ts"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `app.component.ts` to `backup/app.component.ts.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/angular-lab/backup/app.component.ts.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.ts` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/angular-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/angular-lab/backup/log.ts"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/angular-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Angular Signals notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `app.component.ts` with `cat`.",
+            "expectCommand": "cat\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `app.component.ts` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `app.component.ts` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `app.component.ts` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `app.component.ts` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Angular` in `app.component.ts`.",
+            "expectCommand": "grep\\s+.*Angular.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `angular` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Angular` in `app.component.ts` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Angular"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Angular Signals files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Angular practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/angular-lab/note.txt",
+              "matches": "Angular"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/angular-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat app.component.ts` into `grep Angular`.",
+            "expectCommand": "cat\\s+.*app\\.component\\.ts\\s*\\|\\s*grep\\s+.*Angular"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat app.component.ts | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*app\\.component\\.ts.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `app.component.ts` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*app\\.component\\.ts.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Angular` with DONE in `app.component.ts`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Angular/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Angular Signals \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/angular-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/angular-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `app.component.ts` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/angular-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.ts` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.ts"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

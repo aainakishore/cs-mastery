@@ -7,7 +7,7 @@
   "prereqs": [
     "python-fundamentals"
   ],
-  "guide": "# Python Error Handling — Fail Gracefully, Not Silently\n\n## Mental Model\nAn exception is an event that disrupts the normal flow. Think of it like a fire alarm: when it rings (exception raised), execution jumps to the nearest handler (except block). If nobody handles it, the program crashes.\n\n```\nNormal flow:\n  try block → runs completely → else block → finally block\n\nException raised in try:\n  try block (partial) → except block (matching) → finally block\n```\n\n## Exception Hierarchy\n```\nBaseException\n├── KeyboardInterrupt\n├── SystemExit\n└── Exception          ← catch this, not BaseException\n    ├── ValueError\n    ├── TypeError\n    ├── AttributeError\n    ├── KeyError\n    ├── IndexError\n    ├── FileNotFoundError  (subclass of OSError)\n    ├── ZeroDivisionError\n    └── RuntimeError\n        └── StopIteration\n```\n\n## try / except / else / finally\n```python\ndef read_config(path: str) -> dict:\n    try:\n        with open(path) as f:\n            return json.load(f)\n    except FileNotFoundError:\n        print(f\"Config not found at {path}, using defaults\")\n        return {}\n    except json.JSONDecodeError as e:\n        raise ValueError(f\"Invalid JSON in {path}: {e}\") from e   # re-raise with context\n    else:\n        # Only runs if no exception occurred\n        print(\"Config loaded successfully\")\n    finally:\n        # ALWAYS runs — cleanup goes here\n        print(\"read_config() finished\")\n```\n\n**Rule:** `else` = success path. `finally` = always cleanup.\n\n## Raising Exceptions\n```python\ndef set_age(age: int) -> None:\n    if not isinstance(age, int):\n        raise TypeError(f\"age must be int, got {type(age).__name__}\")\n    if age < 0 or age > 150:\n        raise ValueError(f\"age must be 0–150, got {age}\")\n    # ...\n```\n\n## Custom Exceptions — Build a Hierarchy\n```python\nclass AppError(Exception):           # base for all app errors\n    pass  # Base application error\n\nclass DatabaseError(AppError):       # specialise\n    def __init__(self, message: str, query: str = \"\"):\n        super().__init__(message)\n        self.query = query\n\nclass ConnectionError(DatabaseError):\n    pass\n\n# Usage\ntry:\n    raise ConnectionError(\"Timeout\", query=\"SELECT *\")\nexcept DatabaseError as e:\n    print(f\"DB error: {e}, query: {e.query}\")  # catches ConnectionError too\n```\n\n```\nAppError\n└── DatabaseError\n    └── ConnectionError   ← specific, caught by DatabaseError handler too\n```\n\n## Context Managers — The `with` Statement\n```python\n# File auto-closes even if exception occurs\nwith open(\"data.txt\") as f:\n    content = f.read()\n\n# Custom context manager — class style\nclass Timer:\n    def __enter__(self):\n        import time\n        self.start = time.time()\n        return self                    # available as `as` target\n\n    def __exit__(self, exc_type, exc_val, exc_tb):\n        elapsed = time.time() - self.start\n        print(f\"Elapsed: {elapsed:.3f}s\")\n        return False                   # False = don't suppress exceptions\n\nwith Timer() as t:\n    expensive_operation()\n\n# Context manager via decorator (simpler)\nfrom contextlib import contextmanager\n\n@contextmanager\ndef managed_resource():\n    resource = acquire()\n    try:\n        yield resource             # code inside `with` runs here\n    finally:\n        release(resource)          # always cleanup\n```\n\n## Exception Chaining\n```python\ntry:\n    result = int(\"abc\")\nexcept ValueError as e:\n    raise RuntimeError(\"Failed to parse config\") from e\n    # ^ attaches original exception as __cause__\n    # traceback shows both: \"The above exception was the direct cause of...\"\n```\n\n**Rule:** Always chain when re-raising — preserves the root cause for debugging.\n\n## Common Pitfalls\n- **Bare `except:`** catches everything including `KeyboardInterrupt` and `SystemExit` — use `except Exception:`\n- **Swallowing exceptions silently**: `except: pass` — bugs become invisible. At minimum log them.\n- **Catching too broadly**: `except Exception` when you only expected `ValueError` hides unexpected bugs\n- **Not cleaning up**: forgetting `finally` or `with` leaves resources open (files, DB connections, locks)\n- **Raising `Exception(\"message\")` directly** — prefer a specific type (ValueError, TypeError) or a custom exception\n- **`except (A, B):` vs `except A, B:`** — the latter is Python 2 syntax and silently does something else in Python 3\n\n## LBYL vs EAFP\n```python\n# LBYL — Look Before You Leap (C/Java style)\nif key in d:\n    value = d[key]\n\n# EAFP — Easier to Ask Forgiveness than Permission (Pythonic)\ntry:\n    value = d[key]\nexcept KeyError:\n    value = default\n```\nPython culture prefers EAFP — it's often faster (one lookup vs two) and handles race conditions better.\n\n## Connections\n- `python-oop` — custom exceptions are classes; `__enter__/__exit__` are dunder methods\n- `python-fundamentals` — base syntax needed first\n- `observability` — structured exception logging is the foundation of good observability\n",
+  "guide": "# Python Error Handling \u2014 Fail Gracefully, Not Silently\n\n## Mental Model\nAn exception is an event that disrupts the normal flow. Think of it like a fire alarm: when it rings (exception raised), execution jumps to the nearest handler (except block). If nobody handles it, the program crashes.\n\n```\nNormal flow:\n  try block \u2192 runs completely \u2192 else block \u2192 finally block\n\nException raised in try:\n  try block (partial) \u2192 except block (matching) \u2192 finally block\n```\n\n## Exception Hierarchy\n```\nBaseException\n\u251c\u2500\u2500 KeyboardInterrupt\n\u251c\u2500\u2500 SystemExit\n\u2514\u2500\u2500 Exception          \u2190 catch this, not BaseException\n    \u251c\u2500\u2500 ValueError\n    \u251c\u2500\u2500 TypeError\n    \u251c\u2500\u2500 AttributeError\n    \u251c\u2500\u2500 KeyError\n    \u251c\u2500\u2500 IndexError\n    \u251c\u2500\u2500 FileNotFoundError  (subclass of OSError)\n    \u251c\u2500\u2500 ZeroDivisionError\n    \u2514\u2500\u2500 RuntimeError\n        \u2514\u2500\u2500 StopIteration\n```\n\n## try / except / else / finally\n```python\ndef read_config(path: str) -> dict:\n    try:\n        with open(path) as f:\n            return json.load(f)\n    except FileNotFoundError:\n        print(f\"Config not found at {path}, using defaults\")\n        return {}\n    except json.JSONDecodeError as e:\n        raise ValueError(f\"Invalid JSON in {path}: {e}\") from e   # re-raise with context\n    else:\n        # Only runs if no exception occurred\n        print(\"Config loaded successfully\")\n    finally:\n        # ALWAYS runs \u2014 cleanup goes here\n        print(\"read_config() finished\")\n```\n\n**Rule:** `else` = success path. `finally` = always cleanup.\n\n## Raising Exceptions\n```python\ndef set_age(age: int) -> None:\n    if not isinstance(age, int):\n        raise TypeError(f\"age must be int, got {type(age).__name__}\")\n    if age < 0 or age > 150:\n        raise ValueError(f\"age must be 0\u2013150, got {age}\")\n    # ...\n```\n\n## Custom Exceptions \u2014 Build a Hierarchy\n```python\nclass AppError(Exception):           # base for all app errors\n    pass  # Base application error\n\nclass DatabaseError(AppError):       # specialise\n    def __init__(self, message: str, query: str = \"\"):\n        super().__init__(message)\n        self.query = query\n\nclass ConnectionError(DatabaseError):\n    pass\n\n# Usage\ntry:\n    raise ConnectionError(\"Timeout\", query=\"SELECT *\")\nexcept DatabaseError as e:\n    print(f\"DB error: {e}, query: {e.query}\")  # catches ConnectionError too\n```\n\n```\nAppError\n\u2514\u2500\u2500 DatabaseError\n    \u2514\u2500\u2500 ConnectionError   \u2190 specific, caught by DatabaseError handler too\n```\n\n## Context Managers \u2014 The `with` Statement\n```python\n# File auto-closes even if exception occurs\nwith open(\"data.txt\") as f:\n    content = f.read()\n\n# Custom context manager \u2014 class style\nclass Timer:\n    def __enter__(self):\n        import time\n        self.start = time.time()\n        return self                    # available as `as` target\n\n    def __exit__(self, exc_type, exc_val, exc_tb):\n        elapsed = time.time() - self.start\n        print(f\"Elapsed: {elapsed:.3f}s\")\n        return False                   # False = don't suppress exceptions\n\nwith Timer() as t:\n    expensive_operation()\n\n# Context manager via decorator (simpler)\nfrom contextlib import contextmanager\n\n@contextmanager\ndef managed_resource():\n    resource = acquire()\n    try:\n        yield resource             # code inside `with` runs here\n    finally:\n        release(resource)          # always cleanup\n```\n\n## Exception Chaining\n```python\ntry:\n    result = int(\"abc\")\nexcept ValueError as e:\n    raise RuntimeError(\"Failed to parse config\") from e\n    # ^ attaches original exception as __cause__\n    # traceback shows both: \"The above exception was the direct cause of...\"\n```\n\n**Rule:** Always chain when re-raising \u2014 preserves the root cause for debugging.\n\n## Common Pitfalls\n- **Bare `except:`** catches everything including `KeyboardInterrupt` and `SystemExit` \u2014 use `except Exception:`\n- **Swallowing exceptions silently**: `except: pass` \u2014 bugs become invisible. At minimum log them.\n- **Catching too broadly**: `except Exception` when you only expected `ValueError` hides unexpected bugs\n- **Not cleaning up**: forgetting `finally` or `with` leaves resources open (files, DB connections, locks)\n- **Raising `Exception(\"message\")` directly** \u2014 prefer a specific type (ValueError, TypeError) or a custom exception\n- **`except (A, B):` vs `except A, B:`** \u2014 the latter is Python 2 syntax and silently does something else in Python 3\n\n## LBYL vs EAFP\n```python\n# LBYL \u2014 Look Before You Leap (C/Java style)\nif key in d:\n    value = d[key]\n\n# EAFP \u2014 Easier to Ask Forgiveness than Permission (Pythonic)\ntry:\n    value = d[key]\nexcept KeyError:\n    value = default\n```\nPython culture prefers EAFP \u2014 it's often faster (one lookup vs two) and handles race conditions better.\n\n## Connections\n- `python-oop` \u2014 custom exceptions are classes; `__enter__/__exit__` are dunder methods\n- `python-fundamentals` \u2014 base syntax needed first\n- `observability` \u2014 structured exception logging is the foundation of good observability\n",
   "questions": [
     {
       "id": "pyeh-q1",
@@ -20,7 +20,7 @@
         "raise"
       ],
       "answerIndex": 2,
-      "explanation": "`finally` always runs — on success, on exception, even if a `return` is hit inside `try`. Use it for cleanup.",
+      "explanation": "`finally` always runs \u2014 on success, on exception, even if a `return` is hit inside `try`. Use it for cleanup.",
       "tags": [
         "try-except",
         "finally"
@@ -55,7 +55,7 @@
         "C"
       ],
       "answerIndex": 2,
-      "explanation": "ZeroDivisionError is raised → except prints 'A' → else is SKIPPED → finally always prints 'C'. Output: A\\nC.",
+      "explanation": "ZeroDivisionError is raised \u2192 except prints 'A' \u2192 else is SKIPPED \u2192 finally always prints 'C'. Output: A\\nC.",
       "tags": [
         "try-except"
       ]
@@ -105,7 +105,7 @@
         "value\\ngeneral"
       ],
       "answerIndex": 1,
-      "explanation": "Python checks except clauses in order. ValueError matches the second clause → 'value' prints. The third clause is NOT reached.",
+      "explanation": "Python checks except clauses in order. ValueError matches the second clause \u2192 'value' prints. The third clause is NOT reached.",
       "tags": [
         "exception-matching"
       ]
@@ -116,7 +116,7 @@
       "prompt": "What does `raise ValueError('x') from e` do?",
       "choices": [
         "Replaces e with ValueError",
-        "Chains exceptions — ValueError's __cause__ is set to e, traceback shows both",
+        "Chains exceptions \u2014 ValueError's __cause__ is set to e, traceback shows both",
         "Silences e",
         "Converts e to ValueError"
       ],
@@ -145,7 +145,7 @@
     {
       "id": "pyeh-q9",
       "type": "mcq",
-      "prompt": "`__exit__(self, exc_type, exc_val, exc_tb)` — returning True does what?",
+      "prompt": "`__exit__(self, exc_type, exc_val, exc_tb)` \u2014 returning True does what?",
       "choices": [
         "Re-raises the exception",
         "Suppresses the exception (swallows it)",
@@ -185,7 +185,7 @@
       "prompt": "What is EAFP in Python?",
       "choices": [
         "Error And Failure Prevention",
-        "Easier to Ask Forgiveness than Permission — try first, handle exception if it fails",
+        "Easier to Ask Forgiveness than Permission \u2014 try first, handle exception if it fails",
         "Exception Aware Function Pattern",
         "Every Action Fails Predictably"
       ],
@@ -269,7 +269,7 @@
       "type": "mcq",
       "prompt": "When should you define a custom exception class?",
       "choices": [
-        "Never — use built-in exceptions always",
+        "Never \u2014 use built-in exceptions always",
         "When callers need to distinguish your library's errors from others",
         "Only in large codebases",
         "When you need extra attributes on the exception"
@@ -289,7 +289,7 @@
       "prompt": "What is wrong: `except Exception, e:`?",
       "choices": [
         "Nothing, valid Python 3",
-        "Python 2 syntax — use `except Exception as e:` in Python 3",
+        "Python 2 syntax \u2014 use `except Exception as e:` in Python 3",
         "Must specify exception type",
         "Catches too broadly"
       ],
@@ -311,7 +311,7 @@
         "The block runs in a new thread"
       ],
       "answerIndex": 1,
-      "explanation": "`__exit__` (and therefore cleanup) always runs after a `with` block — success or exception. This is why file/lock/connection management should use `with`.",
+      "explanation": "`__exit__` (and therefore cleanup) always runs after a `with` block \u2014 success or exception. This is why file/lock/connection management should use `with`.",
       "tags": [
         "context-manager"
       ]
@@ -374,7 +374,7 @@
     {
       "id": "pyeh-fc3",
       "front": "EAFP vs LBYL",
-      "back": "EAFP (Pythonic): try it, catch the exception. LBYL: check before you act. Prefer EAFP — less race-prone, often faster (one lookup instead of two).",
+      "back": "EAFP (Pythonic): try it, catch the exception. LBYL: check before you act. Prefer EAFP \u2014 less race-prone, often faster (one lookup instead of two).",
       "tags": [
         "best-practices"
       ]
@@ -382,7 +382,7 @@
     {
       "id": "pyeh-fc4",
       "front": "Exception chaining syntax",
-      "back": "`raise NewError('msg') from original_error` — sets `__cause__`, shows both in traceback. Always chain when re-raising to preserve root cause.",
+      "back": "`raise NewError('msg') from original_error` \u2014 sets `__cause__`, shows both in traceback. Always chain when re-raising to preserve root cause.",
       "tags": [
         "exception-chaining"
       ]
@@ -414,14 +414,14 @@
     {
       "id": "pyeh-fc8",
       "front": "__exit__ return value",
-      "back": "Return `True` to suppress the exception (swallow it). Return `False` or `None` to let it propagate. Usually return `False` — silently swallowing exceptions hides bugs.",
+      "back": "Return `True` to suppress the exception (swallow it). Return `False` or `None` to let it propagate. Usually return `False` \u2014 silently swallowing exceptions hides bugs.",
       "tags": [
         "context-manager"
       ]
     }
   ],
   "project": {
-    "brief": "Design the error handling strategy for a file-processing pipeline. The pipeline reads CSV files, validates rows, transforms data, and writes results. Errors can occur at: file open, CSV parsing, row validation, transformation, and write. Design: (1) a custom exception hierarchy for each failure type, (2) which exceptions to catch vs let propagate, (3) where to use context managers, (4) how to report errors without crashing the whole pipeline (process 1000 rows, collect errors, report at end). Think through each decision without writing working code — just map out the error flow.",
+    "brief": "Design the error handling strategy for a file-processing pipeline. The pipeline reads CSV files, validates rows, transforms data, and writes results. Errors can occur at: file open, CSV parsing, row validation, transformation, and write. Design: (1) a custom exception hierarchy for each failure type, (2) which exceptions to catch vs let propagate, (3) where to use context managers, (4) how to report errors without crashing the whole pipeline (process 1000 rows, collect errors, report at end). Think through each decision without writing working code \u2014 just map out the error flow.",
     "checklist": [
       {
         "id": "pyeh-p1",
@@ -435,7 +435,7 @@
       },
       {
         "id": "pyeh-p3",
-        "text": "Design the error collection strategy — catch per-row errors, accumulate, report at end",
+        "text": "Design the error collection strategy \u2014 catch per-row errors, accumulate, report at end",
         "weight": 20
       },
       {
@@ -450,10 +450,384 @@
       }
     ],
     "hints": [
-      "Think of a hierarchy: PipelineError → FileError, ParseError, ValidationError, TransformError, WriteError",
-      "File open and write both need `with open(...)` — context managers prevent resource leaks even on partial failure.",
+      "Think of a hierarchy: PipelineError \u2192 FileError, ParseError, ValidationError, TransformError, WriteError",
+      "File open and write both need `with open(...)` \u2014 context managers prevent resource leaks even on partial failure.",
       "For per-row error collection: catch ValidationError per row, append to an errors list, continue processing. Raise at the end if errors: raise PipelineError(f'{len(errors)} rows failed') from errors[0]",
       "Use exception chaining when wrapping lower-level errors: `raise ParseError('CSV malformed') from csv_exception`"
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Python. Your scratch directory is pre-seeded with Python sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Python Error Handling.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Python scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Python scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/python-lab",
+          "files": {
+            "app.py": "# Sample Python app\nimport sys\n\ndef greet(name):\n    print(f\"hello {name}\")\n\nif __name__ == \"__main__\":\n    greet(sys.argv[1] if len(sys.argv) > 1 else \"world\")\n# TODO: add tests\n",
+            "utils.py": "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n",
+            "tests.py": "def test_add():\n    assert add(2, 3) == 5\n# FIXME: more tests\n",
+            "requirements.txt": "requests==2.31.0\npytest==7.4.0\nfastapi==0.104.0\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/python-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/python-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `app.py`.",
+            "expectCommand": "stat\\s+.*app\\.py"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `app.py` with `file`.",
+            "expectCommand": "^file\\s+.*app\\.py"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/python-lab",
+          "files": {
+            "app.py": "# Sample Python app\nimport sys\n\ndef greet(name):\n    print(f\"hello {name}\")\n\nif __name__ == \"__main__\":\n    greet(sys.argv[1] if len(sys.argv) > 1 else \"world\")\n# TODO: add tests\n",
+            "utils.py": "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n",
+            "tests.py": "def test_add():\n    assert add(2, 3) == 5\n# FIXME: more tests\n",
+            "requirements.txt": "requests==2.31.0\npytest==7.4.0\nfastapi==0.104.0\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/python-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/python-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.py`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/python-lab/backup/log.py"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `app.py` to `backup/app.py.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/python-lab/backup/app.py.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.py` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/python-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/python-lab/backup/log.py"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/python-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Python Error Handling notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/python-lab",
+          "files": {
+            "app.py": "# Sample Python app\nimport sys\n\ndef greet(name):\n    print(f\"hello {name}\")\n\nif __name__ == \"__main__\":\n    greet(sys.argv[1] if len(sys.argv) > 1 else \"world\")\n# TODO: add tests\n",
+            "utils.py": "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n",
+            "tests.py": "def test_add():\n    assert add(2, 3) == 5\n# FIXME: more tests\n",
+            "requirements.txt": "requests==2.31.0\npytest==7.4.0\nfastapi==0.104.0\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `app.py` with `cat`.",
+            "expectCommand": "cat\\s+.*app\\.py"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `app.py` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*app\\.py"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `app.py` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*app\\.py"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `app.py` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*app\\.py"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `app.py` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*app\\.py"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Python` in `app.py`.",
+            "expectCommand": "grep\\s+.*Python.*app\\.py"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `python` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Python` in `app.py` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Python"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Python Error Handling files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/python-lab",
+          "files": {
+            "app.py": "# Sample Python app\nimport sys\n\ndef greet(name):\n    print(f\"hello {name}\")\n\nif __name__ == \"__main__\":\n    greet(sys.argv[1] if len(sys.argv) > 1 else \"world\")\n# TODO: add tests\n",
+            "utils.py": "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n",
+            "tests.py": "def test_add():\n    assert add(2, 3) == 5\n# FIXME: more tests\n",
+            "requirements.txt": "requests==2.31.0\npytest==7.4.0\nfastapi==0.104.0\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Python practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/python-lab/note.txt",
+              "matches": "Python"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/python-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat app.py` into `grep Python`.",
+            "expectCommand": "cat\\s+.*app\\.py\\s*\\|\\s*grep\\s+.*Python"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat app.py | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*app\\.py.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `app.py` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*app\\.py.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Python` with DONE in `app.py`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Python/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Python Error Handling \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/python-lab",
+          "files": {
+            "app.py": "# Sample Python app\nimport sys\n\ndef greet(name):\n    print(f\"hello {name}\")\n\nif __name__ == \"__main__\":\n    greet(sys.argv[1] if len(sys.argv) > 1 else \"world\")\n# TODO: add tests\n",
+            "utils.py": "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n",
+            "tests.py": "def test_add():\n    assert add(2, 3) == 5\n# FIXME: more tests\n",
+            "requirements.txt": "requests==2.31.0\npytest==7.4.0\nfastapi==0.104.0\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/python-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/python-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `app.py` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*app\\.py"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/python-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.py` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.py"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

@@ -7,7 +7,7 @@
   "prereqs": [
     "angular-services-di"
   ],
-  "guide": "# Angular Routing\n\nAngular Router maps URL paths to components — first-match wins from top to bottom. Think of the routes array as a priority-ordered table: Angular walks it until a path matches, then renders that component into the `<router-outlet>`.\n\n```\nURL: /admin/users/42\n  ↓\nRoutes table (top-to-bottom, first match)\n  { path: '' }         ✗ no match\n  { path: 'about' }    ✗ no match\n  { path: 'admin',     ✓  (lazy module loaded)\n    children: [\n      { path: 'users/:id' } ✓  ProductDetail rendered\n    ]\n  }\n  { path: '**' }       ← never reached (MUST be last)\n```\n\n## Route Config\n```typescript\nexport const routes: Routes = [\n  { path: '',           component: HomeComponent },\n  { path: 'products/:id', component: ProductDetailComponent },\n  { path: 'admin', canActivate: [authGuard],\n    loadChildren: () => import('./admin/admin.routes').then(m => m.adminRoutes) },\n  { path: '**', component: NotFoundComponent }  // MUST be last\n];\n```\n\n## Lazy Loading\n```typescript\n{ path: 'dashboard', loadComponent: () =>\n    import('./dashboard.component').then(m => m.DashboardComponent) }\n```\n\n## Functional Guards (Angular 14+)\n```typescript\nexport const authGuard: CanActivateFn = (route, state) => {\n  const auth = inject(AuthService);\n  return auth.isLoggedIn()\n    ? true\n    : inject(Router).createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });\n};\n```\n\n## Reading Route Params\n```typescript\n// One-time (snapshot):\nconst id = this.route.snapshot.paramMap.get('id');\n// Reactive (same component, different params):\nthis.route.paramMap.pipe(map(p => p.get('id')))\n```\n\n```\nsnapshot frozen at init time\n  /product/1 → component created → snapshot.id = '1'\n  user clicks /product/2:\n    Angular reuses component (no destroy)\n    snapshot still = '1'  ← BUG\n  Solution: subscribe to paramMap Observable\n```\n\n## Resolvers\n```typescript\nexport const productResolver: ResolveFn<Product> = (route) =>\n  inject(ProductService).getProduct(route.paramMap.get('id')!);\n// Route: { resolve: { product: productResolver } }\n// Component: inject(ActivatedRoute).snapshot.data['product']\n```\n\n## withPreloading\n```typescript\nprovideRouter(routes, withPreloading(PreloadAllModules))\n// Loads lazy modules in background after initial load\n// Custom strategy: implement PreloadingStrategy interface\n```\n\n## Common Pitfalls\n- `**` wildcard must be LAST.\n- Guard returning `false` shows blank page — always return a UrlTree for redirect.\n- Use `route.paramMap` Observable when same component navigates to different params.\n- Child routes render in the PARENT component's `<router-outlet>`.\n- NgModule apps: `RouterModule.forRoot(routes)`. Standalone: `provideRouter(routes)` in bootstrapApplication.\n- `pathMatch: 'full'` required for empty path + redirectTo, otherwise `/` matches every URL.\n- `RouterModule.forRoot` in a lazy module creates a second Router instance — only use `forChild` in feature modules.\n\n## Named Router Outlets\n```typescript\n// Template:\n<router-outlet></router-outlet>               // primary\n<router-outlet name=\"sidebar\"></router-outlet> // secondary\n\n// Navigate:\nrouter.navigate([{ outlets: { sidebar: ['help'] } }]);\n```\n\n## Query Params vs Route Params\n```typescript\n// /products?sort=price&dir=asc\nroute.queryParamMap.subscribe(p => p.get('sort'));  // 'price'\n\n// /products/:id  →  /products/42\nroute.paramMap.subscribe(p => p.get('id'));  // '42'\n\n// Fragment /products#reviews\nroute.fragment.subscribe(f => f);  // 'reviews'\n```\n",
+  "guide": "# Angular Routing\n\nAngular Router maps URL paths to components \u2014 first-match wins from top to bottom. Think of the routes array as a priority-ordered table: Angular walks it until a path matches, then renders that component into the `<router-outlet>`.\n\n```\nURL: /admin/users/42\n  \u2193\nRoutes table (top-to-bottom, first match)\n  { path: '' }         \u2717 no match\n  { path: 'about' }    \u2717 no match\n  { path: 'admin',     \u2713  (lazy module loaded)\n    children: [\n      { path: 'users/:id' } \u2713  ProductDetail rendered\n    ]\n  }\n  { path: '**' }       \u2190 never reached (MUST be last)\n```\n\n## Route Config\n```typescript\nexport const routes: Routes = [\n  { path: '',           component: HomeComponent },\n  { path: 'products/:id', component: ProductDetailComponent },\n  { path: 'admin', canActivate: [authGuard],\n    loadChildren: () => import('./admin/admin.routes').then(m => m.adminRoutes) },\n  { path: '**', component: NotFoundComponent }  // MUST be last\n];\n```\n\n## Lazy Loading\n```typescript\n{ path: 'dashboard', loadComponent: () =>\n    import('./dashboard.component').then(m => m.DashboardComponent) }\n```\n\n## Functional Guards (Angular 14+)\n```typescript\nexport const authGuard: CanActivateFn = (route, state) => {\n  const auth = inject(AuthService);\n  return auth.isLoggedIn()\n    ? true\n    : inject(Router).createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });\n};\n```\n\n## Reading Route Params\n```typescript\n// One-time (snapshot):\nconst id = this.route.snapshot.paramMap.get('id');\n// Reactive (same component, different params):\nthis.route.paramMap.pipe(map(p => p.get('id')))\n```\n\n```\nsnapshot frozen at init time\n  /product/1 \u2192 component created \u2192 snapshot.id = '1'\n  user clicks /product/2:\n    Angular reuses component (no destroy)\n    snapshot still = '1'  \u2190 BUG\n  Solution: subscribe to paramMap Observable\n```\n\n## Resolvers\n```typescript\nexport const productResolver: ResolveFn<Product> = (route) =>\n  inject(ProductService).getProduct(route.paramMap.get('id')!);\n// Route: { resolve: { product: productResolver } }\n// Component: inject(ActivatedRoute).snapshot.data['product']\n```\n\n## withPreloading\n```typescript\nprovideRouter(routes, withPreloading(PreloadAllModules))\n// Loads lazy modules in background after initial load\n// Custom strategy: implement PreloadingStrategy interface\n```\n\n## Common Pitfalls\n- `**` wildcard must be LAST.\n- Guard returning `false` shows blank page \u2014 always return a UrlTree for redirect.\n- Use `route.paramMap` Observable when same component navigates to different params.\n- Child routes render in the PARENT component's `<router-outlet>`.\n- NgModule apps: `RouterModule.forRoot(routes)`. Standalone: `provideRouter(routes)` in bootstrapApplication.\n- `pathMatch: 'full'` required for empty path + redirectTo, otherwise `/` matches every URL.\n- `RouterModule.forRoot` in a lazy module creates a second Router instance \u2014 only use `forChild` in feature modules.\n\n## Named Router Outlets\n```typescript\n// Template:\n<router-outlet></router-outlet>               // primary\n<router-outlet name=\"sidebar\"></router-outlet> // secondary\n\n// Navigate:\nrouter.navigate([{ outlets: { sidebar: ['help'] } }]);\n```\n\n## Query Params vs Route Params\n```typescript\n// /products?sort=price&dir=asc\nroute.queryParamMap.subscribe(p => p.get('sort'));  // 'price'\n\n// /products/:id  \u2192  /products/42\nroute.paramMap.subscribe(p => p.get('id'));  // '42'\n\n// Fragment /products#reviews\nroute.fragment.subscribe(f => f);  // 'reviews'\n```\n",
   "questions": [
     {
       "id": "aro-q1",
@@ -15,7 +15,7 @@
       "prompt": "Why must `{ path: '**' }` be last?",
       "choices": [
         "TypeScript requirement",
-        "Angular matches top-to-bottom — wildcard first catches all URLs",
+        "Angular matches top-to-bottom \u2014 wildcard first catches all URLs",
         "Optional",
         "Wildcards deprecated"
       ],
@@ -31,7 +31,7 @@
       "prompt": "Main benefit of lazy-loaded routes?",
       "choices": [
         "Cache busting",
-        "Smaller initial bundle — route code downloads on first visit",
+        "Smaller initial bundle \u2014 route code downloads on first visit",
         "Faster requests",
         "Enables guards"
       ],
@@ -66,7 +66,7 @@
       "choices": [
         "Redirects to home",
         "Destroys component",
-        "Blocks navigation — page stays blank unless redirected",
+        "Blocks navigation \u2014 page stays blank unless redirected",
         "Logs warning"
       ],
       "answerIndex": 2,
@@ -98,7 +98,7 @@
       "prompt": "Route Resolver purpose?",
       "choices": [
         "Guards access",
-        "Pre-fetches data before component activates — available synchronously in snapshot.data",
+        "Pre-fetches data before component activates \u2014 available synchronously in snapshot.data",
         "Type-checks params",
         "Handles 404"
       ],
@@ -237,10 +237,10 @@
       "prompt": "User navigates from /products/1 to /products/2. Component stays alive. What is the snapshot id?",
       "code": "// component constructor:\nconst id = this.route.snapshot.paramMap.get('id');\nconsole.log(id); // navigation to /products/2 just happened",
       "choices": [
-        "'2' — snapshot updates on navigation",
-        "'1' — snapshot frozen at component creation time",
+        "'2' \u2014 snapshot updates on navigation",
+        "'1' \u2014 snapshot frozen at component creation time",
         "null",
-        "Throws — component was destroyed"
+        "Throws \u2014 component was destroyed"
       ],
       "answerIndex": 1,
       "explanation": "snapshot is taken once at component activation. If Angular reuses the component for a new param, snapshot is stale. Subscribe to paramMap Observable instead.",
@@ -263,7 +263,7 @@
         0,
         2
       ],
-      "explanation": "Resolvers pre-fetch data (guaranteed available in snapshot.data). They do NOT guard access — that's canActivate. They can cancel by returning EMPTY.",
+      "explanation": "Resolvers pre-fetch data (guaranteed available in snapshot.data). They do NOT guard access \u2014 that's canActivate. They can cancel by returning EMPTY.",
       "tags": [
         "routing",
         "resolver"
@@ -275,7 +275,7 @@
       "prompt": "canActivateChild guard fires:",
       "choices": [
         "When parent route activates",
-        "Before any child route of the parent activates — protecting an entire section",
+        "Before any child route of the parent activates \u2014 protecting an entire section",
         "Same as canActivate on every child",
         "Only on lazy-loaded children"
       ],
@@ -294,7 +294,7 @@
         "/user/userId/details (literal)",
         "/user/{userId}/details",
         "/user/42/details (if userId = 42)",
-        "Error — use routerLink as string"
+        "Error \u2014 use routerLink as string"
       ],
       "answerIndex": 2,
       "explanation": "Array syntax: each element is a path segment. Variables are interpolated. Result: /user/42/details.",
@@ -348,7 +348,7 @@
         "forChild for lazy modules only"
       ],
       "answerIndex": 1,
-      "explanation": "forRoot creates the singleton Router + directive providers. forChild adds routes to the existing router. Calling forRoot in a lazy module creates a second Router — breaks app.",
+      "explanation": "forRoot creates the singleton Router + directive providers. forChild adds routes to the existing router. Calling forRoot in a lazy module creates a second Router \u2014 breaks app.",
       "tags": [
         "routing"
       ]
@@ -417,7 +417,7 @@
     {
       "id": "aro-fc8",
       "front": "canMatch vs canActivate",
-      "back": "canActivate: blocks after route matched. canMatch: fires before matching — false makes Angular skip to next route definition. Enables role-partitioned route tables.",
+      "back": "canActivate: blocks after route matched. canMatch: fires before matching \u2014 false makes Angular skip to next route definition. Enables role-partitioned route tables.",
       "tags": [
         "routing",
         "guards"
@@ -457,6 +457,375 @@
       "Functional guard: CanActivateFn = (route, state) => inject(Auth).isLoggedIn() ? true : inject(Router).createUrlTree(['/login', ...])",
       "returnUrl: after login use this.router.navigateByUrl(route.queryParams['returnUrl']) to restore destination.",
       "Routes file (not module): export const taskRoutes: Routes = [...]. loadChildren: () => import('./task.routes').then(m => m.taskRoutes)."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Angular. Your scratch directory is pre-seeded with Angular sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Angular Routing.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Angular scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Angular scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/angular-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/angular-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `app.component.ts`.",
+            "expectCommand": "stat\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `app.component.ts` with `file`.",
+            "expectCommand": "^file\\s+.*app\\.component\\.ts"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/angular-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/angular-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.ts`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/angular-lab/backup/log.ts"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `app.component.ts` to `backup/app.component.ts.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/angular-lab/backup/app.component.ts.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.ts` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/angular-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/angular-lab/backup/log.ts"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/angular-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Angular Routing notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `app.component.ts` with `cat`.",
+            "expectCommand": "cat\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `app.component.ts` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `app.component.ts` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `app.component.ts` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `app.component.ts` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Angular` in `app.component.ts`.",
+            "expectCommand": "grep\\s+.*Angular.*app\\.component\\.ts"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `angular` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Angular` in `app.component.ts` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Angular"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Angular Routing files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Angular practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/angular-lab/note.txt",
+              "matches": "Angular"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/angular-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat app.component.ts` into `grep Angular`.",
+            "expectCommand": "cat\\s+.*app\\.component\\.ts\\s*\\|\\s*grep\\s+.*Angular"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat app.component.ts | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*app\\.component\\.ts.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `app.component.ts` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*app\\.component\\.ts.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Angular` with DONE in `app.component.ts`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Angular/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Angular Routing \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/angular-lab",
+          "files": {
+            "app.component.ts": "@Component({ selector: \"app-root\", template: `<h1>{{title}}</h1>` })\nexport class AppComponent { title = \"demo\"; }\n// TODO: signals\n",
+            "main.ts": "import { bootstrapApplication } from \"@angular/platform-browser\"\nimport { AppComponent } from \"./app.component\"\nbootstrapApplication(AppComponent)\n",
+            "app.routes.ts": "export const routes = [{ path: \"\", component: HomeComponent }]\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/angular-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/angular-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `app.component.ts` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*app\\.component\\.ts"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/angular-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.ts` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.ts"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

@@ -7,7 +7,7 @@
   "prereqs": [
     "websockets"
   ],
-  "guide": "# Long Polling and HTTP Push Techniques\n\nWhen real-time server→client updates are needed, several patterns exist without WebSockets.\n\n## The Polling Problem\n\n```\nShort Polling (bad):\n  Client: GET /events → Server: 200 (no new events)  ← wasted request\n  (repeat every N seconds)\n  Cost: many requests, high latency, wasted bandwidth\n\nLong Polling (better):\n  Client: GET /events → Server: [HOLDS response until event]\n  Server: 200 { event: \"message\" }  ← returns when event available\n  Client: immediately sends new GET /events\n```\n\n## Long Polling Mechanics\n\n```\n1. Client sends request to /events\n2. Server checks for new events:\n   - If events available: respond immediately with 200\n   - If no events: hold connection open (wait up to 30s)\n3. When event occurs OR timeout: respond to client\n4. Client processes response and immediately opens new request\n5. Server also includes a timeout/empty response so client retries\n\nThis creates the impression of \"push\" — latency = time to event\n```\n\n## Server-Sent Events (SSE) — Modern Alternative\n\n```\nGET /events HTTP/1.1\nAccept: text/event-stream\n\nHTTP/1.1 200 OK\nContent-Type: text/event-stream\nCache-Control: no-cache\n\ndata: { \"type\": \"message\", \"text\": \"Hello\" }\n\ndata: { \"type\": \"update\", \"count\": 42 }\n                                    ← connection stays open; server can push any time\n\nid: 123                             ← client can resume from this ID if reconnected\nevent: custom-type                  ← named event types\n```\n\n**SSE advantages:**\n- Standard HTTP — no special server setup\n- Auto-reconnect built into browser EventSource API\n- Works over HTTP/2 with multiplexing\n- Simpler than WebSocket for one-way push\n\n## JavaScript Examples\n\n```javascript\n// Long polling\nasync function longPoll() {\n  try {\n    const res = await fetch('/events?lastId=' + lastId, { signal: controller.signal });\n    const data = await res.json();\n    process(data);\n  } catch(e) {\n    await sleep(2000);  // backoff on error\n  }\n  longPoll();  // immediately re-poll\n}\n\n// SSE\nconst source = new EventSource('/events');\nsource.onmessage = (e) => console.log(JSON.parse(e.data));\nsource.onerror   = (e) => console.error('SSE error', e);\n// Auto-reconnects on disconnect\n```\n\n## Comparison Table\n\n| Technique | Latency | Complexity | Direction | Protocol |\n|---|---|---|---|---|\n| Short Poll | High | Low | Any | HTTP |\n| Long Poll | Low-med | Med | Any | HTTP |\n| SSE | Low | Low | Server→Client | HTTP |\n| WebSocket | Very Low | High | Bidirectional | WS |\n\n## Common Pitfalls\n- **Long polling server resource exhaustion** — holding many open connections ties up threads/memory. Use an event-loop server (Node.js, async Python).\n- **Not handling SSE reconnection with last event ID** — include `id:` field so client can use `Last-Event-ID` header on reconnect to avoid missed events.\n- **SSE over HTTP/1.1 browser limits** — browsers allow max 6 connections per domain over HTTP/1.1. Multiple SSE tabs saturate this. HTTP/2 multiplexes everything on one connection.\n",
+  "guide": "# Long Polling and HTTP Push Techniques\n\nWhen real-time server\u2192client updates are needed, several patterns exist without WebSockets.\n\n## The Polling Problem\n\n```\nShort Polling (bad):\n  Client: GET /events \u2192 Server: 200 (no new events)  \u2190 wasted request\n  (repeat every N seconds)\n  Cost: many requests, high latency, wasted bandwidth\n\nLong Polling (better):\n  Client: GET /events \u2192 Server: [HOLDS response until event]\n  Server: 200 { event: \"message\" }  \u2190 returns when event available\n  Client: immediately sends new GET /events\n```\n\n## Long Polling Mechanics\n\n```\n1. Client sends request to /events\n2. Server checks for new events:\n   - If events available: respond immediately with 200\n   - If no events: hold connection open (wait up to 30s)\n3. When event occurs OR timeout: respond to client\n4. Client processes response and immediately opens new request\n5. Server also includes a timeout/empty response so client retries\n\nThis creates the impression of \"push\" \u2014 latency = time to event\n```\n\n## Server-Sent Events (SSE) \u2014 Modern Alternative\n\n```\nGET /events HTTP/1.1\nAccept: text/event-stream\n\nHTTP/1.1 200 OK\nContent-Type: text/event-stream\nCache-Control: no-cache\n\ndata: { \"type\": \"message\", \"text\": \"Hello\" }\n\ndata: { \"type\": \"update\", \"count\": 42 }\n                                    \u2190 connection stays open; server can push any time\n\nid: 123                             \u2190 client can resume from this ID if reconnected\nevent: custom-type                  \u2190 named event types\n```\n\n**SSE advantages:**\n- Standard HTTP \u2014 no special server setup\n- Auto-reconnect built into browser EventSource API\n- Works over HTTP/2 with multiplexing\n- Simpler than WebSocket for one-way push\n\n## JavaScript Examples\n\n```javascript\n// Long polling\nasync function longPoll() {\n  try {\n    const res = await fetch('/events?lastId=' + lastId, { signal: controller.signal });\n    const data = await res.json();\n    process(data);\n  } catch(e) {\n    await sleep(2000);  // backoff on error\n  }\n  longPoll();  // immediately re-poll\n}\n\n// SSE\nconst source = new EventSource('/events');\nsource.onmessage = (e) => console.log(JSON.parse(e.data));\nsource.onerror   = (e) => console.error('SSE error', e);\n// Auto-reconnects on disconnect\n```\n\n## Comparison Table\n\n| Technique | Latency | Complexity | Direction | Protocol |\n|---|---|---|---|---|\n| Short Poll | High | Low | Any | HTTP |\n| Long Poll | Low-med | Med | Any | HTTP |\n| SSE | Low | Low | Server\u2192Client | HTTP |\n| WebSocket | Very Low | High | Bidirectional | WS |\n\n## Common Pitfalls\n- **Long polling server resource exhaustion** \u2014 holding many open connections ties up threads/memory. Use an event-loop server (Node.js, async Python).\n- **Not handling SSE reconnection with last event ID** \u2014 include `id:` field so client can use `Last-Event-ID` header on reconnect to avoid missed events.\n- **SSE over HTTP/1.1 browser limits** \u2014 browsers allow max 6 connections per domain over HTTP/1.1. Multiple SSE tabs saturate this. HTTP/2 multiplexes everything on one connection.\n",
   "questions": [
     {
       "id": "lp-q1",
@@ -15,12 +15,12 @@
       "prompt": "How does long polling differ from short polling?",
       "choices": [
         "Long polling uses WebSocket under the hood",
-        "Long polling: server holds the request open until data is available (then responds). Short polling: server responds immediately whether or not there's data — resulting in many empty responses",
+        "Long polling: server holds the request open until data is available (then responds). Short polling: server responds immediately whether or not there's data \u2014 resulting in many empty responses",
         "Long polling uses UDP",
         "Long polling requires server push support"
       ],
       "answerIndex": 1,
-      "explanation": "Short polling: constant empty responses waste bandwidth. Long polling: server delays the response until an event occurs or a timeout. Client immediately re-requests — net effect is near-real-time with fewer wasted requests.",
+      "explanation": "Short polling: constant empty responses waste bandwidth. Long polling: server delays the response until an event occurs or a timeout. Client immediately re-requests \u2014 net effect is near-real-time with fewer wasted requests.",
       "tags": [
         "long-polling"
       ]
@@ -31,7 +31,7 @@
       "prompt": "SSE vs WebSocket for a stock ticker (server pushes prices, no client messages needed)?",
       "choices": [
         "WebSocket always",
-        "SSE — simpler, HTTP-based, built-in auto-reconnect, sufficient for one-way server→client push",
+        "SSE \u2014 simpler, HTTP-based, built-in auto-reconnect, sufficient for one-way server\u2192client push",
         "They are equivalent",
         "Long polling"
       ],
@@ -54,7 +54,7 @@
         "HTTP/1.1 doesn't support streaming"
       ],
       "answerIndex": 1,
-      "explanation": "HTTP/1.1 browser limit: 6 connections/domain. 6 tabs with SSE = all connections used. HTTP/2 solves this — all SSE streams share one multiplexed TCP connection.",
+      "explanation": "HTTP/1.1 browser limit: 6 connections/domain. 6 tabs with SSE = all connections used. HTTP/2 solves this \u2014 all SSE streams share one multiplexed TCP connection.",
       "tags": [
         "SSE",
         "HTTP/2"
@@ -66,7 +66,7 @@
       "prompt": "What is the main advantage of long polling over short polling?",
       "choices": [
         "It uses less CPU on client",
-        "Server holds the request until data is available — client gets near-real-time updates without empty responses, reducing wasted API calls",
+        "Server holds the request until data is available \u2014 client gets near-real-time updates without empty responses, reducing wasted API calls",
         "It is bidirectional",
         "It uses less bandwidth always"
       ],
@@ -100,12 +100,12 @@
       "prompt": "What server resource does long polling use that short polling doesn't?",
       "choices": [
         "More CPU",
-        "Server thread or connection slot held open while waiting — at 10,000 concurrent long-poll clients, 10,000 server threads/connections are occupied (C10K problem)",
+        "Server thread or connection slot held open while waiting \u2014 at 10,000 concurrent long-poll clients, 10,000 server threads/connections are occupied (C10K problem)",
         "More disk I/O",
         "More network bandwidth"
       ],
       "answerIndex": 1,
-      "explanation": "Long poll holds a connection open. At scale: 10K clients = 10K open connections. Traditional thread-per-connection: 10K threads = high memory. Async I/O (Node.js, Nginx, async Java) handles this well — connections are cheap, IO is async. WebSocket is similar but more efficient for high-frequency updates.",
+      "explanation": "Long poll holds a connection open. At scale: 10K clients = 10K open connections. Traditional thread-per-connection: 10K threads = high memory. Async I/O (Node.js, Nginx, async Java) handles this well \u2014 connections are cheap, IO is async. WebSocket is similar but more efficient for high-frequency updates.",
       "tags": [
         "long-polling",
         "scalability",
@@ -136,7 +136,7 @@
       "prompt": "What HTTP timeout can break long polling?",
       "choices": [
         "SSL handshake timeout",
-        "Network proxy or load balancer timeout — if request sits open longer than proxy's idle timeout (e.g., 60s), connection is closed. Server must respond within timeout.",
+        "Network proxy or load balancer timeout \u2014 if request sits open longer than proxy's idle timeout (e.g., 60s), connection is closed. Server must respond within timeout.",
         "DNS timeout",
         "TCP keepalive timeout"
       ],
@@ -208,7 +208,7 @@
       "prompt": "What is 'Comet' in web development history?",
       "choices": [
         "A JavaScript framework",
-        "A web programming model from ~2006-2010 enabling server push via long polling and streaming techniques — the predecessor to WebSocket",
+        "A web programming model from ~2006-2010 enabling server push via long polling and streaming techniques \u2014 the predecessor to WebSocket",
         "A CSS animation library",
         "A database driver"
       ],
@@ -281,7 +281,7 @@
       "choices": [
         "Short polling",
         "GraphQL subscriptions only",
-        "Server-Sent Events (SSE) for one-way push or WebSocket for bidirectional — both more efficient than long polling",
+        "Server-Sent Events (SSE) for one-way push or WebSocket for bidirectional \u2014 both more efficient than long polling",
         "REST callbacks"
       ],
       "answerIndex": 2,
@@ -300,7 +300,7 @@
       "choices": [
         "POST",
         "PUT",
-        "GET — long poll is a read operation. Client fetches updates. Server responds when updates are available or timeout occurs.",
+        "GET \u2014 long poll is a read operation. Client fetches updates. Server responds when updates are available or timeout occurs.",
         "OPTIONS"
       ],
       "answerIndex": 2,
@@ -334,7 +334,7 @@
       "prompt": "What does the server return when no new data is available after the max wait in long polling?",
       "choices": [
         "503 Service Unavailable",
-        "HTTP 200 with empty body or 204 No Content — signals 'no new data yet', client reconnects immediately",
+        "HTTP 200 with empty body or 204 No Content \u2014 signals 'no new data yet', client reconnects immediately",
         "426 Upgrade Required",
         "408 Request Timeout"
       ],
@@ -368,7 +368,7 @@
     {
       "id": "lp-fc1",
       "front": "Long polling pattern",
-      "back": "Client requests → server HOLDS until event/timeout → responds → client immediately re-requests. Near-real-time with HTTP. Resource-intensive (holding connections). Use event-loop servers (Node.js).",
+      "back": "Client requests \u2192 server HOLDS until event/timeout \u2192 responds \u2192 client immediately re-requests. Near-real-time with HTTP. Resource-intensive (holding connections). Use event-loop servers (Node.js).",
       "tags": [
         "long-polling"
       ]
@@ -376,7 +376,7 @@
     {
       "id": "lp-fc2",
       "front": "SSE (Server-Sent Events)",
-      "back": "Content-Type: text/event-stream. Server pushes 'data: ...\\n\\n' lines. Auto-reconnects via EventSource. Resumable via id + Last-Event-ID. One-way server→client. Simple, HTTP-native.",
+      "back": "Content-Type: text/event-stream. Server pushes 'data: ...\\n\\n' lines. Auto-reconnects via EventSource. Resumable via id + Last-Event-ID. One-way server\u2192client. Simple, HTTP-native.",
       "tags": [
         "SSE"
       ]
@@ -384,7 +384,7 @@
     {
       "id": "lp-fc3",
       "front": "Choosing push mechanism",
-      "back": "Short poll: simple/rare. Long poll: legacy, broad compat. SSE: server→client push, simple, HTTP/2 friendly. WebSocket: bidirectional, real-time, gaming/chat.",
+      "back": "Short poll: simple/rare. Long poll: legacy, broad compat. SSE: server\u2192client push, simple, HTTP/2 friendly. WebSocket: bidirectional, real-time, gaming/chat.",
       "tags": [
         "long-polling",
         "SSE"
@@ -473,6 +473,375 @@
       "Start with the problem. What pain does Long Polling vs Short Polling remove?",
       "Configuration: think timeouts, retries, consistency levels, batch sizes.",
       "Monitoring: error_rate, p50/p99 latency, queue_depth, saturation are starting points."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Networking. Your scratch directory is pre-seeded with Networking sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Long Polling vs Short Polling.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Networking scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Networking scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/net-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `nginx.conf`.",
+            "expectCommand": "stat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `nginx.conf` with `file`.",
+            "expectCommand": "^file\\s+.*nginx\\.conf"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/net-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.conf`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/log.conf"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `nginx.conf` to `backup/nginx.conf.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/nginx.conf.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.conf` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/net-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/net-lab/backup/log.conf"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/net-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Long Polling vs Short Polling notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `nginx.conf` with `cat`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `nginx.conf` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `nginx.conf` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `nginx.conf` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `nginx.conf` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Long` in `nginx.conf`.",
+            "expectCommand": "grep\\s+.*Long.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `long` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Long` in `nginx.conf` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Long"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Long Polling vs Short Polling files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Networking practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "Networking"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat nginx.conf` into `grep Long`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf\\s*\\|\\s*grep\\s+.*Long"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat nginx.conf | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `nginx.conf` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Long` with DONE in `nginx.conf`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Long/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Long Polling vs Short Polling \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/net-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/net-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `nginx.conf` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/net-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.conf` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.conf"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

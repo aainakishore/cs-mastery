@@ -3,11 +3,11 @@
   "unit": 3,
   "order": 22,
   "title": "TypeScript Generics",
-  "summary": "Generic functions, interfaces, and classes — writing type-safe code that works across many types without losing specificity.",
+  "summary": "Generic functions, interfaces, and classes \u2014 writing type-safe code that works across many types without losing specificity.",
   "prereqs": [
     "ts-interfaces-types"
   ],
-  "guide": "# TypeScript Generics\n\nGenerics are **type parameters** — placeholders that get filled in when you use a function or class. The mental model: a generic is like a variable, but for types instead of values. When you call `identity<string>('hello')`, TypeScript replaces every `T` with `string` and checks accordingly.\n\n```\nGeneric function call flow:\n\nfunction identity<T>(x: T): T  ← T is a type variable\n                   ▲\n                   │  filled in at the call site\nidentity<string>('hello')      ← T = string\nidentity<number>(42)           ← T = number\nidentity('hello')              ← T inferred = string (no annotation needed)\n\n  Result type = T = whatever was passed in\n  No any, no loss of type info\n```\n\n## Why generics beat `any`\n\n```ts\n// With any — loses type information\nfunction first_any(arr: any[]): any {\n  return arr[0];\n}\nconst x = first_any([1, 2, 3]);  // x is 'any' — TS knows nothing\nx.toUpperCase();                 // ✓ compiles but crashes at runtime\n\n// With generic — preserves type\nfunction first<T>(arr: T[]): T {\n  return arr[0];\n}\nconst y = first([1, 2, 3]);      // y is 'number'\ny.toUpperCase();                 // ✗ Error — number has no toUpperCase\n```\n\n## Generic Functions\n\n```ts\n// Basic — one type param\nfunction wrap<T>(value: T): { value: T } {\n  return { value };\n}\n\n// Multiple type params\nfunction pair<A, B>(a: A, b: B): [A, B] {\n  return [a, b];\n}\nconst p = pair('hello', 42);  // [string, number]\n\n// Arrow function syntax\nconst identity = <T>(x: T): T => x;\n\n// In .tsx files, disambiguate from JSX:\nconst identity = <T,>(x: T): T => x;  // trailing comma avoids JSX confusion\n```\n\n## Generic Interfaces and Types\n\n```ts\n// Generic interface\ninterface Box<T> {\n  value: T;\n  transform: (x: T) => T;\n}\n\nconst numBox: Box<number> = {\n  value: 42,\n  transform: x => x * 2,\n};\n\n// Generic type alias — common for data structures\ntype Result<T, E = Error> = \n  | { ok: true;  value: T }\n  | { ok: false; error: E };\n\nfunction divide(a: number, b: number): Result<number> {\n  if (b === 0) return { ok: false, error: new Error('divide by zero') };\n  return { ok: true, value: a / b };\n}\n```\n\n## Generic Classes\n\n```ts\nclass Stack<T> {\n  private items: T[] = [];\n\n  push(item: T): void {\n    this.items.push(item);\n  }\n\n  pop(): T | undefined {\n    return this.items.pop();\n  }\n\n  peek(): T | undefined {\n    return this.items[this.items.length - 1];\n  }\n\n  get size(): number {\n    return this.items.length;\n  }\n}\n\nconst numStack = new Stack<number>();\nnumStack.push(1);\nnumStack.push(2);\nconst top = numStack.peek();  // type: number | undefined\n```\n\n## Constraints — `extends` on type parameters\n\nConstraints tell TypeScript: 'T can be any type, but it must have at least these fields.'\n\n```\nConstraint mental model:\n\nfunction getLength<T extends { length: number }>(x: T): number\n                      ▲\n                      │ T must have a .length property\n\ngetLength([1, 2, 3]);     // T = number[]    ✓ arrays have .length\ngetLength('hello');        // T = string      ✓ strings have .length\ngetLength({ length: 5 }); // T = {length:5}  ✓ has .length\ngetLength(42);             // ✗ Error — number has no .length\n```\n\n```ts\n// Constraint: T must be an object\nfunction clone<T extends object>(obj: T): T {\n  return { ...obj } as T;\n}\n\n// Constraint: K must be a key of T\nfunction getProperty<T, K extends keyof T>(obj: T, key: K): T[K] {\n  return obj[key];\n}\n\nconst user = { name: 'Alice', age: 30 };\nconst name = getProperty(user, 'name');  // type: string\nconst age  = getProperty(user, 'age');   // type: number\ngetProperty(user, 'email');              // ✗ Error — 'email' not in typeof user\n```\n\n## `keyof` and Indexed Access Types\n\n```ts\ninterface User { name: string; age: number; email: string; }\n\ntype UserKey = keyof User;        // 'name' | 'age' | 'email'\ntype NameType = User['name'];     // string  (indexed access)\ntype AgeType  = User['age'];      // number\n\n// Dynamic indexed access with generic\ntype ValueOf<T, K extends keyof T> = T[K];\ntype EmailType = ValueOf<User, 'email'>;  // string\n```\n\n```\nkeyof mental model:\n\ninterface User\n  │\n  ├── name: string    → 'name'\n  ├── age: number     → 'age'\n  └── email: string   → 'email'\n\nkeyof User = 'name' | 'age' | 'email'   ← union of all property name literals\n\nUser['name'] = string                    ← type of User.name property\n```\n\n## Default Type Parameters\n\n```ts\n// Default: if no type arg given, use Error\ntype Result<T, E = Error> = \n  | { ok: true; value: T }\n  | { ok: false; error: E };\n\ntype StringResult = Result<string>;        // E defaults to Error\ntype CustomResult = Result<string, string>; // E is string\n```\n\n## Generic Complexity Cheatsheet\n\n| Pattern | Syntax | When to use |\n|---|---|---|\n| Basic | `<T>` | Single input/output type |\n| Multi | `<A, B>` | Pair or transform functions |\n| Constrained | `<T extends X>` | Require a minimum shape |\n| Key constraint | `K extends keyof T` | Type-safe property access |\n| Default | `<T, E = Error>` | Optional second type with fallback |\n| Indexed access | `T[K]` | Look up property type dynamically |\n\n## Common Pitfalls\n- Overusing generics when `any` would be clearer — not every function needs a type parameter\n- Forgetting the trailing comma in `.tsx` files: `<T,>` to avoid JSX parsing ambiguity\n- Constraining too loosely (`<T extends object>`) vs. too tightly (`<T extends User>`)\n- Assuming `T extends string` means T IS string — T could be a string literal type`'hello'`\n- Using `as T` to force-cast instead of properly constraining — defeats the purpose\n\n## Connections\n- **ts-utility-types** — Partial, Pick, Omit are all generic types\n- **ts-advanced-types** — conditional types and mapped types are parameterised with generics\n- **ts-interfaces-types** — generic interfaces and the `keyof` / indexed access operators\n- **react-hooks** — useState<T>, useRef<T> and custom hooks use generics extensively",
+  "guide": "# TypeScript Generics\n\nGenerics are **type parameters** \u2014 placeholders that get filled in when you use a function or class. The mental model: a generic is like a variable, but for types instead of values. When you call `identity<string>('hello')`, TypeScript replaces every `T` with `string` and checks accordingly.\n\n```\nGeneric function call flow:\n\nfunction identity<T>(x: T): T  \u2190 T is a type variable\n                   \u25b2\n                   \u2502  filled in at the call site\nidentity<string>('hello')      \u2190 T = string\nidentity<number>(42)           \u2190 T = number\nidentity('hello')              \u2190 T inferred = string (no annotation needed)\n\n  Result type = T = whatever was passed in\n  No any, no loss of type info\n```\n\n## Why generics beat `any`\n\n```ts\n// With any \u2014 loses type information\nfunction first_any(arr: any[]): any {\n  return arr[0];\n}\nconst x = first_any([1, 2, 3]);  // x is 'any' \u2014 TS knows nothing\nx.toUpperCase();                 // \u2713 compiles but crashes at runtime\n\n// With generic \u2014 preserves type\nfunction first<T>(arr: T[]): T {\n  return arr[0];\n}\nconst y = first([1, 2, 3]);      // y is 'number'\ny.toUpperCase();                 // \u2717 Error \u2014 number has no toUpperCase\n```\n\n## Generic Functions\n\n```ts\n// Basic \u2014 one type param\nfunction wrap<T>(value: T): { value: T } {\n  return { value };\n}\n\n// Multiple type params\nfunction pair<A, B>(a: A, b: B): [A, B] {\n  return [a, b];\n}\nconst p = pair('hello', 42);  // [string, number]\n\n// Arrow function syntax\nconst identity = <T>(x: T): T => x;\n\n// In .tsx files, disambiguate from JSX:\nconst identity = <T,>(x: T): T => x;  // trailing comma avoids JSX confusion\n```\n\n## Generic Interfaces and Types\n\n```ts\n// Generic interface\ninterface Box<T> {\n  value: T;\n  transform: (x: T) => T;\n}\n\nconst numBox: Box<number> = {\n  value: 42,\n  transform: x => x * 2,\n};\n\n// Generic type alias \u2014 common for data structures\ntype Result<T, E = Error> = \n  | { ok: true;  value: T }\n  | { ok: false; error: E };\n\nfunction divide(a: number, b: number): Result<number> {\n  if (b === 0) return { ok: false, error: new Error('divide by zero') };\n  return { ok: true, value: a / b };\n}\n```\n\n## Generic Classes\n\n```ts\nclass Stack<T> {\n  private items: T[] = [];\n\n  push(item: T): void {\n    this.items.push(item);\n  }\n\n  pop(): T | undefined {\n    return this.items.pop();\n  }\n\n  peek(): T | undefined {\n    return this.items[this.items.length - 1];\n  }\n\n  get size(): number {\n    return this.items.length;\n  }\n}\n\nconst numStack = new Stack<number>();\nnumStack.push(1);\nnumStack.push(2);\nconst top = numStack.peek();  // type: number | undefined\n```\n\n## Constraints \u2014 `extends` on type parameters\n\nConstraints tell TypeScript: 'T can be any type, but it must have at least these fields.'\n\n```\nConstraint mental model:\n\nfunction getLength<T extends { length: number }>(x: T): number\n                      \u25b2\n                      \u2502 T must have a .length property\n\ngetLength([1, 2, 3]);     // T = number[]    \u2713 arrays have .length\ngetLength('hello');        // T = string      \u2713 strings have .length\ngetLength({ length: 5 }); // T = {length:5}  \u2713 has .length\ngetLength(42);             // \u2717 Error \u2014 number has no .length\n```\n\n```ts\n// Constraint: T must be an object\nfunction clone<T extends object>(obj: T): T {\n  return { ...obj } as T;\n}\n\n// Constraint: K must be a key of T\nfunction getProperty<T, K extends keyof T>(obj: T, key: K): T[K] {\n  return obj[key];\n}\n\nconst user = { name: 'Alice', age: 30 };\nconst name = getProperty(user, 'name');  // type: string\nconst age  = getProperty(user, 'age');   // type: number\ngetProperty(user, 'email');              // \u2717 Error \u2014 'email' not in typeof user\n```\n\n## `keyof` and Indexed Access Types\n\n```ts\ninterface User { name: string; age: number; email: string; }\n\ntype UserKey = keyof User;        // 'name' | 'age' | 'email'\ntype NameType = User['name'];     // string  (indexed access)\ntype AgeType  = User['age'];      // number\n\n// Dynamic indexed access with generic\ntype ValueOf<T, K extends keyof T> = T[K];\ntype EmailType = ValueOf<User, 'email'>;  // string\n```\n\n```\nkeyof mental model:\n\ninterface User\n  \u2502\n  \u251c\u2500\u2500 name: string    \u2192 'name'\n  \u251c\u2500\u2500 age: number     \u2192 'age'\n  \u2514\u2500\u2500 email: string   \u2192 'email'\n\nkeyof User = 'name' | 'age' | 'email'   \u2190 union of all property name literals\n\nUser['name'] = string                    \u2190 type of User.name property\n```\n\n## Default Type Parameters\n\n```ts\n// Default: if no type arg given, use Error\ntype Result<T, E = Error> = \n  | { ok: true; value: T }\n  | { ok: false; error: E };\n\ntype StringResult = Result<string>;        // E defaults to Error\ntype CustomResult = Result<string, string>; // E is string\n```\n\n## Generic Complexity Cheatsheet\n\n| Pattern | Syntax | When to use |\n|---|---|---|\n| Basic | `<T>` | Single input/output type |\n| Multi | `<A, B>` | Pair or transform functions |\n| Constrained | `<T extends X>` | Require a minimum shape |\n| Key constraint | `K extends keyof T` | Type-safe property access |\n| Default | `<T, E = Error>` | Optional second type with fallback |\n| Indexed access | `T[K]` | Look up property type dynamically |\n\n## Common Pitfalls\n- Overusing generics when `any` would be clearer \u2014 not every function needs a type parameter\n- Forgetting the trailing comma in `.tsx` files: `<T,>` to avoid JSX parsing ambiguity\n- Constraining too loosely (`<T extends object>`) vs. too tightly (`<T extends User>`)\n- Assuming `T extends string` means T IS string \u2014 T could be a string literal type`'hello'`\n- Using `as T` to force-cast instead of properly constraining \u2014 defeats the purpose\n\n## Connections\n- **ts-utility-types** \u2014 Partial, Pick, Omit are all generic types\n- **ts-advanced-types** \u2014 conditional types and mapped types are parameterised with generics\n- **ts-interfaces-types** \u2014 generic interfaces and the `keyof` / indexed access operators\n- **react-hooks** \u2014 useState<T>, useRef<T> and custom hooks use generics extensively",
   "questions": [
     {
       "id": "tsg-q1",
@@ -15,12 +15,12 @@
       "prompt": "What is the key advantage of generics over `any` for a function like `first(arr: any[]): any`?",
       "choices": [
         "Generics are faster at runtime",
-        "Generics preserve the type of the input — the return type is inferred from what was passed, not lost as 'any'",
+        "Generics preserve the type of the input \u2014 the return type is inferred from what was passed, not lost as 'any'",
         "Generics allow null values",
         "Generics prevent runtime errors entirely"
       ],
       "answerIndex": 1,
-      "explanation": "With `any`, TypeScript discards type information — `first([1,2,3])` returns `any` and you can call `.toUpperCase()` on it without error. With `first<T>(arr: T[]): T`, the return is `number` — providing full type checking downstream.",
+      "explanation": "With `any`, TypeScript discards type information \u2014 `first([1,2,3])` returns `any` and you can call `.toUpperCase()` on it without error. With `first<T>(arr: T[]): T`, the return is `number` \u2014 providing full type checking downstream.",
       "tags": [
         "generics",
         "any",
@@ -39,7 +39,7 @@
         "unknown[]"
       ],
       "answerIndex": 1,
-      "explanation": "TypeScript infers type arguments from the call: `A = string` from `'hello'`, `B = number` from `42`. The return type is `[string, number]` — a tuple, not a union array.",
+      "explanation": "TypeScript infers type arguments from the call: `A = string` from `'hello'`, `B = number` from `42`. The return type is `[string, number]` \u2014 a tuple, not a union array.",
       "tags": [
         "generics",
         "inference",
@@ -53,11 +53,11 @@
       "choices": [
         "T must be a string",
         "T must be an array",
-        "T can be any type that has a numeric `length` property — strings, arrays, custom objects",
+        "T can be any type that has a numeric `length` property \u2014 strings, arrays, custom objects",
         "T must extend the Number class"
       ],
       "answerIndex": 2,
-      "explanation": "The constraint requires a structural minimum — any type with a `length: number` property satisfies it. That includes strings, arrays, and any object with that field. This is structural typing applied to generic constraints.",
+      "explanation": "The constraint requires a structural minimum \u2014 any type with a `length: number` property satisfies it. That includes strings, arrays, and any object with that field. This is structural typing applied to generic constraints.",
       "tags": [
         "generics",
         "constraints",
@@ -71,12 +71,12 @@
       "code": "function getProperty<T, K extends keyof T>(obj: T, key: K): T[K] {\n  return obj[key];\n}\nconst user = { name: 'Alice', age: 30 };\ngetProperty(user, 'email');",
       "choices": [
         "Returns undefined at runtime",
-        "TypeScript compile error — 'email' is not a key of the user type",
+        "TypeScript compile error \u2014 'email' is not a key of the user type",
         "Returns null",
         "Compiles but throws at runtime"
       ],
       "answerIndex": 1,
-      "explanation": "`K extends keyof T` constrains the key argument to only the actual keys of the object. `'email'` is not a key of `{ name: string; age: number }`, so TypeScript rejects it at compile time — protection the `any` approach cannot provide.",
+      "explanation": "`K extends keyof T` constrains the key argument to only the actual keys of the object. `'email'` is not a key of `{ name: string; age: number }`, so TypeScript rejects it at compile time \u2014 protection the `any` approach cannot provide.",
       "tags": [
         "generics",
         "keyof",
@@ -129,7 +129,7 @@
         "tsx requires class components for generics"
       ],
       "answerIndex": 1,
-      "explanation": "In `.tsx` files, `<T>` is ambiguous — is it JSX or a generic? TypeScript/Babel parsers treat it as JSX. The fix: add a trailing comma `<T,>` or use `function` syntax — the comma signals it's a type parameter list.",
+      "explanation": "In `.tsx` files, `<T>` is ambiguous \u2014 is it JSX or a generic? TypeScript/Babel parsers treat it as JSX. The fix: add a trailing comma `<T,>` or use `function` syntax \u2014 the comma signals it's a type parameter list.",
       "tags": [
         "generics",
         "tsx",
@@ -141,10 +141,10 @@
       "type": "multi",
       "prompt": "Which are valid uses of generic type constraints?",
       "choices": [
-        "<T extends string>  — T must be string or a string literal type",
-        "<T extends object>  — T must be a non-primitive type",
-        "<K extends keyof T> — K must be one of T's property names",
-        "<T extends any>     — identical to unconstrained T"
+        "<T extends string>  \u2014 T must be string or a string literal type",
+        "<T extends object>  \u2014 T must be a non-primitive type",
+        "<K extends keyof T> \u2014 K must be one of T's property names",
+        "<T extends any>     \u2014 identical to unconstrained T"
       ],
       "answerIndexes": [
         0,
@@ -152,7 +152,7 @@
         2,
         3
       ],
-      "explanation": "All four are syntactically valid. However `<T extends any>` is redundant — it doesn't add any constraint. `<T extends string>` means T can be `string`, `'hello'`, or any string literal. All four compile and are used in real TypeScript code.",
+      "explanation": "All four are syntactically valid. However `<T extends any>` is redundant \u2014 it doesn't add any constraint. `<T extends string>` means T can be `string`, `'hello'`, or any string literal. All four compile and are used in real TypeScript code.",
       "tags": [
         "generics",
         "constraints"
@@ -163,13 +163,13 @@
       "type": "mcq",
       "prompt": "A generic class `Stack<T>` is instantiated as `new Stack<number>()`. What happens if you call `stack.push('hello')`?",
       "choices": [
-        "Compiles and works — Stack accepts any type",
-        "TypeScript compile error — 'hello' is a string, but T was set to number",
+        "Compiles and works \u2014 Stack accepts any type",
+        "TypeScript compile error \u2014 'hello' is a string, but T was set to number",
         "Runtime error only",
         "The string is silently ignored"
       ],
       "answerIndex": 1,
-      "explanation": "Once `T` is bound to `number` at instantiation, all uses of `T` in the class become `number`. Calling `push('hello')` violates the `push(item: T): void` signature — TypeScript rejects it at compile time.",
+      "explanation": "Once `T` is bound to `number` at instantiation, all uses of `T` in the class become `number`. Calling `push('hello')` violates the `push(item: T): void` signature \u2014 TypeScript rejects it at compile time.",
       "tags": [
         "generics",
         "classes",
@@ -201,7 +201,7 @@
       "prompt": "Default type parameters `<T, E = Error>` mean:",
       "choices": [
         "E can only be Error",
-        "E is optional — if not provided, TypeScript uses Error; if provided, uses the given type",
+        "E is optional \u2014 if not provided, TypeScript uses Error; if provided, uses the given type",
         "T defaults to Error if not provided",
         "Default type params are only for functions, not interfaces"
       ],
@@ -245,7 +245,7 @@
         1,
         3
       ],
-      "explanation": "Generic types are compile-time only. At runtime, all generics are erased — `Map<string, User>` is just `Map`. `instanceof T` is impossible. No runtime cost. TypeScript cannot auto-enforce generic constraints at runtime — you must write guards yourself.",
+      "explanation": "Generic types are compile-time only. At runtime, all generics are erased \u2014 `Map<string, User>` is just `Map`. `instanceof T` is impossible. No runtime cost. TypeScript cannot auto-enforce generic constraints at runtime \u2014 you must write guards yourself.",
       "tags": [
         "generics",
         "type-erasure",
@@ -264,7 +264,7 @@
         "unknown"
       ],
       "answerIndex": 0,
-      "explanation": "TypeScript infers T from the argument — T becomes `{ name: string; age: number }`. The return type is T, so `out` is fully typed with the exact shape. No information is lost.",
+      "explanation": "TypeScript infers T from the argument \u2014 T becomes `{ name: string; age: number }`. The return type is T, so `out` is fully typed with the exact shape. No information is lost.",
       "tags": [
         "generics",
         "inference"
@@ -276,12 +276,12 @@
       "prompt": "What does `T[K]` represent in TypeScript's type system?",
       "choices": [
         "Runtime array index access",
-        "Indexed access type — the type of property K in type T",
+        "Indexed access type \u2014 the type of property K in type T",
         "T multiplied by K",
         "A conditional type"
       ],
       "answerIndex": 1,
-      "explanation": "`T[K]` is an indexed access type — it looks up the type of property named by the key type `K` in the type `T`. This is the type-level equivalent of `obj[key]` at runtime.",
+      "explanation": "`T[K]` is an indexed access type \u2014 it looks up the type of property named by the key type `K` in the type `T`. This is the type-level equivalent of `obj[key]` at runtime.",
       "tags": [
         "indexed-access",
         "generics"
@@ -292,13 +292,13 @@
       "type": "mcq",
       "prompt": "A generic function infers type arguments. When would you provide explicit type arguments?",
       "choices": [
-        "Always — inference is unreliable",
+        "Always \u2014 inference is unreliable",
         "When TypeScript cannot infer from the arguments (e.g., no arguments to infer from) or when you want to override the inferred type",
         "Only in .ts files, not .tsx",
         "When using async functions"
       ],
       "answerIndex": 1,
-      "explanation": "Explicit type args: `identity<string[]>([])` — an empty array `[]` would otherwise be inferred as `never[]`. When there's no argument to infer from, an explicit argument is needed. Also useful to be explicit for documentation clarity.",
+      "explanation": "Explicit type args: `identity<string[]>([])` \u2014 an empty array `[]` would otherwise be inferred as `never[]`. When there's no argument to infer from, an explicit argument is needed. Also useful to be explicit for documentation clarity.",
       "tags": [
         "generics",
         "inference",
@@ -311,13 +311,13 @@
       "prompt": "Will this compile? If yes, what is the type of `result`?",
       "code": "function merge<T extends object, U extends object>(a: T, b: U): T & U {\n  return { ...a, ...b };\n}\nconst result = merge({ x: 1 }, { y: 'hello' });",
       "choices": [
-        "Error — spread requires identical types",
+        "Error \u2014 spread requires identical types",
         "Compiles; result is { x: number } & { y: string } which equals { x: number; y: string }",
         "Compiles; result is object",
-        "Error — cannot use & in return type"
+        "Error \u2014 cannot use & in return type"
       ],
       "answerIndex": 1,
-      "explanation": "Both args satisfy `extends object`. TypeScript infers T = `{ x: number }`, U = `{ y: string }`. The return is `T & U` = `{ x: number; y: string }`. `result.x` is `number` and `result.y` is `string` — both accessible with full type safety.",
+      "explanation": "Both args satisfy `extends object`. TypeScript infers T = `{ x: number }`, U = `{ y: string }`. The return is `T & U` = `{ x: number; y: string }`. `result.x` is `number` and `result.y` is `string` \u2014 both accessible with full type safety.",
       "tags": [
         "generics",
         "intersection",
@@ -329,7 +329,7 @@
       "type": "mcq",
       "prompt": "Why does `<T extends string>` not mean 'T is always exactly string'?",
       "choices": [
-        "It does — T is always string",
+        "It does \u2014 T is always string",
         "T extends string means T is string or any string literal subtype like 'hello' or 'north' | 'south'",
         "extends in generics means the same as extends in class inheritance",
         "T could also be number"
@@ -353,7 +353,7 @@
         "Checking for null values"
       ],
       "answerIndex": 1,
-      "explanation": "`getProperty<T, K extends keyof T>(obj: T, key: K): T[K]` is the canonical example. The return type `T[K]` changes based on which key you pass — if you pass `'name'` you get `string`, if `'age'` you get `number`. Static safety for dynamic key access.",
+      "explanation": "`getProperty<T, K extends keyof T>(obj: T, key: K): T[K]` is the canonical example. The return type `T[K]` changes based on which key you pass \u2014 if you pass `'name'` you get `string`, if `'age'` you get `number`. Static safety for dynamic key access.",
       "tags": [
         "keyof",
         "indexed-access",
@@ -375,7 +375,7 @@
         1,
         2
       ],
-      "explanation": "`typeof` is a type operator, not a generic type. `Partial<T>`, `Promise<T>`, and `Array<T>` are all generic types — they accept a type parameter that determines their behaviour and the types of their values.",
+      "explanation": "`typeof` is a type operator, not a generic type. `Partial<T>`, `Promise<T>`, and `Array<T>` are all generic types \u2014 they accept a type parameter that determines their behaviour and the types of their values.",
       "tags": [
         "generics",
         "built-ins",
@@ -386,7 +386,7 @@
   "flashcards": [
     {
       "id": "tsg-fc1",
-      "front": "Generics vs any — key difference",
+      "front": "Generics vs any \u2014 key difference",
       "back": "Generics preserve type information through transformations. `any` discards it. `first<T>(arr: T[]): T` returns the same type as input. `first(arr: any[]): any` loses it.",
       "tags": [
         "generics",
@@ -396,7 +396,7 @@
     {
       "id": "tsg-fc2",
       "front": "Type parameter constraint syntax",
-      "back": "`<T extends X>` — T must be assignable to X. Use for: `extends object`, `extends string`, `extends { length: number }`, `K extends keyof T`.",
+      "back": "`<T extends X>` \u2014 T must be assignable to X. Use for: `extends object`, `extends string`, `extends { length: number }`, `K extends keyof T`.",
       "tags": [
         "generics",
         "constraints"
@@ -413,8 +413,8 @@
     },
     {
       "id": "tsg-fc4",
-      "front": "T[K] — indexed access type",
-      "back": "Looks up the type of property K in type T. `User['name']` = `string`. With generic K: the return type changes per key passed — no casting needed.",
+      "front": "T[K] \u2014 indexed access type",
+      "back": "Looks up the type of property K in type T. `User['name']` = `string`. With generic K: the return type changes per key passed \u2014 no casting needed.",
       "tags": [
         "indexed-access",
         "generics"
@@ -422,8 +422,8 @@
     },
     {
       "id": "tsg-fc5",
-      "front": "Generic inference — when to be explicit",
-      "back": "TypeScript infers from arguments. Be explicit `<string[]>` when args are empty (`[]` → `never[]`) or when you want to constrain the inferred type to a wider type.",
+      "front": "Generic inference \u2014 when to be explicit",
+      "back": "TypeScript infers from arguments. Be explicit `<string[]>` when args are empty (`[]` \u2192 `never[]`) or when you want to constrain the inferred type to a wider type.",
       "tags": [
         "generics",
         "inference"
@@ -450,7 +450,7 @@
     {
       "id": "tsg-fc8",
       "front": "Default type parameters",
-      "back": "`<T, E = Error>` — E is optional; defaults to Error. Allows `Result<string>` while still supporting `Result<string, string>`. Like function default args, at the type level.",
+      "back": "`<T, E = Error>` \u2014 E is optional; defaults to Error. Allows `Result<string>` while still supporting `Result<string, string>`. Like function default args, at the type level.",
       "tags": [
         "generics",
         "default-type-params"
@@ -458,7 +458,7 @@
     }
   ],
   "project": {
-    "brief": "Design a type-safe `Repository<T>` generic class for a data layer. It manages a collection of entities where each entity has an `id: string`. Requirements: 1) The class parameter T must be constrained to have `id: string`. 2) Methods: `add(entity: T): void`, `getById(id: string): T | undefined`, `getAll(): T[]`, `update(id: string, changes: Partial<T>): T | undefined`. 3) Write out the generic class signature and all method signatures. 4) Explain why `Partial<T>` is the right type for `changes` in `update`. 5) A colleague suggests using `getById(id: string): any` — explain what type safety is lost and how the generic return type fixes it.",
+    "brief": "Design a type-safe `Repository<T>` generic class for a data layer. It manages a collection of entities where each entity has an `id: string`. Requirements: 1) The class parameter T must be constrained to have `id: string`. 2) Methods: `add(entity: T): void`, `getById(id: string): T | undefined`, `getAll(): T[]`, `update(id: string, changes: Partial<T>): T | undefined`. 3) Write out the generic class signature and all method signatures. 4) Explain why `Partial<T>` is the right type for `changes` in `update`. 5) A colleague suggests using `getById(id: string): any` \u2014 explain what type safety is lost and how the generic return type fixes it.",
     "checklist": [
       {
         "id": "c1",
@@ -472,7 +472,7 @@
       },
       {
         "id": "c3",
-        "text": "Partial<T> for update.changes explained — makes all fields optional so partial updates work",
+        "text": "Partial<T> for update.changes explained \u2014 makes all fields optional so partial updates work",
         "weight": 1
       },
       {
@@ -487,10 +487,384 @@
       }
     ],
     "hints": [
-      "Constraint: `class Repository<T extends { id: string }>` — T must have the id field.",
-      "update returns T | undefined — undefined if the id doesn't exist. Partial<T> from utility types.",
+      "Constraint: `class Repository<T extends { id: string }>` \u2014 T must have the id field.",
+      "update returns T | undefined \u2014 undefined if the id doesn't exist. Partial<T> from utility types.",
       "With any return: `repo.getById('1').nme` compiles (typo) and crashes at runtime.",
-      "With T return: `repo.getById('1')?.nme` — TypeScript flags the typo. No cast needed."
+      "With T return: `repo.getById('1')?.nme` \u2014 TypeScript flags the typo. No cast needed."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for TypeScript. Your scratch directory is pre-seeded with TypeScript sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for TypeScript Generics.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the TypeScript scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the TypeScript scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/ts-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/ts-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `index.ts`.",
+            "expectCommand": "stat\\s+.*index\\.ts"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `index.ts` with `file`.",
+            "expectCommand": "^file\\s+.*index\\.ts"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/ts-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/ts-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.ts`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ts-lab/backup/log.ts"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `index.ts` to `backup/index.ts.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ts-lab/backup/index.ts.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.ts` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/ts-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/ts-lab/backup/log.ts"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/ts-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search TypeScript Generics notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `index.ts` with `cat`.",
+            "expectCommand": "cat\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `index.ts` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `index.ts` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `index.ts` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `index.ts` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `TypeScript` in `index.ts`.",
+            "expectCommand": "grep\\s+.*TypeScript.*index\\.ts"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `typescript` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `TypeScript` in `index.ts` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+TypeScript"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform TypeScript Generics files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"TypeScript practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ts-lab/note.txt",
+              "matches": "TypeScript"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ts-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat index.ts` into `grep TypeScript`.",
+            "expectCommand": "cat\\s+.*index\\.ts\\s*\\|\\s*grep\\s+.*TypeScript"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat index.ts | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*index\\.ts.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `index.ts` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*index\\.ts.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `TypeScript` with DONE in `index.ts`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/TypeScript/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 TypeScript Generics \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/ts-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/ts-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `index.ts` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*index\\.ts"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/ts-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.ts` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.ts"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

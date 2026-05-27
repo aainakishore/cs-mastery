@@ -7,7 +7,7 @@
   "prereqs": [
     "firewalls"
   ],
-  "guide": "# Load Balancing\n\n## What Is Load Balancing?\n\nImagine a bank with 10 tellers. All customers queue at ONE desk,\nand that desk randomly directs each customer to an available teller.\nNo single teller is overwhelmed while others are idle.\n\nA load balancer does the same for servers: distributes incoming requests\nacross multiple backend servers so no single server bears all the load.\n\n```\nWITHOUT load balancer:\n  All 10,000 req/sec -> Server 1 (overloaded, crashes)\n  Server 2, 3, 4... (idle)\n\nWITH load balancer:\n  10,000 req/sec -> Load Balancer\n                      ├── 2,500 req/sec -> Server 1\n                      ├── 2,500 req/sec -> Server 2\n                      ├── 2,500 req/sec -> Server 3\n                      └── 2,500 req/sec -> Server 4\n```\n\nBenefits:\n- **Horizontal scaling**: add more servers to handle more traffic\n- **High availability**: if one server fails, others continue serving\n- **Zero-downtime deployments**: take servers out of rotation one at a time\n\n---\n\n## Layer 4 vs Layer 7 Load Balancing\n\n```\nLAYER 4 (Transport Layer — TCP/UDP):\n  Sees: source IP, dest IP, source port, dest port, protocol (TCP/UDP)\n  Cannot see: HTTP headers, URL path, cookies, body\n  Routes based on: IP and port only\n  How: forwards TCP packets to backend (NAT or TCP proxying)\n  Speed: very fast (no application parsing)\n  Example: AWS Network Load Balancer (NLB)\n\nLAYER 7 (Application Layer — HTTP):\n  Sees: HTTP method, URL path, headers, cookies, body, host\n  Routes based on: URL path, host header, HTTP headers, cookie value\n  Can: inspect content, set headers, terminate TLS, rewrite URLs, sticky sessions\n  Speed: slightly slower (must parse HTTP), but much more flexible\n  Example: AWS Application Load Balancer (ALB), nginx, HAProxy\n\nCOMPARISON:\n  Use L4: when you need raw TCP speed, non-HTTP protocols (database, game, streaming)\n  Use L7: web applications, microservices, content-based routing (99% of web apps)\n\nEXAMPLE L7 ROUTING:\n  GET /api/v1/users  -> user-service backend pool\n  GET /api/v1/orders -> order-service backend pool\n  GET /static/*      -> S3 or CDN (skip app servers entirely)\n```\n\n---\n\n## Load Balancing Algorithms\n\n### Round Robin\n```\nRequests distributed sequentially: Server1, Server2, Server3, Server1, ...\nEach server gets equal number of requests.\n\nSimple. Works when all requests take similar time and all servers are equal.\nProblem: one slow request on Server1 while Server2 is idle.\n\nWeighted Round Robin:\n  Server1 (weight=3): 3 out of 6 requests\n  Server2 (weight=2): 2 out of 6 requests\n  Server3 (weight=1): 1 out of 6 requests\n  Use when: servers have different capacities (more powerful server = higher weight).\n```\n\n### Least Connections\n```\nSend request to server with fewest active connections currently.\n\nRequest 1 -> Server1 (0 conns) -> Server1 now: 1 conn\nRequest 2 -> Server2 (0 conns) -> Server2 now: 1 conn\nRequest 3 -> Server3 (0 conns) -> Server3 now: 1 conn\nRequest 4 -> Server1 or 2 or 3 (all have 1) -> round-robin tiebreak\nServer1 finishes request 1 -> 0 conns -> gets next request\n\nBETTER THAN ROUND ROBIN FOR:\n  Requests with variable processing time (1ms queries vs 10s uploads).\n  Round robin: slow request on Server1 while Server2/3 are idle.\n  Least connections: Server1 has more active conns = avoid it.\n\nWeighted Least Connections: multiplied by weight for heterogeneous servers.\n```\n\n### IP Hash\n```\nhash(client_IP) % server_count -> always same server for same IP\n\nClient 1.2.3.4 -> always Server2\nClient 5.6.7.8 -> always Server1\nClient 9.10.11.12 -> always Server3\n\nUSE: When the application has server-side session state.\n     The user must always hit the same server (sticky sessions).\nProblem: if Server2 dies: all 1.2.3.4 clients lose sessions.\n         If IP distribution is uneven: hotspots.\nBetter: use stateless apps (sessions in Redis) and avoid IP hash.\n```\n\n### Least Response Time\n```\nSend to server with lowest combination of active connections + average response time.\nMost accurate but more monitoring overhead.\nHAProxy's \"server selection based on response time\" mode.\n```\n\n---\n\n## Health Checks — Removing Failed Servers\n\n```\nLoad balancer periodically checks if each backend is healthy.\nUnhealthy server: removed from rotation (no traffic sent).\nRecovered server: added back automatically.\n\nPASSIVE HEALTH CHECK:\n  Load balancer observes requests. If responses are errors (5xx) or timeouts:\n  mark server as unhealthy. Stop sending traffic after N consecutive failures.\n  Problem: real user requests are affected while detecting failure.\n\nACTIVE HEALTH CHECK:\n  Load balancer sends health check request every 5-30 seconds.\n  GET /health -> 200 OK = healthy, anything else = unhealthy.\n  Failures detected before user requests are impacted.\n  AWS ALB active health checks: /health every 10s, 3 consecutive failures -> unhealthy.\n\nHEALTH CHECK ENDPOINT BEST PRACTICES:\n  /health -> check: DB connection reachable, cache reachable, required config present.\n  /ready  -> is app fully initialised and ready to serve traffic?\n  /live   -> is the process alive? (simpler, for liveness probe only)\n  Return 200 ONLY when truly ready to serve traffic.\n  Return 503 if DB is down: load balancer routes to other healthy instances.\n```\n\n---\n\n## AWS Load Balancers\n\n```\nAWS APPLICATION LOAD BALANCER (ALB):\n  Layer 7 HTTP/HTTPS load balancing.\n  Content-based routing (by path, host, header, query string).\n  WebSocket support.\n  gRPC support.\n  WAF integration.\n  Terminates TLS (certificates via ACM).\n  Target types: EC2, ECS tasks, Lambda, IP addresses.\n  Use for: web apps, microservices, REST/HTTP APIs.\n\nAWS NETWORK LOAD BALANCER (NLB):\n  Layer 4 TCP/UDP/TLS load balancing.\n  Handles millions of requests per second at ultra-low latency.\n  Static IP address (or Elastic IP) — needed for whitelisting.\n  Preserves client IP address (ALB replaces it).\n  Use for: TCP protocols, gaming, financial systems, IoT, cases needing static IP.\n\nAWS GATEWAY LOAD BALANCER (GWLB):\n  Layer 3 — routes traffic through virtual appliances (firewall, IDS, inspection).\n  Used for: security appliance insertion in traffic path.\n  Less common; specialized use case.\n\nALB ROUTING RULES:\n  IF path begins with /api/users THEN forward to user-service target group\n  IF host is admin.myapp.com THEN forward to admin target group\n  IF path begins with /static THEN return 301 redirect to S3 URL\n```\n\n---\n\n## Connection Draining (Deregistration Delay)\n\n```\nPROBLEM: You want to remove Server1 from the load balancer.\n  Existing in-flight requests to Server1 are still being processed.\n  Remove immediately: existing requests fail (502 errors for users).\n\nSOLUTION: Connection draining / graceful removal\n  1. Stop sending NEW requests to Server1.\n  2. Wait for existing requests to complete (default: 300 seconds).\n  3. After drain period: remove server.\n  4. In-flight requests complete successfully. No user impact.\n\nAWS: \"Deregistration delay\" — configurable on target group.\nnginx upstream: slow_start parameter for gradual weight increase on adding servers.\n```\n\n---\n\n## Global Load Balancing — DNS and Anycast\n\n```\nSINGLE REGION: Load balancer routes between servers in same datacenter.\nGLOBAL: Route users to nearest/fastest datacenter worldwide.\n\nDNS-BASED GLOBAL LB:\n  api.myapp.com -> Route 53 latency routing:\n    User in Tokyo -> resolves to Asia-Pacific datacenter (20ms latency)\n    User in London -> resolves to EU datacenter (30ms latency)\n    User in NYC -> resolves to US datacenter (10ms latency)\n\n  Downside: DNS caches (TTL 60s) mean failover takes up to 60 seconds.\n  For instant failover: reduce TTL before planned maintenance.\n\nANYCAST (used by Cloudflare, CDNs):\n  Same IP address announced from multiple locations worldwide.\n  BGP routing sends user to nearest datacenter automatically.\n  Millisecond failover.\n  Cloudflare's 1.1.1.1 DNS, their CDN use Anycast.\n```\n\n---\n\n## Mind Map\n\n```\nLOAD BALANCING\n|\n+-- LAYERS\n|   +-- L4 (TCP): fast, IP+port routing, NLB\n|   +-- L7 (HTTP): smart, content routing, ALB/nginx\n|\n+-- ALGORITHMS\n|   +-- Round Robin (equal distribution, simple)\n|   +-- Weighted Round Robin (heterogeneous servers)\n|   +-- Least Connections (variable request time)\n|   +-- IP Hash (sticky sessions)\n|   +-- Least Response Time (most accurate)\n|\n+-- HEALTH CHECKS\n|   +-- Active (probe /health regularly, detect before user impact)\n|   +-- Passive (observe errors, detect after user impact)\n|\n+-- AWS LBs\n|   +-- ALB (L7, HTTP, path routing, microservices)\n|   +-- NLB (L4, TCP, ultra-low latency, static IP)\n|\n+-- TOPICS\n    +-- Connection draining (graceful removal)\n    +-- Global LB (DNS routing, Anycast)\n    +-- Sticky sessions (session state challenge)\n```\n\n---\n\n## References\n\n### Videos\n- **Load Balancing Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=K0Ta65OqQkY\n  - Visual walkthrough of all algorithms and layer concepts.\n- **AWS ALB vs NLB vs CLB** by Tech with Lucy:\n  https://www.youtube.com/watch?v=jRsoJEQjBho\n  - AWS-focused comparison of all three load balancer types.\n\n### Articles\n- **AWS ALB documentation**: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/\n- **nginx load balancing guide**: https://nginx.org/en/docs/http/load_balancing.html\n",
+  "guide": "# Load Balancing\n\n## What Is Load Balancing?\n\nImagine a bank with 10 tellers. All customers queue at ONE desk,\nand that desk randomly directs each customer to an available teller.\nNo single teller is overwhelmed while others are idle.\n\nA load balancer does the same for servers: distributes incoming requests\nacross multiple backend servers so no single server bears all the load.\n\n```\nWITHOUT load balancer:\n  All 10,000 req/sec -> Server 1 (overloaded, crashes)\n  Server 2, 3, 4... (idle)\n\nWITH load balancer:\n  10,000 req/sec -> Load Balancer\n                      \u251c\u2500\u2500 2,500 req/sec -> Server 1\n                      \u251c\u2500\u2500 2,500 req/sec -> Server 2\n                      \u251c\u2500\u2500 2,500 req/sec -> Server 3\n                      \u2514\u2500\u2500 2,500 req/sec -> Server 4\n```\n\nBenefits:\n- **Horizontal scaling**: add more servers to handle more traffic\n- **High availability**: if one server fails, others continue serving\n- **Zero-downtime deployments**: take servers out of rotation one at a time\n\n---\n\n## Layer 4 vs Layer 7 Load Balancing\n\n```\nLAYER 4 (Transport Layer \u2014 TCP/UDP):\n  Sees: source IP, dest IP, source port, dest port, protocol (TCP/UDP)\n  Cannot see: HTTP headers, URL path, cookies, body\n  Routes based on: IP and port only\n  How: forwards TCP packets to backend (NAT or TCP proxying)\n  Speed: very fast (no application parsing)\n  Example: AWS Network Load Balancer (NLB)\n\nLAYER 7 (Application Layer \u2014 HTTP):\n  Sees: HTTP method, URL path, headers, cookies, body, host\n  Routes based on: URL path, host header, HTTP headers, cookie value\n  Can: inspect content, set headers, terminate TLS, rewrite URLs, sticky sessions\n  Speed: slightly slower (must parse HTTP), but much more flexible\n  Example: AWS Application Load Balancer (ALB), nginx, HAProxy\n\nCOMPARISON:\n  Use L4: when you need raw TCP speed, non-HTTP protocols (database, game, streaming)\n  Use L7: web applications, microservices, content-based routing (99% of web apps)\n\nEXAMPLE L7 ROUTING:\n  GET /api/v1/users  -> user-service backend pool\n  GET /api/v1/orders -> order-service backend pool\n  GET /static/*      -> S3 or CDN (skip app servers entirely)\n```\n\n---\n\n## Load Balancing Algorithms\n\n### Round Robin\n```\nRequests distributed sequentially: Server1, Server2, Server3, Server1, ...\nEach server gets equal number of requests.\n\nSimple. Works when all requests take similar time and all servers are equal.\nProblem: one slow request on Server1 while Server2 is idle.\n\nWeighted Round Robin:\n  Server1 (weight=3): 3 out of 6 requests\n  Server2 (weight=2): 2 out of 6 requests\n  Server3 (weight=1): 1 out of 6 requests\n  Use when: servers have different capacities (more powerful server = higher weight).\n```\n\n### Least Connections\n```\nSend request to server with fewest active connections currently.\n\nRequest 1 -> Server1 (0 conns) -> Server1 now: 1 conn\nRequest 2 -> Server2 (0 conns) -> Server2 now: 1 conn\nRequest 3 -> Server3 (0 conns) -> Server3 now: 1 conn\nRequest 4 -> Server1 or 2 or 3 (all have 1) -> round-robin tiebreak\nServer1 finishes request 1 -> 0 conns -> gets next request\n\nBETTER THAN ROUND ROBIN FOR:\n  Requests with variable processing time (1ms queries vs 10s uploads).\n  Round robin: slow request on Server1 while Server2/3 are idle.\n  Least connections: Server1 has more active conns = avoid it.\n\nWeighted Least Connections: multiplied by weight for heterogeneous servers.\n```\n\n### IP Hash\n```\nhash(client_IP) % server_count -> always same server for same IP\n\nClient 1.2.3.4 -> always Server2\nClient 5.6.7.8 -> always Server1\nClient 9.10.11.12 -> always Server3\n\nUSE: When the application has server-side session state.\n     The user must always hit the same server (sticky sessions).\nProblem: if Server2 dies: all 1.2.3.4 clients lose sessions.\n         If IP distribution is uneven: hotspots.\nBetter: use stateless apps (sessions in Redis) and avoid IP hash.\n```\n\n### Least Response Time\n```\nSend to server with lowest combination of active connections + average response time.\nMost accurate but more monitoring overhead.\nHAProxy's \"server selection based on response time\" mode.\n```\n\n---\n\n## Health Checks \u2014 Removing Failed Servers\n\n```\nLoad balancer periodically checks if each backend is healthy.\nUnhealthy server: removed from rotation (no traffic sent).\nRecovered server: added back automatically.\n\nPASSIVE HEALTH CHECK:\n  Load balancer observes requests. If responses are errors (5xx) or timeouts:\n  mark server as unhealthy. Stop sending traffic after N consecutive failures.\n  Problem: real user requests are affected while detecting failure.\n\nACTIVE HEALTH CHECK:\n  Load balancer sends health check request every 5-30 seconds.\n  GET /health -> 200 OK = healthy, anything else = unhealthy.\n  Failures detected before user requests are impacted.\n  AWS ALB active health checks: /health every 10s, 3 consecutive failures -> unhealthy.\n\nHEALTH CHECK ENDPOINT BEST PRACTICES:\n  /health -> check: DB connection reachable, cache reachable, required config present.\n  /ready  -> is app fully initialised and ready to serve traffic?\n  /live   -> is the process alive? (simpler, for liveness probe only)\n  Return 200 ONLY when truly ready to serve traffic.\n  Return 503 if DB is down: load balancer routes to other healthy instances.\n```\n\n---\n\n## AWS Load Balancers\n\n```\nAWS APPLICATION LOAD BALANCER (ALB):\n  Layer 7 HTTP/HTTPS load balancing.\n  Content-based routing (by path, host, header, query string).\n  WebSocket support.\n  gRPC support.\n  WAF integration.\n  Terminates TLS (certificates via ACM).\n  Target types: EC2, ECS tasks, Lambda, IP addresses.\n  Use for: web apps, microservices, REST/HTTP APIs.\n\nAWS NETWORK LOAD BALANCER (NLB):\n  Layer 4 TCP/UDP/TLS load balancing.\n  Handles millions of requests per second at ultra-low latency.\n  Static IP address (or Elastic IP) \u2014 needed for whitelisting.\n  Preserves client IP address (ALB replaces it).\n  Use for: TCP protocols, gaming, financial systems, IoT, cases needing static IP.\n\nAWS GATEWAY LOAD BALANCER (GWLB):\n  Layer 3 \u2014 routes traffic through virtual appliances (firewall, IDS, inspection).\n  Used for: security appliance insertion in traffic path.\n  Less common; specialized use case.\n\nALB ROUTING RULES:\n  IF path begins with /api/users THEN forward to user-service target group\n  IF host is admin.myapp.com THEN forward to admin target group\n  IF path begins with /static THEN return 301 redirect to S3 URL\n```\n\n---\n\n## Connection Draining (Deregistration Delay)\n\n```\nPROBLEM: You want to remove Server1 from the load balancer.\n  Existing in-flight requests to Server1 are still being processed.\n  Remove immediately: existing requests fail (502 errors for users).\n\nSOLUTION: Connection draining / graceful removal\n  1. Stop sending NEW requests to Server1.\n  2. Wait for existing requests to complete (default: 300 seconds).\n  3. After drain period: remove server.\n  4. In-flight requests complete successfully. No user impact.\n\nAWS: \"Deregistration delay\" \u2014 configurable on target group.\nnginx upstream: slow_start parameter for gradual weight increase on adding servers.\n```\n\n---\n\n## Global Load Balancing \u2014 DNS and Anycast\n\n```\nSINGLE REGION: Load balancer routes between servers in same datacenter.\nGLOBAL: Route users to nearest/fastest datacenter worldwide.\n\nDNS-BASED GLOBAL LB:\n  api.myapp.com -> Route 53 latency routing:\n    User in Tokyo -> resolves to Asia-Pacific datacenter (20ms latency)\n    User in London -> resolves to EU datacenter (30ms latency)\n    User in NYC -> resolves to US datacenter (10ms latency)\n\n  Downside: DNS caches (TTL 60s) mean failover takes up to 60 seconds.\n  For instant failover: reduce TTL before planned maintenance.\n\nANYCAST (used by Cloudflare, CDNs):\n  Same IP address announced from multiple locations worldwide.\n  BGP routing sends user to nearest datacenter automatically.\n  Millisecond failover.\n  Cloudflare's 1.1.1.1 DNS, their CDN use Anycast.\n```\n\n---\n\n## Mind Map\n\n```\nLOAD BALANCING\n|\n+-- LAYERS\n|   +-- L4 (TCP): fast, IP+port routing, NLB\n|   +-- L7 (HTTP): smart, content routing, ALB/nginx\n|\n+-- ALGORITHMS\n|   +-- Round Robin (equal distribution, simple)\n|   +-- Weighted Round Robin (heterogeneous servers)\n|   +-- Least Connections (variable request time)\n|   +-- IP Hash (sticky sessions)\n|   +-- Least Response Time (most accurate)\n|\n+-- HEALTH CHECKS\n|   +-- Active (probe /health regularly, detect before user impact)\n|   +-- Passive (observe errors, detect after user impact)\n|\n+-- AWS LBs\n|   +-- ALB (L7, HTTP, path routing, microservices)\n|   +-- NLB (L4, TCP, ultra-low latency, static IP)\n|\n+-- TOPICS\n    +-- Connection draining (graceful removal)\n    +-- Global LB (DNS routing, Anycast)\n    +-- Sticky sessions (session state challenge)\n```\n\n---\n\n## References\n\n### Videos\n- **Load Balancing Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=K0Ta65OqQkY\n  - Visual walkthrough of all algorithms and layer concepts.\n- **AWS ALB vs NLB vs CLB** by Tech with Lucy:\n  https://www.youtube.com/watch?v=jRsoJEQjBho\n  - AWS-focused comparison of all three load balancer types.\n\n### Articles\n- **AWS ALB documentation**: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/\n- **nginx load balancing guide**: https://nginx.org/en/docs/http/load_balancing.html\n",
   "questions": [
     {
       "id": "lb-q1",
@@ -32,12 +32,12 @@
       "prompt": "L7 load balancer advantage over L4?",
       "choices": [
         "L7 is faster",
-        "L7 inspects HTTP content — can route based on URL path, host header, cookies; can do SSL termination and content-based routing. L4 only routes by IP+port",
+        "L7 inspects HTTP content \u2014 can route based on URL path, host header, cookies; can do SSL termination and content-based routing. L4 only routes by IP+port",
         "L7 requires no configuration",
         "L4 is less secure"
       ],
       "answerIndex": 1,
-      "explanation": "L7 enables: /api → API servers, /static → CDN, subdomain-based routing, A/B traffic splitting, WAF integration. At the cost of more CPU (unpacking HTTP packets).",
+      "explanation": "L7 enables: /api \u2192 API servers, /static \u2192 CDN, subdomain-based routing, A/B traffic splitting, WAF integration. At the cost of more CPU (unpacking HTTP packets).",
       "tags": [
         "load-balancing",
         "L7",
@@ -50,12 +50,12 @@
       "prompt": "Sticky sessions solve what problem and at what cost?",
       "choices": [
         "They improve performance",
-        "Sticky sessions ensure the same user always hits the same server — needed for stateful apps storing session in memory. Cost: can't remove a server without losing active sessions, may create hotspots",
+        "Sticky sessions ensure the same user always hits the same server \u2014 needed for stateful apps storing session in memory. Cost: can't remove a server without losing active sessions, may create hotspots",
         "Not useful in production",
         "They reduce latency"
       ],
       "answerIndex": 1,
-      "explanation": "Sticky sessions (IP hash or cookie-based) work for stateful apps but create coupling. Preferred solution: stateless backends + shared session storage (Redis) — all servers can serve any user.",
+      "explanation": "Sticky sessions (IP hash or cookie-based) work for stateful apps but create coupling. Preferred solution: stateless backends + shared session storage (Redis) \u2014 all servers can serve any user.",
       "tags": [
         "load-balancing",
         "sticky-sessions"
@@ -85,7 +85,7 @@
       "prompt": "When is Least Connections algorithm better than Round Robin?",
       "choices": [
         "When all servers are identical",
-        "When requests have variable processing time — Round Robin distributes by count, Least Connections distributes by actual load (active connections)",
+        "When requests have variable processing time \u2014 Round Robin distributes by count, Least Connections distributes by actual load (active connections)",
         "Round Robin is always better",
         "For UDP traffic only"
       ],
@@ -103,7 +103,7 @@
       "prompt": "What is connection draining in load balancing?",
       "choices": [
         "Closing idle connections",
-        "When removing a server, stop sending new requests but wait for in-flight requests to complete before fully removing — prevents error responses for active users",
+        "When removing a server, stop sending new requests but wait for in-flight requests to complete before fully removing \u2014 prevents error responses for active users",
         "Reconnecting failed connections",
         "Limiting connection count"
       ],
@@ -121,7 +121,7 @@
       "prompt": "What is an active health check in load balancing?",
       "choices": [
         "The load balancer monitors server metrics",
-        "Load balancer sends periodic requests (GET /health) to each backend — detects failures before real user requests are affected",
+        "Load balancer sends periodic requests (GET /health) to each backend \u2014 detects failures before real user requests are affected",
         "Server self-reports health",
         "Only triggered by 5xx errors"
       ],
@@ -157,7 +157,7 @@
       "prompt": "What is a target group in AWS ALB?",
       "choices": [
         "A group of IAM users",
-        "A set of targets (EC2 instances, ECS tasks, Lambda functions) that ALB routes traffic to — each target group has its own health checks and port configuration",
+        "A set of targets (EC2 instances, ECS tasks, Lambda functions) that ALB routes traffic to \u2014 each target group has its own health checks and port configuration",
         "A subnet group",
         "A security group"
       ],
@@ -175,7 +175,7 @@
       "prompt": "What is sticky sessions (session affinity) in load balancing?",
       "choices": [
         "Permanent connection to one server",
-        "Load balancer uses a cookie or IP hash to always route the same client to the same server — needed for stateful apps that store session in server memory",
+        "Load balancer uses a cookie or IP hash to always route the same client to the same server \u2014 needed for stateful apps that store session in server memory",
         "Compressed connections",
         "SSL session resumption"
       ],
@@ -193,7 +193,7 @@
       "prompt": "What is DNS-based global load balancing?",
       "choices": [
         "Load balancing using a DNS server",
-        "DNS returns different IPs based on client location or latency — users in Tokyo resolve to Asian DC, users in Europe to EU DC",
+        "DNS returns different IPs based on client location or latency \u2014 users in Tokyo resolve to Asian DC, users in Europe to EU DC",
         "Load balancing for DNS queries",
         "Round-robin DNS"
       ],
@@ -211,7 +211,7 @@
       "prompt": "What is the advantage of Weighted Round Robin?",
       "choices": [
         "It's the fastest algorithm",
-        "Route proportionally more traffic to more powerful servers — server with 4x CPU gets 4x the requests",
+        "Route proportionally more traffic to more powerful servers \u2014 server with 4x CPU gets 4x the requests",
         "It prevents session loss",
         "It only works with HTTP/2"
       ],
@@ -228,7 +228,7 @@
       "prompt": "What is Anycast routing and where is it used?",
       "choices": [
         "Broadcasting to all IPs",
-        "Same IP address announced from multiple global locations via BGP — client connects to nearest location automatically. Used by Cloudflare, DNS providers.",
+        "Same IP address announced from multiple global locations via BGP \u2014 client connects to nearest location automatically. Used by Cloudflare, DNS providers.",
         "IP multicast",
         "AWS PrivateLink"
       ],
@@ -246,7 +246,7 @@
       "prompt": "What is a health check endpoint best practice?",
       "choices": [
         "Always return 200",
-        "Return 200 when truly ready to serve traffic (DB reachable, cache connected, initialised). Return 503 when dependencies are down — prevents LB from routing traffic to broken instance.",
+        "Return 200 when truly ready to serve traffic (DB reachable, cache connected, initialised). Return 503 when dependencies are down \u2014 prevents LB from routing traffic to broken instance.",
         "Check CPU only",
         "Health checks slow down the server"
       ],
@@ -354,7 +354,7 @@
       "prompt": "What is a canary deployment using load balancer weights?",
       "choices": [
         "Load balancer testing tool",
-        "Route small percentage (5%) of traffic to new version while 95% goes to old stable version — monitor new version metrics before full rollout",
+        "Route small percentage (5%) of traffic to new version while 95% goes to old stable version \u2014 monitor new version metrics before full rollout",
         "Blue-green deployment",
         "Feature flags in code"
       ],
@@ -387,7 +387,7 @@
     {
       "id": "lb-fc3",
       "front": "Health checks",
-      "back": "LB polls /health every 5-30s. 2 consecutive failures → server removed from rotation. Zero-downtime removal. Critical for production reliability.",
+      "back": "LB polls /health every 5-30s. 2 consecutive failures \u2192 server removed from rotation. Zero-downtime removal. Critical for production reliability.",
       "tags": [
         "load-balancing",
         "health-checks"
@@ -475,6 +475,375 @@
       "Start with the problem. What pain does Load Balancing remove?",
       "Configuration: think timeouts, retries, consistency levels, batch sizes.",
       "Monitoring: error_rate, p50/p99 latency, queue_depth, saturation are starting points."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Networking. Your scratch directory is pre-seeded with Networking sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Load Balancing.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Networking scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Networking scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/net-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `nginx.conf`.",
+            "expectCommand": "stat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `nginx.conf` with `file`.",
+            "expectCommand": "^file\\s+.*nginx\\.conf"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/net-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.conf`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/log.conf"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `nginx.conf` to `backup/nginx.conf.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/nginx.conf.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.conf` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/net-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/net-lab/backup/log.conf"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/net-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Load Balancing notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `nginx.conf` with `cat`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `nginx.conf` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `nginx.conf` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `nginx.conf` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `nginx.conf` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Load` in `nginx.conf`.",
+            "expectCommand": "grep\\s+.*Load.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `load` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Load` in `nginx.conf` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Load"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Load Balancing files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Networking practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "Networking"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat nginx.conf` into `grep Load`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf\\s*\\|\\s*grep\\s+.*Load"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat nginx.conf | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `nginx.conf` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Load` with DONE in `nginx.conf`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Load/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Load Balancing \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/net-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/net-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `nginx.conf` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/net-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.conf` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.conf"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

@@ -26,7 +26,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,json,png,svg,ico,woff2}'],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5 MiB — covers the large content bundle
+        maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10 MiB — covers the large content bundle (every topic ships 5 hands-on labs)
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,

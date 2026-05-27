@@ -7,7 +7,7 @@
   "prereqs": [
     "ts-decorators"
   ],
-  "guide": "# TypeScript Modules and Namespaces\n\nTypeScript's module system sits on top of JavaScript's ES module standard. The mental model: each file with `import` or `export` is a **module** — an isolated namespace. Files without those keywords are **global scripts** — variables leak into the global scope.\n\n```\nModule vs Script distinction:\n\nmath.ts (script — NO import/export)\n  const PI = 3.14;        ← leaks to global scope\n  function add() {}       ← leaks to global scope\n\nmath.ts (module — HAS import/export)\n  export const PI = 3.14; ← private to this file unless exported\n  const add = () => {};   ← private, not exported\n\n  Other files CANNOT access PI until they explicitly:\n  import { PI } from './math';\n```\n\n## ES Module Syntax\n\n```ts\n// Named exports — explicit names, importers use exact names or alias\nexport const PI = 3.14;\nexport function add(a: number, b: number): number { return a + b; }\nexport type { UserId };  // type-only export (erased in JS output)\n\n// Default export — one per file, importers choose their own name\nexport default class Calculator { /* ... */ }\n\n// Re-export from another module:\nexport { add, PI } from './math';\nexport * from './utils';  // re-export everything\nexport * as utils from './utils';  // namespace re-export\n```\n\n```ts\n// Named import\nimport { add, PI } from './math';\nimport { add as sum, PI as circlePI } from './math';  // aliases\n\n// Default import\nimport Calculator from './calculator';  // any name works\n\n// Namespace import — all exports become properties on a single object\nimport * as math from './math';\nmath.add(1, 2);\nmath.PI;\n\n// Type-only import — erased entirely at compile time (no runtime import)\nimport type { User } from './types';\n```\n\n## CommonJS Interop\n\n```ts\n// CJS requires go through the interop layer:\nimport path from 'path';           // default import of CJS module\nimport { join } from 'path';       // named import (TS synthesizes .join)\nimport * as fs from 'fs';          // namespace import\n\n// esModuleInterop: true (default in newer projects) enables clean syntax\n// Without it, CJS defaults must be imported as:\nimport path = require('path');     // TS namespace import syntax\n\n// The crucial difference:\n// CJS: module.exports = { join, ... }      (exports is an object)\n// ESM: export function join() {}           (named export)\n// TypeScript bridges them via synthetic default exports\n```\n\n## Module Resolution — how TypeScript finds files\n\n```\nTwo resolution strategies:\n\n1. node (legacy) / node16 (modern)\n   import { x } from './utils';\n   TS looks for:\n     ./utils.ts\n     ./utils.tsx\n     ./utils/index.ts\n     ./utils.d.ts\n\n2. bundler (Vite/webpack projects)\n   Respects paths config, supports ESM\n   Allows extensionless imports\n\nBarespecifier (no ./ or /) resolution:\n   import { x } from 'lodash';\n   TS looks in:\n     node_modules/lodash/index.d.ts\n     node_modules/@types/lodash/index.d.ts\n```\n\n## Path Aliases — tsconfig paths\n\n```json\n// tsconfig.json\n{\n  \"compilerOptions\": {\n    \"baseUrl\": \".\",\n    \"paths\": {\n      \"@/*\": [\"src/*\"],\n      \"@components/*\": [\"src/components/*\"]\n    }\n  }\n}\n```\n\n```ts\n// Before: deep relative imports\nimport { Button } from '../../../../components/Button';\n\n// After: alias import\nimport { Button } from '@components/Button';\n```\n\n> **⚠️ Note:** `paths` in tsconfig is for TypeScript checking ONLY. Bundlers (Vite, webpack) need their own alias config pointing to the same directories.\n\n## Namespaces (internal modules)\n\n```ts\n// Namespace — wrap related code in a named scope\n// Used primarily in .d.ts files and legacy code\nnamespace Validation {\n  export interface Validator {\n    isValid(s: string): boolean;\n  }\n\n  export class EmailValidator implements Validator {\n    isValid(s: string) { return s.includes('@'); }\n  }\n}\n\nconst v = new Validation.EmailValidator();\nv.isValid('test@example.com');\n\n// Modern code prefers ES modules over namespaces\n// Namespaces compile to IIFEs with a shared object:\n// (function(Validation) {\n//   Validation.EmailValidator = ...\n// })(Validation || (Validation = {}));\n```\n\n## Ambient Declarations — `.d.ts` files\n\nAmbient declarations describe the shape of code that exists at runtime but wasn't written in TypeScript:\n\n```ts\n// custom.d.ts — tells TypeScript about a global variable injected by the HTML page\ndeclare const __APP_VERSION__: string;\ndeclare const __BUILD_DATE__: number;\n\n// Tell TS to treat SVG imports as React components:\ndeclare module '*.svg' {\n  import React from 'react';\n  const ReactComponent: React.FunctionComponent<React.SVGProps<SVGSVGElement>>;\n  export default ReactComponent;\n}\n\n// Extend an existing module:\ndeclare module 'express' {\n  interface Request {\n    user?: { id: string; role: string };\n  }\n}\n// Now req.user is typed everywhere in Express routes\n```\n\n## Module System Cheatsheet\n\n| Feature | Syntax | Notes |\n|---|---|---|\n| Named export | `export const x = ...` | Explicit name |\n| Default export | `export default ...` | One per file |\n| Type-only export | `export type { T }` | Erased in output |\n| Type-only import | `import type { T }` | Zero JS output |\n| Re-export | `export { x } from './y'` | Passthrough |\n| Namespace import | `import * as ns from './y'` | All exports as object |\n| Path alias | `@/*` in tsconfig paths | TypeScript only |\n| Ambient module | `declare module 'x' {}` | For untyped packages |\n\n## Common Pitfalls\n- Adding `import/export` to a file to make it a module — sometimes you want a global script for declaration files\n- `import type` is not just a hint — it catches cases where a value import would create a circular dependency\n- `paths` in tsconfig does NOT configure your bundler — both need configuration\n- Circular imports: two modules importing each other can lead to `undefined` at runtime in CJS; ESM handles it better via live bindings\n- `esModuleInterop: true` is required for clean default imports from CJS packages like lodash, express\n\n## Connections\n- **ts-tsconfig** — moduleResolution, paths, baseUrl, esModuleInterop options\n- **react-fundamentals** — JSX modules import React; understanding module scope explains why React must be in scope\n- **angular-fundamentals** — NgModule is the Angular wrapper around ES modules",
+  "guide": "# TypeScript Modules and Namespaces\n\nTypeScript's module system sits on top of JavaScript's ES module standard. The mental model: each file with `import` or `export` is a **module** \u2014 an isolated namespace. Files without those keywords are **global scripts** \u2014 variables leak into the global scope.\n\n```\nModule vs Script distinction:\n\nmath.ts (script \u2014 NO import/export)\n  const PI = 3.14;        \u2190 leaks to global scope\n  function add() {}       \u2190 leaks to global scope\n\nmath.ts (module \u2014 HAS import/export)\n  export const PI = 3.14; \u2190 private to this file unless exported\n  const add = () => {};   \u2190 private, not exported\n\n  Other files CANNOT access PI until they explicitly:\n  import { PI } from './math';\n```\n\n## ES Module Syntax\n\n```ts\n// Named exports \u2014 explicit names, importers use exact names or alias\nexport const PI = 3.14;\nexport function add(a: number, b: number): number { return a + b; }\nexport type { UserId };  // type-only export (erased in JS output)\n\n// Default export \u2014 one per file, importers choose their own name\nexport default class Calculator { /* ... */ }\n\n// Re-export from another module:\nexport { add, PI } from './math';\nexport * from './utils';  // re-export everything\nexport * as utils from './utils';  // namespace re-export\n```\n\n```ts\n// Named import\nimport { add, PI } from './math';\nimport { add as sum, PI as circlePI } from './math';  // aliases\n\n// Default import\nimport Calculator from './calculator';  // any name works\n\n// Namespace import \u2014 all exports become properties on a single object\nimport * as math from './math';\nmath.add(1, 2);\nmath.PI;\n\n// Type-only import \u2014 erased entirely at compile time (no runtime import)\nimport type { User } from './types';\n```\n\n## CommonJS Interop\n\n```ts\n// CJS requires go through the interop layer:\nimport path from 'path';           // default import of CJS module\nimport { join } from 'path';       // named import (TS synthesizes .join)\nimport * as fs from 'fs';          // namespace import\n\n// esModuleInterop: true (default in newer projects) enables clean syntax\n// Without it, CJS defaults must be imported as:\nimport path = require('path');     // TS namespace import syntax\n\n// The crucial difference:\n// CJS: module.exports = { join, ... }      (exports is an object)\n// ESM: export function join() {}           (named export)\n// TypeScript bridges them via synthetic default exports\n```\n\n## Module Resolution \u2014 how TypeScript finds files\n\n```\nTwo resolution strategies:\n\n1. node (legacy) / node16 (modern)\n   import { x } from './utils';\n   TS looks for:\n     ./utils.ts\n     ./utils.tsx\n     ./utils/index.ts\n     ./utils.d.ts\n\n2. bundler (Vite/webpack projects)\n   Respects paths config, supports ESM\n   Allows extensionless imports\n\nBarespecifier (no ./ or /) resolution:\n   import { x } from 'lodash';\n   TS looks in:\n     node_modules/lodash/index.d.ts\n     node_modules/@types/lodash/index.d.ts\n```\n\n## Path Aliases \u2014 tsconfig paths\n\n```json\n// tsconfig.json\n{\n  \"compilerOptions\": {\n    \"baseUrl\": \".\",\n    \"paths\": {\n      \"@/*\": [\"src/*\"],\n      \"@components/*\": [\"src/components/*\"]\n    }\n  }\n}\n```\n\n```ts\n// Before: deep relative imports\nimport { Button } from '../../../../components/Button';\n\n// After: alias import\nimport { Button } from '@components/Button';\n```\n\n> **\u26a0\ufe0f Note:** `paths` in tsconfig is for TypeScript checking ONLY. Bundlers (Vite, webpack) need their own alias config pointing to the same directories.\n\n## Namespaces (internal modules)\n\n```ts\n// Namespace \u2014 wrap related code in a named scope\n// Used primarily in .d.ts files and legacy code\nnamespace Validation {\n  export interface Validator {\n    isValid(s: string): boolean;\n  }\n\n  export class EmailValidator implements Validator {\n    isValid(s: string) { return s.includes('@'); }\n  }\n}\n\nconst v = new Validation.EmailValidator();\nv.isValid('test@example.com');\n\n// Modern code prefers ES modules over namespaces\n// Namespaces compile to IIFEs with a shared object:\n// (function(Validation) {\n//   Validation.EmailValidator = ...\n// })(Validation || (Validation = {}));\n```\n\n## Ambient Declarations \u2014 `.d.ts` files\n\nAmbient declarations describe the shape of code that exists at runtime but wasn't written in TypeScript:\n\n```ts\n// custom.d.ts \u2014 tells TypeScript about a global variable injected by the HTML page\ndeclare const __APP_VERSION__: string;\ndeclare const __BUILD_DATE__: number;\n\n// Tell TS to treat SVG imports as React components:\ndeclare module '*.svg' {\n  import React from 'react';\n  const ReactComponent: React.FunctionComponent<React.SVGProps<SVGSVGElement>>;\n  export default ReactComponent;\n}\n\n// Extend an existing module:\ndeclare module 'express' {\n  interface Request {\n    user?: { id: string; role: string };\n  }\n}\n// Now req.user is typed everywhere in Express routes\n```\n\n## Module System Cheatsheet\n\n| Feature | Syntax | Notes |\n|---|---|---|\n| Named export | `export const x = ...` | Explicit name |\n| Default export | `export default ...` | One per file |\n| Type-only export | `export type { T }` | Erased in output |\n| Type-only import | `import type { T }` | Zero JS output |\n| Re-export | `export { x } from './y'` | Passthrough |\n| Namespace import | `import * as ns from './y'` | All exports as object |\n| Path alias | `@/*` in tsconfig paths | TypeScript only |\n| Ambient module | `declare module 'x' {}` | For untyped packages |\n\n## Common Pitfalls\n- Adding `import/export` to a file to make it a module \u2014 sometimes you want a global script for declaration files\n- `import type` is not just a hint \u2014 it catches cases where a value import would create a circular dependency\n- `paths` in tsconfig does NOT configure your bundler \u2014 both need configuration\n- Circular imports: two modules importing each other can lead to `undefined` at runtime in CJS; ESM handles it better via live bindings\n- `esModuleInterop: true` is required for clean default imports from CJS packages like lodash, express\n\n## Connections\n- **ts-tsconfig** \u2014 moduleResolution, paths, baseUrl, esModuleInterop options\n- **react-fundamentals** \u2014 JSX modules import React; understanding module scope explains why React must be in scope\n- **angular-fundamentals** \u2014 NgModule is the Angular wrapper around ES modules",
   "questions": [
     {
       "id": "tsm-q1",
@@ -20,7 +20,7 @@
         "It has a named export"
       ],
       "answerIndex": 1,
-      "explanation": "The presence of `import` or `export` makes a file a module with its own scope. Without either, the file is a global script — all its top-level declarations are added to the global scope and can conflict with other files.",
+      "explanation": "The presence of `import` or `export` makes a file a module with its own scope. Without either, the file is a global script \u2014 all its top-level declarations are added to the global scope and can conflict with other files.",
       "tags": [
         "modules",
         "scope"
@@ -31,13 +31,13 @@
       "type": "mcq",
       "prompt": "What does `import type { User } from './types'` do differently from `import { User } from './types'`?",
       "choices": [
-        "No difference — TypeScript erases both at compile time",
-        "type-only import is completely erased from the JavaScript output — no runtime import statement is emitted",
+        "No difference \u2014 TypeScript erases both at compile time",
+        "type-only import is completely erased from the JavaScript output \u2014 no runtime import statement is emitted",
         "type-only imports are faster at runtime",
         "type imports are only allowed in .d.ts files"
       ],
       "answerIndex": 1,
-      "explanation": "`import type` is erased entirely — no `require()` or `import()` call remains in the JS output. This avoids circular dependency issues, reduces bundle size, and prevents importing a value as if it were a type (a runtime error). Regular `import` emits the import statement even for type-only uses.",
+      "explanation": "`import type` is erased entirely \u2014 no `require()` or `import()` call remains in the JS output. This avoids circular dependency issues, reduces bundle size, and prevents importing a value as if it were a type (a runtime error). Regular `import` emits the import statement even for type-only uses.",
       "tags": [
         "modules",
         "import-type"
@@ -49,13 +49,13 @@
       "prompt": "How would you import ALL exports from `./utils` under a single object named `utils`?",
       "code": "// Which import statement is correct?\n// A: import utils from './utils';\n// B: import * as utils from './utils';\n// C: import { utils } from './utils';\n// D: import utils = require('./utils');",
       "choices": [
-        "A — default import",
-        "B — namespace import",
-        "C — named import",
-        "D — CommonJS import"
+        "A \u2014 default import",
+        "B \u2014 namespace import",
+        "C \u2014 named import",
+        "D \u2014 CommonJS import"
       ],
       "answerIndex": 1,
-      "explanation": "`import * as utils from './utils'` is a namespace import — all named exports become properties of `utils`. `utils.add()`, `utils.PI` etc. Option A gets a default export. C gets one named export called 'utils'. D is CJS-style.",
+      "explanation": "`import * as utils from './utils'` is a namespace import \u2014 all named exports become properties of `utils`. `utils.add()`, `utils.PI` etc. Option A gets a default export. C gets one named export called 'utils'. D is CJS-style.",
       "tags": [
         "modules",
         "namespace-import"
@@ -84,9 +84,9 @@
       "prompt": "After adding a path alias `'@/*': ['src/*']` in tsconfig, you can immediately use `import { x } from '@/utils'` in:",
       "choices": [
         "Both TypeScript type checking AND the bundler (Vite/webpack)",
-        "TypeScript type checking only — the bundler needs its own alias configuration",
-        "The bundler only — TypeScript ignores paths",
-        "Neither — paths aliases require tsc compilation mode"
+        "TypeScript type checking only \u2014 the bundler needs its own alias configuration",
+        "The bundler only \u2014 TypeScript ignores paths",
+        "Neither \u2014 paths aliases require tsc compilation mode"
       ],
       "answerIndex": 1,
       "explanation": "`tsconfig paths` is for TypeScript's language server and type checking ONLY. The bundler (Vite, webpack) does not read tsconfig paths. You must configure an identical alias in `vite.config.ts` (resolve.alias) or webpack.config (resolve.alias).",
@@ -120,12 +120,12 @@
       "prompt": "A `declare module '*.svg'` ambient declaration in a `types.d.ts` file allows:",
       "choices": [
         "TypeScript to compile SVG files to JavaScript",
-        "TypeScript to type SVG imports — without it, `import logo from './logo.svg'` would be a type error",
+        "TypeScript to type SVG imports \u2014 without it, `import logo from './logo.svg'` would be a type error",
         "SVG animations",
         "SVG optimization at build time"
       ],
       "answerIndex": 1,
-      "explanation": "TypeScript doesn't natively know the type of `.svg` imports. An ambient module declaration `declare module '*.svg' { ... }` teaches TypeScript what type to assign. Vite/webpack handle the actual transformation at runtime — TypeScript just needs the type info.",
+      "explanation": "TypeScript doesn't natively know the type of `.svg` imports. An ambient module declaration `declare module '*.svg' { ... }` teaches TypeScript what type to assign. Vite/webpack handle the actual transformation at runtime \u2014 TypeScript just needs the type info.",
       "tags": [
         "ambient",
         "modules",
@@ -147,7 +147,7 @@
         1,
         3
       ],
-      "explanation": "Namespaces DO compile to IIFEs. Modern code prefers ES modules. Namespaces are still used in `.d.ts` files to organize types (e.g., `declare namespace NodeJS { interface ProcessEnv {...} }`). Mixing namespaces and ES modules in the same file is not recommended — TypeScript may behave unexpectedly.",
+      "explanation": "Namespaces DO compile to IIFEs. Modern code prefers ES modules. Namespaces are still used in `.d.ts` files to organize types (e.g., `declare namespace NodeJS { interface ProcessEnv {...} }`). Mixing namespaces and ES modules in the same file is not recommended \u2014 TypeScript may behave unexpectedly.",
       "tags": [
         "namespaces",
         "modules"
@@ -177,9 +177,9 @@
       "prompt": "What does `export * as utils from './utils'` do?",
       "choices": [
         "Imports all from utils into a local 'utils' variable",
-        "Re-exports all named exports from./utils as a namespace named 'utils' — importers get `import { utils } from './index'; utils.add()`",
+        "Re-exports all named exports from./utils as a namespace named 'utils' \u2014 importers get `import { utils } from './index'; utils.add()`",
         "Exports only the default from ./utils",
-        "Error — you cannot alias re-exports"
+        "Error \u2014 you cannot alias re-exports"
       ],
       "answerIndex": 1,
       "explanation": "`export * as utils` is a namespace re-export. Consumers: `import { utils } from './index'` then `utils.add()`. It's a convenient way to expose an entire module under a nested namespace without an intermediate import.",
@@ -194,12 +194,12 @@
       "prompt": "How do you augment Express's `Request` type to include a `user` property without editing node_modules?",
       "choices": [
         "Create a new interface called Request",
-        "Create a .d.ts file with `declare module 'express' { interface Request { user?: User } }` — declaration merges into Express's existing Request interface",
+        "Create a .d.ts file with `declare module 'express' { interface Request { user?: User } }` \u2014 declaration merges into Express's existing Request interface",
         "Import Express and extend its class",
         "Use a type assertion everywhere: `(req as any).user`"
       ],
       "answerIndex": 1,
-      "explanation": "Module augmentation: `declare module 'express' { interface Request { user?: User } }` merges your declaration into Express's existing `Request` interface. TypeScript now understands `req.user` in all routes. Zero runtime cost — pure type annotation.",
+      "explanation": "Module augmentation: `declare module 'express' { interface Request { user?: User } }` merges your declaration into Express's existing `Request` interface. TypeScript now understands `req.user` in all routes. Zero runtime cost \u2014 pure type annotation.",
       "tags": [
         "ambient",
         "declaration-merging",
@@ -212,12 +212,12 @@
       "prompt": "Circular imports (A imports B, B imports A) are problematic in CJS but less so in ESM. Why?",
       "choices": [
         "ESM is newer and fixes the bug",
-        "CJS resolves modules eagerly and may see 'undefined' for values that haven't been assigned yet. ESM uses live bindings — references resolve to current values at call time",
+        "CJS resolves modules eagerly and may see 'undefined' for values that haven't been assigned yet. ESM uses live bindings \u2014 references resolve to current values at call time",
         "Circular imports are invalid TypeScript",
         "CJS doesn't support default exports"
       ],
       "answerIndex": 1,
-      "explanation": "In CJS, if A imports B and B imports A, by the time B's `require('./a')` runs, A's module may only be partially executed — some exports are `undefined`. ESM live bindings point to the binding cell, which gets filled in when the module finishes. Circular deps still require care but are less dangerous.",
+      "explanation": "In CJS, if A imports B and B imports A, by the time B's `require('./a')` runs, A's module may only be partially executed \u2014 some exports are `undefined`. ESM live bindings point to the binding cell, which gets filled in when the module finishes. Circular deps still require care but are less dangerous.",
       "tags": [
         "modules",
         "circular-imports",
@@ -230,10 +230,10 @@
       "prompt": "A file says `const x = 5;` with no imports or exports. In TypeScript this is:",
       "code": "// file: global.ts\nconst x = 5;",
       "choices": [
-        "A module — const defines a module-scoped variable",
-        "A global script — x is added to the global scope and conflicts with same-named vars in other files",
+        "A module \u2014 const defines a module-scoped variable",
+        "A global script \u2014 x is added to the global scope and conflicts with same-named vars in other files",
         "A declaration file",
-        "An error — all TypeScript files must have exports"
+        "An error \u2014 all TypeScript files must have exports"
       ],
       "answerIndex": 1,
       "explanation": "No `import` or `export` = global script. `x` becomes a global variable. If another file also declares `const x = 5`, TypeScript errors on duplicate identifier. Fix: add `export {}` at the bottom to make it a module (even without exporting anything).",
@@ -249,7 +249,7 @@
       "prompt": "What is a `.d.ts` file and what does it contain?",
       "choices": [
         "A compiled JavaScript file",
-        "A TypeScript declaration file — contains only type information (interfaces, type aliases, declare statements) with zero JavaScript output",
+        "A TypeScript declaration file \u2014 contains only type information (interfaces, type aliases, declare statements) with zero JavaScript output",
         "A deprecated TypeScript format",
         "A configuration file"
       ],
@@ -286,13 +286,13 @@
       "type": "mcq",
       "prompt": "What happens when you `export default` a function and a colleague imports it as `import MyFn from './fn'`?",
       "choices": [
-        "Error — default imports must use the original function name",
-        "Works — the name 'MyFn' is the importer's choice; default exports carry no required name",
-        "Works — but TypeScript warns about name mismatch",
+        "Error \u2014 default imports must use the original function name",
+        "Works \u2014 the name 'MyFn' is the importer's choice; default exports carry no required name",
+        "Works \u2014 but TypeScript warns about name mismatch",
         "Only works if the function has the same name as the file"
       ],
       "answerIndex": 1,
-      "explanation": "Default exports can be imported with any name the importer chooses. This is by design — they represent 'the main thing this module exports'. The downside: inconsistent naming across a codebase. Many style guides prefer named exports for this reason.",
+      "explanation": "Default exports can be imported with any name the importer chooses. This is by design \u2014 they represent 'the main thing this module exports'. The downside: inconsistent naming across a codebase. Many style guides prefer named exports for this reason.",
       "tags": [
         "modules",
         "default-export"
@@ -304,12 +304,12 @@
       "prompt": "tsconfig `moduleResolution: 'bundler'` is recommended when:",
       "choices": [
         "Using tsc directly to compile to Node.js",
-        "Using Vite, webpack, or another bundler — it matches the real resolution algorithm used by the bundler, allowing extensionless imports and .tsx files",
+        "Using Vite, webpack, or another bundler \u2014 it matches the real resolution algorithm used by the bundler, allowing extensionless imports and .tsx files",
         "Writing library code published to npm",
         "Using Deno"
       ],
       "answerIndex": 1,
-      "explanation": "`moduleResolution: 'bundler'` matches how Vite/webpack resolve modules — it allows importing without extensions and supports `.tsx`. For Node.js libraries use `node16` or `nodenext`. For Deno use `node16` with specific adjustments.",
+      "explanation": "`moduleResolution: 'bundler'` matches how Vite/webpack resolve modules \u2014 it allows importing without extensions and supports `.tsx`. For Node.js libraries use `node16` or `nodenext`. For Deno use `node16` with specific adjustments.",
       "tags": [
         "modules",
         "module-resolution",
@@ -322,7 +322,7 @@
       "prompt": "What is the purpose of `export {}` at the bottom of a TypeScript file?",
       "choices": [
         "Exports all variables",
-        "Makes the file a module (enables module scope) without exporting anything — prevents variables from leaking to global scope",
+        "Makes the file a module (enables module scope) without exporting anything \u2014 prevents variables from leaking to global scope",
         "Clears all exports",
         "Marks the file as ambient"
       ],
@@ -387,7 +387,7 @@
     {
       "id": "tsm-fc2",
       "front": "import type vs import",
-      "back": "`import type { T }` is fully erased — no runtime import. Use it for types to avoid circular deps and reduce bundle. Regular `import` emits a runtime statement.",
+      "back": "`import type { T }` is fully erased \u2014 no runtime import. Use it for types to avoid circular deps and reduce bundle. Regular `import` emits a runtime statement.",
       "tags": [
         "modules",
         "import-type"
@@ -395,7 +395,7 @@
     },
     {
       "id": "tsm-fc3",
-      "front": "tsconfig paths — critical limitation",
+      "front": "tsconfig paths \u2014 critical limitation",
       "back": "paths aliases work for TypeScript type checking ONLY. Bundlers (Vite, webpack) need their own alias config. Both configs must point to the same directories.",
       "tags": [
         "modules",
@@ -405,8 +405,8 @@
     },
     {
       "id": "tsm-fc4",
-      "front": "Ambient declaration — declare keyword",
-      "back": "`declare const x: T` — tells TypeScript about a value that exists at runtime but wasn't written in TypeScript. Emits zero JavaScript. Used in `.d.ts` files and for injected globals.",
+      "front": "Ambient declaration \u2014 declare keyword",
+      "back": "`declare const x: T` \u2014 tells TypeScript about a value that exists at runtime but wasn't written in TypeScript. Emits zero JavaScript. Used in `.d.ts` files and for injected globals.",
       "tags": [
         "ambient",
         "declarations"
@@ -415,7 +415,7 @@
     {
       "id": "tsm-fc5",
       "front": "Module augmentation",
-      "back": "`declare module 'express' { interface Request { user?: User } }` — merges into Express's existing types. Lets you add fields to library interfaces without touching node_modules.",
+      "back": "`declare module 'express' { interface Request { user?: User } }` \u2014 merges into Express's existing types. Lets you add fields to library interfaces without touching node_modules.",
       "tags": [
         "modules",
         "ambient",
@@ -442,7 +442,7 @@
     {
       "id": "tsm-fc8",
       "front": "Barrel file tradeoff",
-      "back": "index.ts re-exports from multiple files — convenient for importers. Risk: can create circular deps inside the folder; can defeat tree-shaking if bundler can't analyse re-exports.",
+      "back": "index.ts re-exports from multiple files \u2014 convenient for importers. Risk: can create circular deps inside the folder; can defeat tree-shaking if bundler can't analyse re-exports.",
       "tags": [
         "modules",
         "barrel-files"
@@ -450,7 +450,7 @@
     }
   ],
   "project": {
-    "brief": "Your application has grown to have deep relative imports like `import { UserService } from '../../../services/UserService'`. Design a clean module structure: 1) Propose folder structure and path aliases that eliminate deep relative imports. 2) Write the tsconfig paths config AND the Vite resolve.alias config that implements it. 3) Create a barrel `index.ts` for a `services/` folder — list 3 potential circular dependency risks and how to avoid them. 4) You need to type an untyped npm package `color-picker` that exports `{ pickColor(): string }`. Write the ambient declaration. 5) Extend Express's Request type to include `currentUser: { id: string; role: string } | undefined`.",
+    "brief": "Your application has grown to have deep relative imports like `import { UserService } from '../../../services/UserService'`. Design a clean module structure: 1) Propose folder structure and path aliases that eliminate deep relative imports. 2) Write the tsconfig paths config AND the Vite resolve.alias config that implements it. 3) Create a barrel `index.ts` for a `services/` folder \u2014 list 3 potential circular dependency risks and how to avoid them. 4) You need to type an untyped npm package `color-picker` that exports `{ pickColor(): string }`. Write the ambient declaration. 5) Extend Express's Request type to include `currentUser: { id: string; role: string } | undefined`.",
     "checklist": [
       {
         "id": "c1",
@@ -480,9 +480,383 @@
     ],
     "hints": [
       "tsconfig: `\"@services/*\": [\"src/services/*\"]`. Vite: `resolve: { alias: { '@services': path.resolve(__dirname, 'src/services') } }`.",
-      "Circular risk: ServiceA imports ServiceB, ServiceB imports index.ts which re-exports ServiceA → cycle.",
+      "Circular risk: ServiceA imports ServiceB, ServiceB imports index.ts which re-exports ServiceA \u2192 cycle.",
       "Ambient: `declare module 'color-picker' { export function pickColor(): string; }`",
-      "Express augment: in a `src/types/express.d.ts` — `declare module 'express' { interface Request { currentUser?: {...} } }`"
+      "Express augment: in a `src/types/express.d.ts` \u2014 `declare module 'express' { interface Request { currentUser?: {...} } }`"
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for TypeScript. Your scratch directory is pre-seeded with TypeScript sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for TypeScript Modules and Namespaces.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the TypeScript scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the TypeScript scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/ts-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/ts-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `index.ts`.",
+            "expectCommand": "stat\\s+.*index\\.ts"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `index.ts` with `file`.",
+            "expectCommand": "^file\\s+.*index\\.ts"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/ts-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/ts-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.ts`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ts-lab/backup/log.ts"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `index.ts` to `backup/index.ts.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/ts-lab/backup/index.ts.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.ts` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/ts-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/ts-lab/backup/log.ts"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/ts-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search TypeScript Modules and Namespaces notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `index.ts` with `cat`.",
+            "expectCommand": "cat\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `index.ts` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `index.ts` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `index.ts` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `index.ts` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*index\\.ts"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `TypeScript` in `index.ts`.",
+            "expectCommand": "grep\\s+.*TypeScript.*index\\.ts"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `typescript` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `TypeScript` in `index.ts` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+TypeScript"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform TypeScript Modules and Namespaces files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"TypeScript practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ts-lab/note.txt",
+              "matches": "TypeScript"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/ts-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat index.ts` into `grep TypeScript`.",
+            "expectCommand": "cat\\s+.*index\\.ts\\s*\\|\\s*grep\\s+.*TypeScript"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat index.ts | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*index\\.ts.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `index.ts` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*index\\.ts.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `TypeScript` with DONE in `index.ts`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/TypeScript/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 TypeScript Modules and Namespaces \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/ts-lab",
+          "files": {
+            "index.ts": "export function greet(name: string): string {\n  return `hello ${name}`\n}\n// TODO: add types\n",
+            "types.ts": "export interface User { id: number; name: string }\nexport type Role = \"admin\" | \"user\"\n",
+            "tests.ts": "import { greet } from \"./index\"\nconsole.assert(greet(\"a\") === \"hello a\")\n",
+            "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"target\": \"ES2022\" } }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/ts-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/ts-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `index.ts` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*index\\.ts"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/ts-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.ts` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.ts"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

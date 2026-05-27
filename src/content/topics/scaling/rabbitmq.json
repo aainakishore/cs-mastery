@@ -7,12 +7,12 @@
   "prereqs": [
     "kafka"
   ],
-  "guide": "# RabbitMQ\n\n## What Is RabbitMQ? The Problem It Solves\n\nRabbitMQ is a message broker — a middleman that receives messages from publishers\nand routes them to consumers. It implements the AMQP protocol (Advanced Message\nQueuing Protocol).\n\n**The core value proposition:**\n```\nWITHOUT RabbitMQ (direct calls):\n  Service A ──────────────────────► Service B\n  If B is down: A's request fails.\n  If B is slow: A waits.\n  A must know B's address.\n\nWITH RabbitMQ:\n  Service A ──► RabbitMQ ──► Service B\n  If B is down: message waits in queue.\n  If B is slow: queue buffers messages.\n  A doesn't know about B. A only knows the exchange/routing key.\n  Add Service C later: just subscribe to the same queue or binding.\n```\n\n---\n\n## Core Architecture — Exchange, Binding, Queue\n\nRabbitMQ's routing model is more flexible than Kafka. Messages go through\nan Exchange which routes them to Queues based on rules.\n\n```\nPRODUCER                EXCHANGE              QUEUE              CONSUMER\n   │                       │                    │                    │\n   │ publish(exchange,      │                    │                    │\n   │   routing_key,         │                    │                    │\n   │   message)             │ bindings route     │                    │\n   └──────────────────────► │ to queues          │                    │\n                            │                    │                    │\n                            ├── binding ────────►│ order.email.queue ─► Email Service\n                            ├── binding ────────►│ order.inv.queue   ─► Inventory Svc\n                            └── binding ────────►│ order.fraud.queue ─► Fraud Service\n\nEXCHANGE: receives messages, applies routing logic, sends to queues\nBINDING:  rule linking exchange to a queue (with optional routing key pattern)\nQUEUE:    buffer holding messages until a consumer picks them up\n```\n\n---\n\n## Exchange Types — The Four Routing Modes\n\n### Direct Exchange\n```\nRoutes to queues where binding_key == routing_key exactly.\n\nExchange: orders-direct\n  Binding: routing_key=\"order.created\" ──► queue: order-processing\n  Binding: routing_key=\"order.shipped\" ──► queue: shipping-notifications\n\nMessage with routing_key=\"order.created\" -> goes to order-processing queue ONLY.\nMessage with routing_key=\"order.shipped\" -> goes to shipping-notifications queue ONLY.\n\nUSE: When you know exactly which queue a message belongs to.\n```\n\n### Fanout Exchange\n```\nIgnores routing keys. Sends to ALL bound queues.\n\nExchange: order-events-fanout\n  ──► queue: email-service-queue\n  ──► queue: analytics-queue\n  ──► queue: audit-log-queue\n\nOne message -> all three queues receive it simultaneously.\n\nUSE: Broadcasting to multiple services (like Kafka's fan-out consumer groups).\n```\n\n### Topic Exchange\n```\nRoutes based on routing_key patterns using wildcards.\n* matches one word.  # matches zero or more words.\n\nExchange: app-events-topic\n  Binding: \"order.*\"     ──► queue: order-team-queue\n  Binding: \"order.#\"     ──► queue: order-all-queue (matches any depth)\n  Binding: \"*.created\"   ──► queue: new-items-queue\n  Binding: \"#.error\"     ──► queue: error-handler-queue\n\nrouting_key=\"order.created\":   matches \"order.*\", \"order.#\", \"*.created\" -> 3 queues\nrouting_key=\"order.item.added\": matches \"order.#\" only (order.* needs exactly 1 word after dot)\nrouting_key=\"payment.error\":   matches \"*.error\" and \"#.error\"\n\nUSE: Flexible routing by topic hierarchy. Most versatile exchange.\n```\n\n### Headers Exchange\n```\nRoutes based on message headers (key-value pairs), not routing key.\nUSE: Rarely used. Complex. Prefer Topic exchange.\n```\n\n---\n\n## Dead Letter Exchange (DLX) — Handling Failed Messages\n\n```\nWhen should a message be dead-lettered?\n  1. Message rejected by consumer (basic.reject or basic.nack)\n  2. Message TTL expired (sat in queue too long without being consumed)\n  3. Queue length limit exceeded (dropped the oldest messages)\n\nDLX SETUP:\n  Normal queue: orders-queue\n    x-dead-letter-exchange: \"dlx-exchange\"\n    x-dead-letter-routing-key: \"dead.order\"\n\n  DLX queue: dead-letter-queue\n    bound to dlx-exchange with routing key \"dead.order\"\n\nFLOW:\n  Message fails 3 times in orders-queue\n  -> Message moved to dead-letter-queue\n  -> Engineer investigates\n  -> Fix bug, re-publish fixed message to orders-queue\n\nWithout DLX: failed messages stay in queue being retried forever (\"poison pill\").\nWith DLX: isolate failures, inspect them, handle them separately.\n```\n\n---\n\n## Message Acknowledgments — Reliability\n\n```\nManual ACK (recommended for reliable processing):\n\n  consumer.basicConsume(queue, autoAck=false, callback)\n  |\n  ▼\n  [Process message]\n  |\n  ├── SUCCESS ──► channel.basicAck(deliveryTag)\n  |               Message permanently removed from queue\n  |\n  └── FAILURE ──► channel.basicNack(deliveryTag, requeue=true)\n                  Message put back in queue for retry\n               OR channel.basicNack(deliveryTag, requeue=false)\n                  Message dead-lettered (goes to DLX queue)\n\nAUTO-ACK:\n  Message removed as soon as consumer receives it.\n  If consumer crashes after receiving but before processing: MESSAGE LOST.\n  Only use in scenarios where message loss is acceptable.\n\nPREFETCH (QoS):\n  channel.basicQos(prefetchCount=10)\n  Consumer gets max 10 unacked messages at once.\n  Without prefetch: one fast consumer gets ALL messages,\n  other consumers sit idle.\n  With prefetch=1: fair dispatch (each consumer gets one at a time).\n```\n\n---\n\n## RabbitMQ vs Kafka — Pick the Right Tool\n\n```\n+-------------------+-------------------------+-------------------------+\n| Aspect            | RabbitMQ                | Kafka                   |\n+-------------------+-------------------------+-------------------------+\n| Primary model     | Message broker (routing)| Event log (streaming)   |\n| Message retention | Until ACK'd (consumed)  | Days/weeks (configurable|\n| Replay            | No                      | Yes                     |\n| Routing           | Powerful (4 exchange    | Topic/partition only    |\n|                   | types, patterns)        |                         |\n| Throughput        | ~50K msgs/sec           | Millions/sec            |\n| Protocol          | AMQP, STOMP, MQTT       | Custom (Kafka protocol) |\n| Ordering          | Per queue               | Per partition           |\n| Use case          | Task queues, RPC,       | Event streaming, CDC,   |\n|                   | complex routing         | audit logs, analytics   |\n+-------------------+-------------------------+-------------------------+\n\nCHOOSE RABBITMQ WHEN:\n  Complex routing logic (different queues for different message types)\n  Traditional task queue (work that gets done and deleted)\n  Request-response / RPC pattern over messaging\n  Existing AMQP ecosystem or protocol requirement\n  Simpler ops than Kafka (no ZooKeeper/KRaft, easier cluster management)\n  IoT: MQTT protocol support\n\nCHOOSE KAFKA WHEN:\n  Multiple consumer groups need same events (fan-out)\n  Event replay is required\n  High throughput (>100K msg/sec)\n  Event sourcing / CQRS architecture\n  Stream processing (Kafka Streams, Flink)\n```\n\n---\n\n## RabbitMQ Cluster and High Availability\n\n```\nCLASSIC QUEUES (not HA):\n  Queue exists on one node. If that node fails: queue gone.\n\nQUORUM QUEUES (recommended HA):\n  Queue replicated across majority of nodes (quorum).\n  3-node cluster: quorum = 2. Can lose 1 node without losing queue.\n  Uses Raft consensus. Default for new queues in RabbitMQ 3.10+.\n\nSETUP:\n  3-node cluster minimum for HA.\n  All nodes share exchange/queue metadata.\n  Quorum queues: data replicated across all 3 nodes.\n\nVERSUS KAFKA REPLICATION:\n  Kafka: partition leader + ISR replicas. Proven at massive scale.\n  RabbitMQ quorum queues: Raft-based, reliable but lower throughput than Kafka.\n```\n\n---\n\n## Mind Map\n\n```\nRABBITMQ\n|\n+-- CORE CONCEPTS\n|   +-- Exchange (routing logic)\n|   +-- Binding (exchange -> queue rule)\n|   +-- Queue (message buffer)\n|   +-- Consumer (reads from queue)\n|\n+-- EXCHANGE TYPES\n|   +-- Direct (exact routing key match)\n|   +-- Fanout (broadcast to all queues)\n|   +-- Topic (* and # wildcards)\n|   +-- Headers (by message headers, rarely used)\n|\n+-- RELIABILITY\n|   +-- Manual ACK (process then ack)\n|   +-- DLX (dead letter exchange for failures)\n|   +-- Prefetch/QoS (fair dispatch)\n|   +-- Quorum queues (HA replication)\n|\n+-- VS KAFKA\n    +-- RabbitMQ: task queue, complex routing, no replay\n    +-- Kafka: event log, fan-out, replay, high throughput\n```\n\n---\n\n## References and Further Learning\n\n### Videos\n- **RabbitMQ Tutorial** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=7rkeORD4jSw\n  - 30 minutes. RabbitMQ concepts and hands-on demo.\n- **RabbitMQ vs Kafka** by IBM Technology:\n  https://www.youtube.com/watch?v=GMmRtSFQ5Z0\n  - Clear side-by-side comparison with decision framework.\n\n### Articles\n- **RabbitMQ official tutorials** (code in 9 languages): https://www.rabbitmq.com/getstarted.html\n- **CloudAMQP RabbitMQ Simulator**: https://tryrabbitmq.com/ — visual exchange/routing simulator\n\n### Practice\n- **RabbitMQ with Docker**: docker run -it --rm --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3.12-management\n  Access management UI at http://localhost:15672 (guest/guest)\n",
+  "guide": "# RabbitMQ\n\n## What Is RabbitMQ? The Problem It Solves\n\nRabbitMQ is a message broker \u2014 a middleman that receives messages from publishers\nand routes them to consumers. It implements the AMQP protocol (Advanced Message\nQueuing Protocol).\n\n**The core value proposition:**\n```\nWITHOUT RabbitMQ (direct calls):\n  Service A \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Service B\n  If B is down: A's request fails.\n  If B is slow: A waits.\n  A must know B's address.\n\nWITH RabbitMQ:\n  Service A \u2500\u2500\u25ba RabbitMQ \u2500\u2500\u25ba Service B\n  If B is down: message waits in queue.\n  If B is slow: queue buffers messages.\n  A doesn't know about B. A only knows the exchange/routing key.\n  Add Service C later: just subscribe to the same queue or binding.\n```\n\n---\n\n## Core Architecture \u2014 Exchange, Binding, Queue\n\nRabbitMQ's routing model is more flexible than Kafka. Messages go through\nan Exchange which routes them to Queues based on rules.\n\n```\nPRODUCER                EXCHANGE              QUEUE              CONSUMER\n   \u2502                       \u2502                    \u2502                    \u2502\n   \u2502 publish(exchange,      \u2502                    \u2502                    \u2502\n   \u2502   routing_key,         \u2502                    \u2502                    \u2502\n   \u2502   message)             \u2502 bindings route     \u2502                    \u2502\n   \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba \u2502 to queues          \u2502                    \u2502\n                            \u2502                    \u2502                    \u2502\n                            \u251c\u2500\u2500 binding \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502 order.email.queue \u2500\u25ba Email Service\n                            \u251c\u2500\u2500 binding \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502 order.inv.queue   \u2500\u25ba Inventory Svc\n                            \u2514\u2500\u2500 binding \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502 order.fraud.queue \u2500\u25ba Fraud Service\n\nEXCHANGE: receives messages, applies routing logic, sends to queues\nBINDING:  rule linking exchange to a queue (with optional routing key pattern)\nQUEUE:    buffer holding messages until a consumer picks them up\n```\n\n---\n\n## Exchange Types \u2014 The Four Routing Modes\n\n### Direct Exchange\n```\nRoutes to queues where binding_key == routing_key exactly.\n\nExchange: orders-direct\n  Binding: routing_key=\"order.created\" \u2500\u2500\u25ba queue: order-processing\n  Binding: routing_key=\"order.shipped\" \u2500\u2500\u25ba queue: shipping-notifications\n\nMessage with routing_key=\"order.created\" -> goes to order-processing queue ONLY.\nMessage with routing_key=\"order.shipped\" -> goes to shipping-notifications queue ONLY.\n\nUSE: When you know exactly which queue a message belongs to.\n```\n\n### Fanout Exchange\n```\nIgnores routing keys. Sends to ALL bound queues.\n\nExchange: order-events-fanout\n  \u2500\u2500\u25ba queue: email-service-queue\n  \u2500\u2500\u25ba queue: analytics-queue\n  \u2500\u2500\u25ba queue: audit-log-queue\n\nOne message -> all three queues receive it simultaneously.\n\nUSE: Broadcasting to multiple services (like Kafka's fan-out consumer groups).\n```\n\n### Topic Exchange\n```\nRoutes based on routing_key patterns using wildcards.\n* matches one word.  # matches zero or more words.\n\nExchange: app-events-topic\n  Binding: \"order.*\"     \u2500\u2500\u25ba queue: order-team-queue\n  Binding: \"order.#\"     \u2500\u2500\u25ba queue: order-all-queue (matches any depth)\n  Binding: \"*.created\"   \u2500\u2500\u25ba queue: new-items-queue\n  Binding: \"#.error\"     \u2500\u2500\u25ba queue: error-handler-queue\n\nrouting_key=\"order.created\":   matches \"order.*\", \"order.#\", \"*.created\" -> 3 queues\nrouting_key=\"order.item.added\": matches \"order.#\" only (order.* needs exactly 1 word after dot)\nrouting_key=\"payment.error\":   matches \"*.error\" and \"#.error\"\n\nUSE: Flexible routing by topic hierarchy. Most versatile exchange.\n```\n\n### Headers Exchange\n```\nRoutes based on message headers (key-value pairs), not routing key.\nUSE: Rarely used. Complex. Prefer Topic exchange.\n```\n\n---\n\n## Dead Letter Exchange (DLX) \u2014 Handling Failed Messages\n\n```\nWhen should a message be dead-lettered?\n  1. Message rejected by consumer (basic.reject or basic.nack)\n  2. Message TTL expired (sat in queue too long without being consumed)\n  3. Queue length limit exceeded (dropped the oldest messages)\n\nDLX SETUP:\n  Normal queue: orders-queue\n    x-dead-letter-exchange: \"dlx-exchange\"\n    x-dead-letter-routing-key: \"dead.order\"\n\n  DLX queue: dead-letter-queue\n    bound to dlx-exchange with routing key \"dead.order\"\n\nFLOW:\n  Message fails 3 times in orders-queue\n  -> Message moved to dead-letter-queue\n  -> Engineer investigates\n  -> Fix bug, re-publish fixed message to orders-queue\n\nWithout DLX: failed messages stay in queue being retried forever (\"poison pill\").\nWith DLX: isolate failures, inspect them, handle them separately.\n```\n\n---\n\n## Message Acknowledgments \u2014 Reliability\n\n```\nManual ACK (recommended for reliable processing):\n\n  consumer.basicConsume(queue, autoAck=false, callback)\n  |\n  \u25bc\n  [Process message]\n  |\n  \u251c\u2500\u2500 SUCCESS \u2500\u2500\u25ba channel.basicAck(deliveryTag)\n  |               Message permanently removed from queue\n  |\n  \u2514\u2500\u2500 FAILURE \u2500\u2500\u25ba channel.basicNack(deliveryTag, requeue=true)\n                  Message put back in queue for retry\n               OR channel.basicNack(deliveryTag, requeue=false)\n                  Message dead-lettered (goes to DLX queue)\n\nAUTO-ACK:\n  Message removed as soon as consumer receives it.\n  If consumer crashes after receiving but before processing: MESSAGE LOST.\n  Only use in scenarios where message loss is acceptable.\n\nPREFETCH (QoS):\n  channel.basicQos(prefetchCount=10)\n  Consumer gets max 10 unacked messages at once.\n  Without prefetch: one fast consumer gets ALL messages,\n  other consumers sit idle.\n  With prefetch=1: fair dispatch (each consumer gets one at a time).\n```\n\n---\n\n## RabbitMQ vs Kafka \u2014 Pick the Right Tool\n\n```\n+-------------------+-------------------------+-------------------------+\n| Aspect            | RabbitMQ                | Kafka                   |\n+-------------------+-------------------------+-------------------------+\n| Primary model     | Message broker (routing)| Event log (streaming)   |\n| Message retention | Until ACK'd (consumed)  | Days/weeks (configurable|\n| Replay            | No                      | Yes                     |\n| Routing           | Powerful (4 exchange    | Topic/partition only    |\n|                   | types, patterns)        |                         |\n| Throughput        | ~50K msgs/sec           | Millions/sec            |\n| Protocol          | AMQP, STOMP, MQTT       | Custom (Kafka protocol) |\n| Ordering          | Per queue               | Per partition           |\n| Use case          | Task queues, RPC,       | Event streaming, CDC,   |\n|                   | complex routing         | audit logs, analytics   |\n+-------------------+-------------------------+-------------------------+\n\nCHOOSE RABBITMQ WHEN:\n  Complex routing logic (different queues for different message types)\n  Traditional task queue (work that gets done and deleted)\n  Request-response / RPC pattern over messaging\n  Existing AMQP ecosystem or protocol requirement\n  Simpler ops than Kafka (no ZooKeeper/KRaft, easier cluster management)\n  IoT: MQTT protocol support\n\nCHOOSE KAFKA WHEN:\n  Multiple consumer groups need same events (fan-out)\n  Event replay is required\n  High throughput (>100K msg/sec)\n  Event sourcing / CQRS architecture\n  Stream processing (Kafka Streams, Flink)\n```\n\n---\n\n## RabbitMQ Cluster and High Availability\n\n```\nCLASSIC QUEUES (not HA):\n  Queue exists on one node. If that node fails: queue gone.\n\nQUORUM QUEUES (recommended HA):\n  Queue replicated across majority of nodes (quorum).\n  3-node cluster: quorum = 2. Can lose 1 node without losing queue.\n  Uses Raft consensus. Default for new queues in RabbitMQ 3.10+.\n\nSETUP:\n  3-node cluster minimum for HA.\n  All nodes share exchange/queue metadata.\n  Quorum queues: data replicated across all 3 nodes.\n\nVERSUS KAFKA REPLICATION:\n  Kafka: partition leader + ISR replicas. Proven at massive scale.\n  RabbitMQ quorum queues: Raft-based, reliable but lower throughput than Kafka.\n```\n\n---\n\n## Mind Map\n\n```\nRABBITMQ\n|\n+-- CORE CONCEPTS\n|   +-- Exchange (routing logic)\n|   +-- Binding (exchange -> queue rule)\n|   +-- Queue (message buffer)\n|   +-- Consumer (reads from queue)\n|\n+-- EXCHANGE TYPES\n|   +-- Direct (exact routing key match)\n|   +-- Fanout (broadcast to all queues)\n|   +-- Topic (* and # wildcards)\n|   +-- Headers (by message headers, rarely used)\n|\n+-- RELIABILITY\n|   +-- Manual ACK (process then ack)\n|   +-- DLX (dead letter exchange for failures)\n|   +-- Prefetch/QoS (fair dispatch)\n|   +-- Quorum queues (HA replication)\n|\n+-- VS KAFKA\n    +-- RabbitMQ: task queue, complex routing, no replay\n    +-- Kafka: event log, fan-out, replay, high throughput\n```\n\n---\n\n## References and Further Learning\n\n### Videos\n- **RabbitMQ Tutorial** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=7rkeORD4jSw\n  - 30 minutes. RabbitMQ concepts and hands-on demo.\n- **RabbitMQ vs Kafka** by IBM Technology:\n  https://www.youtube.com/watch?v=GMmRtSFQ5Z0\n  - Clear side-by-side comparison with decision framework.\n\n### Articles\n- **RabbitMQ official tutorials** (code in 9 languages): https://www.rabbitmq.com/getstarted.html\n- **CloudAMQP RabbitMQ Simulator**: https://tryrabbitmq.com/ \u2014 visual exchange/routing simulator\n\n### Practice\n- **RabbitMQ with Docker**: docker run -it --rm --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3.12-management\n  Access management UI at http://localhost:15672 (guest/guest)\n",
   "questions": [
     {
       "id": "rmq-q1",
       "type": "mcq",
-      "prompt": "RabbitMQ exchange vs queue — what does each do?",
+      "prompt": "RabbitMQ exchange vs queue \u2014 what does each do?",
       "choices": [
         "Same thing",
         "Exchange: receives messages from producers and routes them to queues based on routing rules. Queue: stores messages until consumers process them. Exchange never stores messages",
@@ -32,7 +32,7 @@
       "prompt": "Why use manual acknowledgement instead of auto-ack?",
       "choices": [
         "Manual is faster",
-        "Auto-ack removes message from queue on delivery. If consumer crashes during processing, the message is lost. Manual ack removes message ONLY after successful processing — ensures at-least-once delivery",
+        "Auto-ack removes message from queue on delivery. If consumer crashes during processing, the message is lost. Manual ack removes message ONLY after successful processing \u2014 ensures at-least-once delivery",
         "Auto-ack is deprecated",
         "Manual prevents duplicates"
       ],
@@ -49,7 +49,7 @@
       "prompt": "What does `channel.prefetch(1)` do?",
       "choices": [
         "Sends 1 test message",
-        "Limits unacknowledged messages per consumer to 1 — fair dispatch. Without it, RabbitMQ floods one consumer with all messages, starving others",
+        "Limits unacknowledged messages per consumer to 1 \u2014 fair dispatch. Without it, RabbitMQ floods one consumer with all messages, starving others",
         "Requires proto1",
         "Sets message size limit"
       ],
@@ -71,7 +71,7 @@
         "A cluster node"
       ],
       "answerIndex": 1,
-      "explanation": "Exchange = smart router. Producer publishes to an exchange with a routing key. Exchange applies routing logic (direct/fanout/topic/headers) and sends to matching queues. Producer never writes directly to a queue — always via an exchange.",
+      "explanation": "Exchange = smart router. Producer publishes to an exchange with a routing key. Exchange applies routing logic (direct/fanout/topic/headers) and sends to matching queues. Producer never writes directly to a queue \u2014 always via an exchange.",
       "tags": [
         "rabbitmq",
         "exchange",
@@ -85,7 +85,7 @@
       "choices": [
         "Direct exchange",
         "Topic exchange",
-        "Fanout exchange — ignores routing keys entirely, sends to every queue bound to it",
+        "Fanout exchange \u2014 ignores routing keys entirely, sends to every queue bound to it",
         "Headers exchange"
       ],
       "answerIndex": 2,
@@ -120,7 +120,7 @@
       "prompt": "What is a Dead Letter Exchange (DLX) in RabbitMQ?",
       "choices": [
         "An exchange for high-priority messages",
-        "An exchange that receives messages that fail processing (rejected, TTL expired, queue full) — isolates problem messages for investigation",
+        "An exchange that receives messages that fail processing (rejected, TTL expired, queue full) \u2014 isolates problem messages for investigation",
         "A backup exchange",
         "An exchange for deleted queues"
       ],
@@ -138,7 +138,7 @@
       "prompt": "What is manual acknowledgment in RabbitMQ and why is it safer than autoAck?",
       "choices": [
         "Manual ack is slower and not recommended",
-        "Consumer sends ack ONLY after successfully processing — if consumer crashes before acking, message requeued. AutoAck removes message as soon as delivered (loss on crash).",
+        "Consumer sends ack ONLY after successfully processing \u2014 if consumer crashes before acking, message requeued. AutoAck removes message as soon as delivered (loss on crash).",
         "They are identical",
         "Manual ack requires encryption"
       ],
@@ -156,7 +156,7 @@
       "prompt": "What is the purpose of `channel.basicQos(prefetchCount=1)` in RabbitMQ?",
       "choices": [
         "Limits message size to 1KB",
-        "Tells RabbitMQ to send max 1 unacked message per consumer at a time — fair dispatch, prevents one fast consumer from getting all messages",
+        "Tells RabbitMQ to send max 1 unacked message per consumer at a time \u2014 fair dispatch, prevents one fast consumer from getting all messages",
         "Creates 1 channel",
         "Enables compression"
       ],
@@ -174,7 +174,7 @@
       "prompt": "What is the main difference between RabbitMQ and Kafka for message retention?",
       "choices": [
         "RabbitMQ retains messages longer",
-        "Kafka retains messages for days/weeks independently of consumption. RabbitMQ keeps messages only until they are consumed (or expired) — no replay possible.",
+        "Kafka retains messages for days/weeks independently of consumption. RabbitMQ keeps messages only until they are consumed (or expired) \u2014 no replay possible.",
         "They are the same",
         "Both delete after 24 hours"
       ],
@@ -192,7 +192,7 @@
       "prompt": "What are Quorum Queues in RabbitMQ?",
       "choices": [
         "Queues with priority",
-        "Replicated queues using Raft consensus — queue data exists on majority of cluster nodes. Recommended for HA over classic mirrored queues (deprecated).",
+        "Replicated queues using Raft consensus \u2014 queue data exists on majority of cluster nodes. Recommended for HA over classic mirrored queues (deprecated).",
         "Queues with message quotas",
         "Leader-only queues"
       ],
@@ -228,7 +228,7 @@
       "prompt": "What does `basicNack(deliveryTag, requeue=false)` do?",
       "choices": [
         "Acknowledges the message",
-        "Negatively acknowledges and DISCARDS the message (or sends to DLX if configured) — use when the message is malformed and retrying would always fail",
+        "Negatively acknowledges and DISCARDS the message (or sends to DLX if configured) \u2014 use when the message is malformed and retrying would always fail",
         "Requeues multiple times",
         "Pauses the consumer"
       ],
@@ -246,7 +246,7 @@
       "prompt": "What is the AMQP protocol?",
       "choices": [
         "A Kafka protocol",
-        "Advanced Message Queuing Protocol — open standard messaging protocol implemented by RabbitMQ. Defines wire format, exchange/queue semantics, acknowledgments.",
+        "Advanced Message Queuing Protocol \u2014 open standard messaging protocol implemented by RabbitMQ. Defines wire format, exchange/queue semantics, acknowledgments.",
         "A REST API standard",
         "A database protocol"
       ],
@@ -282,12 +282,12 @@
       "prompt": "What is message TTL in RabbitMQ?",
       "choices": [
         "Transport Transfer Layer",
-        "Time To Live — message automatically discarded if not consumed within the specified time. Configurable per-message or per-queue.",
+        "Time To Live \u2014 message automatically discarded if not consumed within the specified time. Configurable per-message or per-queue.",
         "Total Throughput Limit",
         "Transaction Termination Log"
       ],
       "answerIndex": 1,
-      "explanation": "TTL: per-queue (x-message-ttl=60000 ms) or per-message. Expired message -> dead-lettered (if DLX configured) or dropped. Use: time-sensitive notifications (if not sent in 10 minutes, don't send — outdated), rate limiting, preventing queue backup from slow consumers.",
+      "explanation": "TTL: per-queue (x-message-ttl=60000 ms) or per-message. Expired message -> dead-lettered (if DLX configured) or dropped. Use: time-sensitive notifications (if not sent in 10 minutes, don't send \u2014 outdated), rate limiting, preventing queue backup from slow consumers.",
       "tags": [
         "rabbitmq",
         "ttl",
@@ -300,7 +300,7 @@
       "prompt": "What is the 'competing consumers' pattern in RabbitMQ?",
       "choices": [
         "Multiple producers on one queue",
-        "Multiple consumers reading from the SAME queue — messages distributed among them (not replicated). Each message goes to exactly one consumer. Scale throughput by adding consumers.",
+        "Multiple consumers reading from the SAME queue \u2014 messages distributed among them (not replicated). Each message goes to exactly one consumer. Scale throughput by adding consumers.",
         "Consumer fighting for connection",
         "Consumers on different nodes"
       ],
@@ -336,7 +336,7 @@
       "prompt": "What is publisher confirms in RabbitMQ?",
       "choices": [
         "Consumer acknowledging the publisher",
-        "Broker sends acknowledgment to producer when message is safely stored/routed — producer can retry if no confirm received within timeout",
+        "Broker sends acknowledgment to producer when message is safely stored/routed \u2014 producer can retry if no confirm received within timeout",
         "A logging feature",
         "Exchange routing confirmation"
       ],
@@ -354,12 +354,12 @@
       "prompt": "What priority queues in RabbitMQ allow?",
       "choices": [
         "Messages sorted by timestamp",
-        "Messages with higher priority value processed before lower-priority messages in the same queue — configured with x-max-priority",
+        "Messages with higher priority value processed before lower-priority messages in the same queue \u2014 configured with x-max-priority",
         "Consumers get priority access",
         "Queue replication priority"
       ],
       "answerIndex": 1,
-      "explanation": "Priority queues: x-max-priority=10 (values 0-10). Consumer gets highest-priority unacked message first. Use: urgent orders over regular, P1 alerts over P3, premium users over free users. Note: priority processing has overhead — only use when genuinely needed.",
+      "explanation": "Priority queues: x-max-priority=10 (values 0-10). Consumer gets highest-priority unacked message first. Use: urgent orders over regular, P1 alerts over P3, premium users over free users. Note: priority processing has overhead \u2014 only use when genuinely needed.",
       "tags": [
         "rabbitmq",
         "priority",
@@ -474,6 +474,375 @@
       "Start with the problem. What pain does RabbitMQ remove?",
       "Configuration: think timeouts, retries, consistency levels, batch sizes.",
       "Monitoring: error_rate, p50/p99 latency, queue_depth, saturation are starting points."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for RabbitMQ. Your scratch directory is pre-seeded with rabbitmq sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for RabbitMQ.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the  scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the  scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/scratch"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `README.md`.",
+            "expectCommand": "stat\\s+.*README\\.md"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `README.md` with `file`.",
+            "expectCommand": "^file\\s+.*README\\.md"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/scratch/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.txt`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/log.txt"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `README.md` to `backup/README.md.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/README.md.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.txt` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/scratch/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/scratch/backup/log.txt"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/scratch/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search RabbitMQ notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `README.md` with `cat`.",
+            "expectCommand": "cat\\s+.*README\\.md"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `README.md` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*README\\.md"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `README.md` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*README\\.md"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `README.md` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*README\\.md"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `README.md` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*README\\.md"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `RabbitMQ` in `README.md`.",
+            "expectCommand": "grep\\s+.*RabbitMQ.*README\\.md"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `rabbitmq` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `RabbitMQ` in `README.md` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+RabbitMQ"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform RabbitMQ files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \" practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "practice"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat README.md` into `grep RabbitMQ`.",
+            "expectCommand": "cat\\s+.*README\\.md\\s*\\|\\s*grep\\s+.*RabbitMQ"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat README.md | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `README.md` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `RabbitMQ` with DONE in `README.md`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/RabbitMQ/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 RabbitMQ \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/scratch` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/scratch"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `README.md` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*README\\.md"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/scratch` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.txt` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.txt"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

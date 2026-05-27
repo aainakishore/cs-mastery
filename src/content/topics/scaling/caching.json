@@ -7,7 +7,7 @@
   "prereqs": [
     "load-balancing"
   ],
-  "guide": "# Caching\n\n## What Is Caching? (Start From Zero)\n\nImagine you work in a library. Every time someone asks for a book, you walk to the\nstoreroom in the basement, find the book, carry it back upstairs. That takes 10 minutes.\n\nOne day you realise: some books are requested 100 times a day. So you keep a small shelf\nat the front desk with the most popular books. Now when someone asks, you hand it over\nin 5 seconds — 120x faster.\n\nThat small shelf IS a cache. A cache is a temporary, fast-access store for frequently\nrequested data so you don't have to fetch it from the slow original source every time.\n\n**Why caching matters:**\n```\nWithout cache:           With cache:\n  Request -> DB query      Request -> Cache hit -> Response\n  100ms per request        1ms per request\n  DB: 10,000 queries/sec   DB: 100 queries/sec (99% cache hit rate)\n  DB overwhelmed           DB relaxed, app 100x faster\n```\n\n---\n\n## The Caching Layers\n\nData can be cached at multiple levels — each faster and closer to the CPU:\n\n```\nLAYER 1: CPU Cache (L1/L2/L3)\n  Speed:    1-10 nanoseconds\n  Size:     KB to MB\n  Managed:  by hardware automatically\n  You don't code this — CPU does it for you\n\nLAYER 2: Application In-Process Memory\n  Speed:    ~100 nanoseconds (RAM access)\n  Size:     limited by JVM heap / process memory\n  Example:  Java HashMap, Guava LoadingCache, Caffeine\n  Use for:  small, rarely-changing data (config, lookup tables)\n            Only works for single-process apps (not horizontally scaled)\n\nLAYER 3: Distributed Cache (Redis, Memcached)\n  Speed:    ~1 millisecond (network + memory)\n  Size:     GBs to TBs across a cluster\n  Example:  Redis, Memcached, AWS ElastiCache\n  Use for:  shared cache across multiple app server instances\n            Session data, user profiles, rate limiting counters\n\nLAYER 4: Database Query Cache / Read Replicas\n  Speed:    10-100ms\n  Example:  MySQL query cache, PostgreSQL pg_bouncer, read replicas\n  Use for:  expensive aggregation queries, reporting\n\nLAYER 5: CDN (Content Delivery Network)\n  Speed:    5-50ms (geographically close edge server)\n  Example:  CloudFront, Cloudflare, Fastly\n  Use for:  static assets (images, CSS, JS), entire API responses\n            User in Tokyo gets content from Tokyo edge, not US server\n\nThe further right in the request path you can answer from cache,\nthe more work you save.\n```\n\n---\n\n## Cache Write Strategies — Write-Through vs Write-Back vs Write-Around\n\nWhen data is written, how does it get into the cache?\n\n```\nWRITE-THROUGH:\n  Application writes to CACHE first\n  Cache immediately writes to DATABASE\n  Both updated synchronously\n\n  App -> Cache -> DB (in same operation)\n\n  Pros:\n    Cache and DB always consistent\n    No data loss on cache crash (already in DB)\n  Cons:\n    Write latency = DB write latency (cache doesn't speed up writes)\n  Use for: financial data, anything where consistency > write speed\n\nWRITE-BACK (Write-Behind):\n  Application writes to CACHE only\n  Cache flushes to DATABASE asynchronously later (every N seconds or N writes)\n\n  App -> Cache   (fast!)\n         |  (later, async)\n         v\n         DB\n\n  Pros:\n    Very fast writes (cache speed, not DB speed)\n    Can batch multiple writes into one DB operation\n  Cons:\n    Risk of data loss if cache crashes before flush\n    Cache and DB temporarily inconsistent\n  Use for: high-write workloads, analytics counters, session activity\n\nWRITE-AROUND:\n  Application writes DIRECTLY to DATABASE, bypassing cache\n  Cache is populated on first read (cache miss -> load from DB -> store in cache)\n\n  App -> DB   (writes bypass cache)\n  App -> Cache (reads check cache first)\n\n  Pros:\n    Cache only stores data that's actually READ (no wasted cache space)\n  Cons:\n    First read after write always a cache miss (cold start per key)\n  Use for: write-once-read-many data, large datasets where most writes never read\n```\n\n---\n\n## Cache Eviction Policies — What Gets Removed When Cache Is Full\n\nCache has limited memory. When it fills up, something must be evicted.\n\n```\nLRU (Least Recently Used) — MOST COMMON:\n  Evict the item that hasn't been accessed for the longest time.\n  Assumption: if it hasn't been used recently, it probably won't be needed soon.\n\n  Access log: A B C D A B  (cache size=3)\n  Cache:      [D, A, B]   <- C was evicted (least recently used)\n\n  Redis default. Good for general-purpose caching.\n\nLFU (Least Frequently Used):\n  Evict the item with the lowest access count.\n  Assumption: popular items should stay, unpopular ones go.\n\n  Use when: some items are permanently popular (top 10 products), others are temporary bursts.\n  Problem: long-lived items accumulate high frequency and never evict even if stale.\n\nTTL (Time To Live):\n  Items automatically expire after a set time regardless of usage.\n  key: user_profile:123  TTL: 300 seconds (5 minutes)\n  After 5 minutes, next access = cache miss, fetch fresh from DB.\n\n  Best practice: combine LRU AND TTL.\n    LRU: evict when memory full\n    TTL: ensure stale data doesn't linger forever\n\nRANDOM:\n  Evict a random item. Simple, surprisingly effective for large caches.\n\nFIFO (First In First Out):\n  Evict the oldest inserted item regardless of usage. Rarely ideal.\n```\n\n---\n\n## Cache Invalidation — The Hard Problem\n\nPhil Karlton famously said: \"There are only two hard things in Computer Science:\ncache invalidation and naming things.\"\n\n```\nTHE PROBLEM:\n  You cache user profile for user_id=123.\n  User updates their email address.\n  DB is updated with new email.\n  Cache still has OLD email for 5 more minutes.\n  User sees stale data — confusing and buggy!\n\nINVALIDATION STRATEGIES:\n\n1. TTL-based (simplest):\n   Accept some staleness. TTL=60s means at most 60s of stale data.\n   ✓ Simple to implement\n   ✗ User may see stale data for up to TTL duration\n\n2. Explicit invalidation:\n   When data changes, DELETE the cache key immediately.\n   user.update(email=new_email) -> cache.delete(\"user_profile:123\")\n   ✓ Instant consistency\n   ✗ You must remember to invalidate everywhere data changes\n   ✗ \"Cache stampede\" if many requests hit DB simultaneously after invalidation\n\n3. Cache-aside (lazy loading):\n   App checks cache first. Miss -> fetch from DB -> store in cache.\n   When data updates -> delete cache key (not invalidate -> repopulate).\n   Next read will repopulate. Simple and common.\n\n4. Write-through automatically invalidates:\n   Since every write goes through cache, cache is always current.\n   No separate invalidation logic needed.\n\nCACHE STAMPEDE (Thundering Herd):\n  Popular key expires at same time.\n  1000 concurrent requests all get cache miss simultaneously.\n  All 1000 hit the database at once -> DB overwhelmed.\n\n  Solutions:\n    - Probabilistic early expiration: randomly refresh before TTL expires\n    - Mutex lock: only one request rebuilds cache, others wait\n    - Background refresh: async refresh before TTL expires\n    - Stale-while-revalidate: serve stale data, refresh in background\n```\n\n---\n\n## Redis — The Most Popular Distributed Cache\n\nRedis is an in-memory data structure server. Way more than just a cache.\n\n```\nDATA STRUCTURES (not just strings!):\n  String:     GET/SET key value  (basic caching)\n  List:       LPUSH/RPOP         (queues, timelines)\n  Set:        SADD/SMEMBERS      (unique visitors, tags)\n  Sorted Set: ZADD/ZRANGE        (leaderboards, rate limiting)\n  Hash:       HSET/HGET          (user profiles as field->value)\n  Bitmap:     SETBIT/GETBIT      (feature flags, daily active users)\n  HyperLogLog: PFADD/PFCOUNT     (approximate unique count)\n\nKEY PATTERNS:\n  user:123:profile     -> Hash of user fields\n  session:abc123       -> String (serialised session JSON)\n  rate_limit:user:123  -> Integer counter + TTL\n  leaderboard:weekly   -> Sorted Set (score -> userId)\n  cache:product:456    -> String (serialised JSON) + TTL\n\nPERSISTENCE:\n  RDB: periodic snapshots to disk (data safe across restarts)\n  AOF: append-only log of every write command (more durable)\n  Both: for production; just RDB for cache-only use\n\nREDIS CLUSTER:\n  Horizontal sharding across multiple Redis nodes.\n  16384 hash slots distributed across N masters.\n  Each key -> hash slot -> shard node.\n  Automatic resharding when nodes added/removed.\n```\n\n---\n\n## CDN Caching — The Outermost Layer\n\n```\nCDN = Content Delivery Network\n  Geographically distributed servers that cache your content at the edge.\n  User request goes to nearest edge (50ms) not origin server (200ms).\n\nSTATIC ASSETS (always cache):\n  Images, CSS, JavaScript, fonts\n  Cache-Control: max-age=31536000, immutable (1 year, never revalidate)\n  Use content-hashed filenames: main.a3f8c.js (hash changes when content changes)\n\nAPI RESPONSES (sometimes cache):\n  GET /api/products/featured -> same for all users -> cache at CDN edge\n  GET /api/users/me -> personalised -> DO NOT cache at CDN (or vary by cookie)\n\nHTTP CACHE HEADERS:\n  Cache-Control: max-age=3600           -> cache for 1 hour\n  Cache-Control: no-store               -> never cache (sensitive data)\n  Cache-Control: no-cache               -> cache but revalidate every time\n  Cache-Control: public                 -> CDN and browsers can cache\n  Cache-Control: private                -> only browser caches (not CDN)\n  ETag: \"abc123\"                        -> fingerprint of content\n  Last-Modified: Mon, 28 Apr 2026 ...   -> when content last changed\n  Vary: Accept-Encoding, Accept-Language -> different cache per encoding/language\n```\n\n---\n\n## Common Caching Patterns\n\n```\nCACHE-ASIDE (Lazy Loading) — most common:\n  1. App checks cache\n  2. Hit: return value\n  3. Miss: fetch from DB, store in cache, return value\n\n  def get_user(user_id):\n      cached = redis.get(f\"user:{user_id}\")\n      if cached:\n          return json.loads(cached)\n      user = db.query(\"SELECT * FROM users WHERE id = ?\", user_id)\n      redis.setex(f\"user:{user_id}\", 300, json.dumps(user))  # TTL 5min\n      return user\n\nREAD-THROUGH:\n  Cache sits in front of DB. Cache itself fetches from DB on miss.\n  App only talks to cache, never directly to DB.\n  Popular in ORMs and caching libraries (Hibernate second-level cache).\n\nHOT KEY PROBLEM:\n  One cache key gets 1,000,000 requests/second (celebrity post, trending product).\n  Single Redis node becomes bottleneck.\n  Solutions:\n    - Local in-process cache as L2 (JVM HashMap in front of Redis)\n    - Key replication: store same value in cache:product:123:shard0 through :shard9\n      Distribute reads across 10 keys (each handles 100K rps)\n```\n\n---\n\n## Mind Map\n\n```\nCACHING\n|\n+-- LAYERS\n|   +-- L1/L2/L3 CPU (hardware)\n|   +-- In-process (HashMap/Caffeine)\n|   +-- Distributed (Redis/Memcached)\n|   +-- DB read replicas\n|   +-- CDN (edge, global)\n|\n+-- WRITE STRATEGIES\n|   +-- Write-through (consistent, slower writes)\n|   +-- Write-back (fast writes, risk of loss)\n|   +-- Write-around (cache only on read)\n|\n+-- EVICTION\n|   +-- LRU (recency — most common)\n|   +-- LFU (frequency)\n|   +-- TTL (time-based expiry)\n|   +-- Random\n|\n+-- INVALIDATION\n|   +-- TTL (accept staleness)\n|   +-- Explicit delete on write\n|   +-- Cache stampede prevention\n|\n+-- REDIS\n|   +-- Strings, Lists, Sets, Sorted Sets, Hashes\n|   +-- TTL per key\n|   +-- Persistence (RDB/AOF)\n|   +-- Cluster (sharding)\n|\n+-- CDN\n    +-- Static assets (long TTL, content-hashed)\n    +-- Cache-Control headers\n    +-- Personalised responses: do NOT cache at CDN\n```\n\n---\n\n## How Caching Connects to Other Topics\n\n- **Sharding**: When a DB is sharded, caching reduces cross-shard queries dramatically.\n- **Rate Limiting**: Redis Sorted Sets and counters power token bucket and sliding window rate limiters.\n- **Load Balancing**: CDN caching reduces load balancer and origin server load.\n- **Databases**: Read replicas are a form of caching. ElastiCache sits in front of RDS.\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Redis Crash Course** by Traversy Media:\n  https://www.youtube.com/watch?v=jgpVdJB2sKQ\n  - 40 minutes. Redis commands, data structures, Node.js integration.\n- **Caching Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=dGAgxozNWFE\n  - System design-focused overview of all caching strategies.\n\n### Free Books and Articles\n- **Redis official docs**: https://redis.io/docs/manual/data-types/\n- **The System Design Primer — Caching**: https://github.com/donnemartin/system-design-primer#cache\n  - Comprehensive system design caching section.\n\n### Diagrams\n- **Cache write strategies diagram**: search 'write-through vs write-back cache diagram'\n- **CDN caching flow**: search 'CloudFront caching diagram'\n\n### Practice\n- **Try Redis in browser**: https://try.redis.io/ — interactive Redis tutorial\n- **Redis University (free)**: https://university.redis.com/\n",
+  "guide": "# Caching\n\n## What Is Caching? (Start From Zero)\n\nImagine you work in a library. Every time someone asks for a book, you walk to the\nstoreroom in the basement, find the book, carry it back upstairs. That takes 10 minutes.\n\nOne day you realise: some books are requested 100 times a day. So you keep a small shelf\nat the front desk with the most popular books. Now when someone asks, you hand it over\nin 5 seconds \u2014 120x faster.\n\nThat small shelf IS a cache. A cache is a temporary, fast-access store for frequently\nrequested data so you don't have to fetch it from the slow original source every time.\n\n**Why caching matters:**\n```\nWithout cache:           With cache:\n  Request -> DB query      Request -> Cache hit -> Response\n  100ms per request        1ms per request\n  DB: 10,000 queries/sec   DB: 100 queries/sec (99% cache hit rate)\n  DB overwhelmed           DB relaxed, app 100x faster\n```\n\n---\n\n## The Caching Layers\n\nData can be cached at multiple levels \u2014 each faster and closer to the CPU:\n\n```\nLAYER 1: CPU Cache (L1/L2/L3)\n  Speed:    1-10 nanoseconds\n  Size:     KB to MB\n  Managed:  by hardware automatically\n  You don't code this \u2014 CPU does it for you\n\nLAYER 2: Application In-Process Memory\n  Speed:    ~100 nanoseconds (RAM access)\n  Size:     limited by JVM heap / process memory\n  Example:  Java HashMap, Guava LoadingCache, Caffeine\n  Use for:  small, rarely-changing data (config, lookup tables)\n            Only works for single-process apps (not horizontally scaled)\n\nLAYER 3: Distributed Cache (Redis, Memcached)\n  Speed:    ~1 millisecond (network + memory)\n  Size:     GBs to TBs across a cluster\n  Example:  Redis, Memcached, AWS ElastiCache\n  Use for:  shared cache across multiple app server instances\n            Session data, user profiles, rate limiting counters\n\nLAYER 4: Database Query Cache / Read Replicas\n  Speed:    10-100ms\n  Example:  MySQL query cache, PostgreSQL pg_bouncer, read replicas\n  Use for:  expensive aggregation queries, reporting\n\nLAYER 5: CDN (Content Delivery Network)\n  Speed:    5-50ms (geographically close edge server)\n  Example:  CloudFront, Cloudflare, Fastly\n  Use for:  static assets (images, CSS, JS), entire API responses\n            User in Tokyo gets content from Tokyo edge, not US server\n\nThe further right in the request path you can answer from cache,\nthe more work you save.\n```\n\n---\n\n## Cache Write Strategies \u2014 Write-Through vs Write-Back vs Write-Around\n\nWhen data is written, how does it get into the cache?\n\n```\nWRITE-THROUGH:\n  Application writes to CACHE first\n  Cache immediately writes to DATABASE\n  Both updated synchronously\n\n  App -> Cache -> DB (in same operation)\n\n  Pros:\n    Cache and DB always consistent\n    No data loss on cache crash (already in DB)\n  Cons:\n    Write latency = DB write latency (cache doesn't speed up writes)\n  Use for: financial data, anything where consistency > write speed\n\nWRITE-BACK (Write-Behind):\n  Application writes to CACHE only\n  Cache flushes to DATABASE asynchronously later (every N seconds or N writes)\n\n  App -> Cache   (fast!)\n         |  (later, async)\n         v\n         DB\n\n  Pros:\n    Very fast writes (cache speed, not DB speed)\n    Can batch multiple writes into one DB operation\n  Cons:\n    Risk of data loss if cache crashes before flush\n    Cache and DB temporarily inconsistent\n  Use for: high-write workloads, analytics counters, session activity\n\nWRITE-AROUND:\n  Application writes DIRECTLY to DATABASE, bypassing cache\n  Cache is populated on first read (cache miss -> load from DB -> store in cache)\n\n  App -> DB   (writes bypass cache)\n  App -> Cache (reads check cache first)\n\n  Pros:\n    Cache only stores data that's actually READ (no wasted cache space)\n  Cons:\n    First read after write always a cache miss (cold start per key)\n  Use for: write-once-read-many data, large datasets where most writes never read\n```\n\n---\n\n## Cache Eviction Policies \u2014 What Gets Removed When Cache Is Full\n\nCache has limited memory. When it fills up, something must be evicted.\n\n```\nLRU (Least Recently Used) \u2014 MOST COMMON:\n  Evict the item that hasn't been accessed for the longest time.\n  Assumption: if it hasn't been used recently, it probably won't be needed soon.\n\n  Access log: A B C D A B  (cache size=3)\n  Cache:      [D, A, B]   <- C was evicted (least recently used)\n\n  Redis default. Good for general-purpose caching.\n\nLFU (Least Frequently Used):\n  Evict the item with the lowest access count.\n  Assumption: popular items should stay, unpopular ones go.\n\n  Use when: some items are permanently popular (top 10 products), others are temporary bursts.\n  Problem: long-lived items accumulate high frequency and never evict even if stale.\n\nTTL (Time To Live):\n  Items automatically expire after a set time regardless of usage.\n  key: user_profile:123  TTL: 300 seconds (5 minutes)\n  After 5 minutes, next access = cache miss, fetch fresh from DB.\n\n  Best practice: combine LRU AND TTL.\n    LRU: evict when memory full\n    TTL: ensure stale data doesn't linger forever\n\nRANDOM:\n  Evict a random item. Simple, surprisingly effective for large caches.\n\nFIFO (First In First Out):\n  Evict the oldest inserted item regardless of usage. Rarely ideal.\n```\n\n---\n\n## Cache Invalidation \u2014 The Hard Problem\n\nPhil Karlton famously said: \"There are only two hard things in Computer Science:\ncache invalidation and naming things.\"\n\n```\nTHE PROBLEM:\n  You cache user profile for user_id=123.\n  User updates their email address.\n  DB is updated with new email.\n  Cache still has OLD email for 5 more minutes.\n  User sees stale data \u2014 confusing and buggy!\n\nINVALIDATION STRATEGIES:\n\n1. TTL-based (simplest):\n   Accept some staleness. TTL=60s means at most 60s of stale data.\n   \u2713 Simple to implement\n   \u2717 User may see stale data for up to TTL duration\n\n2. Explicit invalidation:\n   When data changes, DELETE the cache key immediately.\n   user.update(email=new_email) -> cache.delete(\"user_profile:123\")\n   \u2713 Instant consistency\n   \u2717 You must remember to invalidate everywhere data changes\n   \u2717 \"Cache stampede\" if many requests hit DB simultaneously after invalidation\n\n3. Cache-aside (lazy loading):\n   App checks cache first. Miss -> fetch from DB -> store in cache.\n   When data updates -> delete cache key (not invalidate -> repopulate).\n   Next read will repopulate. Simple and common.\n\n4. Write-through automatically invalidates:\n   Since every write goes through cache, cache is always current.\n   No separate invalidation logic needed.\n\nCACHE STAMPEDE (Thundering Herd):\n  Popular key expires at same time.\n  1000 concurrent requests all get cache miss simultaneously.\n  All 1000 hit the database at once -> DB overwhelmed.\n\n  Solutions:\n    - Probabilistic early expiration: randomly refresh before TTL expires\n    - Mutex lock: only one request rebuilds cache, others wait\n    - Background refresh: async refresh before TTL expires\n    - Stale-while-revalidate: serve stale data, refresh in background\n```\n\n---\n\n## Redis \u2014 The Most Popular Distributed Cache\n\nRedis is an in-memory data structure server. Way more than just a cache.\n\n```\nDATA STRUCTURES (not just strings!):\n  String:     GET/SET key value  (basic caching)\n  List:       LPUSH/RPOP         (queues, timelines)\n  Set:        SADD/SMEMBERS      (unique visitors, tags)\n  Sorted Set: ZADD/ZRANGE        (leaderboards, rate limiting)\n  Hash:       HSET/HGET          (user profiles as field->value)\n  Bitmap:     SETBIT/GETBIT      (feature flags, daily active users)\n  HyperLogLog: PFADD/PFCOUNT     (approximate unique count)\n\nKEY PATTERNS:\n  user:123:profile     -> Hash of user fields\n  session:abc123       -> String (serialised session JSON)\n  rate_limit:user:123  -> Integer counter + TTL\n  leaderboard:weekly   -> Sorted Set (score -> userId)\n  cache:product:456    -> String (serialised JSON) + TTL\n\nPERSISTENCE:\n  RDB: periodic snapshots to disk (data safe across restarts)\n  AOF: append-only log of every write command (more durable)\n  Both: for production; just RDB for cache-only use\n\nREDIS CLUSTER:\n  Horizontal sharding across multiple Redis nodes.\n  16384 hash slots distributed across N masters.\n  Each key -> hash slot -> shard node.\n  Automatic resharding when nodes added/removed.\n```\n\n---\n\n## CDN Caching \u2014 The Outermost Layer\n\n```\nCDN = Content Delivery Network\n  Geographically distributed servers that cache your content at the edge.\n  User request goes to nearest edge (50ms) not origin server (200ms).\n\nSTATIC ASSETS (always cache):\n  Images, CSS, JavaScript, fonts\n  Cache-Control: max-age=31536000, immutable (1 year, never revalidate)\n  Use content-hashed filenames: main.a3f8c.js (hash changes when content changes)\n\nAPI RESPONSES (sometimes cache):\n  GET /api/products/featured -> same for all users -> cache at CDN edge\n  GET /api/users/me -> personalised -> DO NOT cache at CDN (or vary by cookie)\n\nHTTP CACHE HEADERS:\n  Cache-Control: max-age=3600           -> cache for 1 hour\n  Cache-Control: no-store               -> never cache (sensitive data)\n  Cache-Control: no-cache               -> cache but revalidate every time\n  Cache-Control: public                 -> CDN and browsers can cache\n  Cache-Control: private                -> only browser caches (not CDN)\n  ETag: \"abc123\"                        -> fingerprint of content\n  Last-Modified: Mon, 28 Apr 2026 ...   -> when content last changed\n  Vary: Accept-Encoding, Accept-Language -> different cache per encoding/language\n```\n\n---\n\n## Common Caching Patterns\n\n```\nCACHE-ASIDE (Lazy Loading) \u2014 most common:\n  1. App checks cache\n  2. Hit: return value\n  3. Miss: fetch from DB, store in cache, return value\n\n  def get_user(user_id):\n      cached = redis.get(f\"user:{user_id}\")\n      if cached:\n          return json.loads(cached)\n      user = db.query(\"SELECT * FROM users WHERE id = ?\", user_id)\n      redis.setex(f\"user:{user_id}\", 300, json.dumps(user))  # TTL 5min\n      return user\n\nREAD-THROUGH:\n  Cache sits in front of DB. Cache itself fetches from DB on miss.\n  App only talks to cache, never directly to DB.\n  Popular in ORMs and caching libraries (Hibernate second-level cache).\n\nHOT KEY PROBLEM:\n  One cache key gets 1,000,000 requests/second (celebrity post, trending product).\n  Single Redis node becomes bottleneck.\n  Solutions:\n    - Local in-process cache as L2 (JVM HashMap in front of Redis)\n    - Key replication: store same value in cache:product:123:shard0 through :shard9\n      Distribute reads across 10 keys (each handles 100K rps)\n```\n\n---\n\n## Mind Map\n\n```\nCACHING\n|\n+-- LAYERS\n|   +-- L1/L2/L3 CPU (hardware)\n|   +-- In-process (HashMap/Caffeine)\n|   +-- Distributed (Redis/Memcached)\n|   +-- DB read replicas\n|   +-- CDN (edge, global)\n|\n+-- WRITE STRATEGIES\n|   +-- Write-through (consistent, slower writes)\n|   +-- Write-back (fast writes, risk of loss)\n|   +-- Write-around (cache only on read)\n|\n+-- EVICTION\n|   +-- LRU (recency \u2014 most common)\n|   +-- LFU (frequency)\n|   +-- TTL (time-based expiry)\n|   +-- Random\n|\n+-- INVALIDATION\n|   +-- TTL (accept staleness)\n|   +-- Explicit delete on write\n|   +-- Cache stampede prevention\n|\n+-- REDIS\n|   +-- Strings, Lists, Sets, Sorted Sets, Hashes\n|   +-- TTL per key\n|   +-- Persistence (RDB/AOF)\n|   +-- Cluster (sharding)\n|\n+-- CDN\n    +-- Static assets (long TTL, content-hashed)\n    +-- Cache-Control headers\n    +-- Personalised responses: do NOT cache at CDN\n```\n\n---\n\n## How Caching Connects to Other Topics\n\n- **Sharding**: When a DB is sharded, caching reduces cross-shard queries dramatically.\n- **Rate Limiting**: Redis Sorted Sets and counters power token bucket and sliding window rate limiters.\n- **Load Balancing**: CDN caching reduces load balancer and origin server load.\n- **Databases**: Read replicas are a form of caching. ElastiCache sits in front of RDS.\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Redis Crash Course** by Traversy Media:\n  https://www.youtube.com/watch?v=jgpVdJB2sKQ\n  - 40 minutes. Redis commands, data structures, Node.js integration.\n- **Caching Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=dGAgxozNWFE\n  - System design-focused overview of all caching strategies.\n\n### Free Books and Articles\n- **Redis official docs**: https://redis.io/docs/manual/data-types/\n- **The System Design Primer \u2014 Caching**: https://github.com/donnemartin/system-design-primer#cache\n  - Comprehensive system design caching section.\n\n### Diagrams\n- **Cache write strategies diagram**: search 'write-through vs write-back cache diagram'\n- **CDN caching flow**: search 'CloudFront caching diagram'\n\n### Practice\n- **Try Redis in browser**: https://try.redis.io/ \u2014 interactive Redis tutorial\n- **Redis University (free)**: https://university.redis.com/\n",
   "questions": [
     {
       "id": "cache-q1",
@@ -33,7 +33,7 @@
       "choices": [
         "Write only to cache, skip DB",
         "Write to DB only",
-        "Write to cache AND DB synchronously — both updated together, always consistent",
+        "Write to cache AND DB synchronously \u2014 both updated together, always consistent",
         "Write to a message queue"
       ],
       "answerIndex": 2,
@@ -49,7 +49,7 @@
       "prompt": "What is write-back (write-behind) caching?",
       "choices": [
         "Write to DB only, then refresh cache",
-        "Write to cache only, flush to DB asynchronously later — fast writes, risk of data loss on crash",
+        "Write to cache only, flush to DB asynchronously later \u2014 fast writes, risk of data loss on crash",
         "Skip the cache entirely",
         "Write only on cache miss"
       ],
@@ -67,7 +67,7 @@
       "choices": [
         "Evict the largest item",
         "Evict the item most recently added",
-        "When cache is full, remove the item that hasn't been accessed for the longest time — based on recency of use",
+        "When cache is full, remove the item that hasn't been accessed for the longest time \u2014 based on recency of use",
         "Evict items randomly"
       ],
       "answerIndex": 2,
@@ -138,12 +138,12 @@
       "prompt": "Your app runs 10 instances. You use an in-process HashMap as cache. What problem arises?",
       "choices": [
         "HashMap is too slow",
-        "10 instances have 10 separate caches — different instances may have different cached values; cache invalidation must happen on every instance separately",
+        "10 instances have 10 separate caches \u2014 different instances may have different cached values; cache invalidation must happen on every instance separately",
         "HashMap doesn't support TTL",
         "Memory is shared across instances"
       ],
       "answerIndex": 1,
-      "explanation": "In-process caches are local to each server instance. Instance A caches user profile, user updates, Instance B deletes its cache — but Instance A still serves stale data. Solution: use distributed cache (Redis) shared by all instances.",
+      "explanation": "In-process caches are local to each server instance. Instance A caches user profile, user updates, Instance B deletes its cache \u2014 but Instance A still serves stale data. Solution: use distributed cache (Redis) shared by all instances.",
       "tags": [
         "caching",
         "distributed",
@@ -174,12 +174,12 @@
       "prompt": "What is the TTL (Time To Live) in caching?",
       "choices": [
         "Total Transaction Log",
-        "Time a cached value is considered valid — after TTL expires, access = cache miss, fresh data fetched from source",
+        "Time a cached value is considered valid \u2014 after TTL expires, access = cache miss, fresh data fetched from source",
         "Total Traffic Limit",
         "Transaction Timeout Limit"
       ],
       "answerIndex": 1,
-      "explanation": "TTL automatically expires stale data. redis.setex('user:123', 300, data) — expires after 300 seconds. Short TTL = more cache misses but fresher data. Long TTL = fewer misses but risk of serving stale data. Choose based on data change frequency.",
+      "explanation": "TTL automatically expires stale data. redis.setex('user:123', 300, data) \u2014 expires after 300 seconds. Short TTL = more cache misses but fresher data. Long TTL = fewer misses but risk of serving stale data. Choose based on data change frequency.",
       "tags": [
         "caching",
         "ttl",
@@ -210,7 +210,7 @@
       "prompt": "What does a CDN cache and why?",
       "choices": [
         "User sessions and passwords",
-        "Static assets (images, JS, CSS) and static API responses — served from edge locations near users, reducing latency and origin server load",
+        "Static assets (images, JS, CSS) and static API responses \u2014 served from edge locations near users, reducing latency and origin server load",
         "Database queries",
         "Only HTML pages"
       ],
@@ -227,7 +227,7 @@
       "type": "mcq",
       "prompt": "What is Redis persistence and why does it matter?",
       "choices": [
-        "Redis clears data on restart — persistence doesn't exist",
+        "Redis clears data on restart \u2014 persistence doesn't exist",
         "RDB (periodic snapshots) and AOF (append-only log) let Redis survive restarts without losing data",
         "Redis automatically syncs with MySQL",
         "Persistence only works in Redis Cluster"
@@ -300,7 +300,7 @@
       "choices": [
         "Write-around (session in DB only)",
         "Write-back (cache only, flush later)",
-        "Write-through or cache-aside with short TTL — session data must be consistent, and loss on crash is unacceptable",
+        "Write-through or cache-aside with short TTL \u2014 session data must be consistent, and loss on crash is unacceptable",
         "No caching for sessions"
       ],
       "answerIndex": 1,
@@ -317,7 +317,7 @@
       "prompt": "What is stale-while-revalidate caching?",
       "choices": [
         "A Redis feature",
-        "Serve cached (possibly stale) response immediately while fetching fresh data in background — user gets fast response, cache is refreshed asynchronously",
+        "Serve cached (possibly stale) response immediately while fetching fresh data in background \u2014 user gets fast response, cache is refreshed asynchronously",
         "A SQL caching technique",
         "Force clients to always revalidate"
       ],
@@ -335,12 +335,12 @@
       "prompt": "What is a read-through cache?",
       "choices": [
         "Cache that only caches reads, not writes",
-        "Cache layer sits IN FRONT of database and automatically loads data on cache miss — app only ever talks to cache, never to DB directly",
+        "Cache layer sits IN FRONT of database and automatically loads data on cache miss \u2014 app only ever talks to cache, never to DB directly",
         "Reading data from multiple caches",
         "Cache that reads from disk"
       ],
       "answerIndex": 1,
-      "explanation": "Read-through: app talks only to cache. On miss: cache itself fetches from DB and stores result. App code is simpler — no explicit cache logic. Trade-off: cache must know how to fetch from DB (coupling). Used by Hibernate L2 cache, Spring @Cacheable.",
+      "explanation": "Read-through: app talks only to cache. On miss: cache itself fetches from DB and stores result. App code is simpler \u2014 no explicit cache logic. Trade-off: cache must know how to fetch from DB (coupling). Used by Hibernate L2 cache, Spring @Cacheable.",
       "tags": [
         "caching",
         "read-through",
@@ -352,13 +352,13 @@
       "type": "mcq",
       "prompt": "What cache eviction policy should you use for a 'top 100 products' cache where 20 new products are added daily but old ones remain popular?",
       "choices": [
-        "FIFO — evict the oldest-added items",
-        "LFU — keep items by access frequency; new products start at count=0 but quickly accumulate counts if popular, while truly unpopular ones fade",
+        "FIFO \u2014 evict the oldest-added items",
+        "LFU \u2014 keep items by access frequency; new products start at count=0 but quickly accumulate counts if popular, while truly unpopular ones fade",
         "Random eviction",
         "Always full scan, no eviction needed"
       ],
       "answerIndex": 1,
-      "explanation": "LFU is better than LRU here. LRU might evict a popular product just because it wasn't accessed in the last minute. LFU tracks total access count — a product with 10,000 accesses stays even if not accessed in the last 10 minutes.",
+      "explanation": "LFU is better than LRU here. LRU might evict a popular product just because it wasn't accessed in the last minute. LFU tracks total access count \u2014 a product with 10,000 accesses stays even if not accessed in the last 10 minutes.",
       "tags": [
         "caching",
         "lfu",
@@ -446,5 +446,374 @@
     "brief": "TODO: author project brief for Caching",
     "checklist": [],
     "hints": []
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Caching. Your scratch directory is pre-seeded with caching sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Caching.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the  scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the  scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/scratch"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `README.md`.",
+            "expectCommand": "stat\\s+.*README\\.md"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `README.md` with `file`.",
+            "expectCommand": "^file\\s+.*README\\.md"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/scratch`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/scratch/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.txt`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/log.txt"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `README.md` to `backup/README.md.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/scratch/backup/README.md.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.txt` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/scratch/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/scratch/backup/log.txt"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/scratch/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Caching notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `README.md` with `cat`.",
+            "expectCommand": "cat\\s+.*README\\.md"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `README.md` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*README\\.md"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `README.md` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*README\\.md"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `README.md` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*README\\.md"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `README.md` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*README\\.md"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Caching` in `README.md`.",
+            "expectCommand": "grep\\s+.*Caching.*README\\.md"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `caching` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Caching` in `README.md` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Caching"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Caching files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \" practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "practice"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/scratch/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat README.md` into `grep Caching`.",
+            "expectCommand": "cat\\s+.*README\\.md\\s*\\|\\s*grep\\s+.*Caching"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat README.md | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `README.md` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*README\\.md.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Caching` with DONE in `README.md`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Caching/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Caching \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/scratch",
+          "files": {
+            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
+            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
+            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/scratch` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/scratch"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `README.md` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*README\\.md"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/scratch` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.txt` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.txt"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
+    ]
   }
 }

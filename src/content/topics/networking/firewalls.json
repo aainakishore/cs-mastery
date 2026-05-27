@@ -7,15 +7,15 @@
   "prereqs": [
     "prompting-fundamentals"
   ],
-  "guide": "# Firewalls\n\n## What Is a Firewall? Start From Zero\n\nImagine your home has a front door with a doorman. The doorman has a list of rules:\n\"Let in family members, let in the pizza delivery person on Friday nights,\nbut don't let in strangers wearing masks.\" A firewall does the same thing for\nnetwork traffic — it decides which packets (network messages) are allowed\nthrough and which are blocked.\n\nA **firewall** is a network security system that monitors and controls incoming\nand outgoing network traffic based on predetermined security rules.\n\n```\nINTERNET (untrusted)         FIREWALL            PRIVATE NETWORK (trusted)\n   │                            │                        │\n   │  TCP SYN to port 443  ──►  │  Allow: port 443?      │\n   │  ← ── ── ── ── ── ──       │  ALLOW -> forward ──►  │  Your web server\n   │                            │                        │\n   │  TCP SYN to port 22   ──►  │  Allow: port 22?       │\n   │  ← blocked ──              │  DENY -> drop packet   │\n   │  (no response)             │                        │\n```\n\nWithout a firewall: your servers are directly reachable on every port from every IP\non the internet. Any exposed service (database! admin panel! SSH!) is an attack surface.\n\n---\n\n## Packet Filtering — The Foundation\n\nAll firewalls fundamentally inspect packet headers and decide ALLOW or DENY.\n\n```\nA network packet has headers the firewall can inspect:\n  Source IP:       1.2.3.4\n  Destination IP:  10.0.0.1\n  Source Port:     54321 (ephemeral port from client)\n  Destination Port: 443 (HTTPS)\n  Protocol:        TCP / UDP / ICMP\n  TCP Flags:       SYN, ACK, FIN, RST\n\nFIREWALL RULE EXAMPLE:\n  Source IP   | Dest IP    | Protocol | Dest Port | Action\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 443       | ALLOW\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 80        | ALLOW\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 22        | DENY\n  10.0.0.0/8  | 10.0.0.1   | TCP      | 22        | ALLOW (only internal network)\n  0.0.0.0/0   | 0.0.0.0/0  | *        | *         | DENY  (default deny all)\n\nRULE: apply rules in order, first match wins.\n```\n\n---\n\n## Stateless vs Stateful Firewalls\n\n```\nSTATELESS FIREWALL:\n  Inspects each packet INDEPENDENTLY.\n  No memory of previous packets.\n  Rule: \"Allow TCP port 443 inbound\" -> allows every individual TCP packet\n  on that port.\n\n  Problem: TCP handshake has SYN, SYN-ACK, ACK.\n  Stateless firewall allows all of them independently.\n  But what about the RETURN traffic?\n  If rule says \"allow inbound port 443\" but blocks \"outbound ephemeral ports\",\n  the client response packet is blocked -> connection fails.\n  Must manually add rules for both directions.\n\n  USE: Simple switches, routers with basic ACLs. Very fast, low memory.\n\nSTATEFUL FIREWALL:\n  Tracks the STATE of network connections.\n  Maintains a connection table (state table).\n\n  TCP connection attempt:\n    Outbound SYN (port 443) -> firewall records: {src:192.168.1.5,dst:8.8.8.8,\n                                                    sport:54321,dport:443,state:SYN_SENT}\n    Return SYN-ACK arrives  -> firewall checks table: IS this a response to an\n                               existing outbound connection? YES -> ALLOW automatically\n    ACK sent -> state: ESTABLISHED\n    FIN -> state: CLOSE_WAIT -> CLOSED -> entry removed from table\n\n  Benefits:\n    Only allow RETURN traffic for established connections (no need for inbound rules)\n    Can detect port scanning (SYN flood without ACK = suspicious)\n    TCP session hijacking detection\n    Drops packets that aren't part of a valid connection\n  \n  USE: Modern production firewalls, cloud security groups (AWS SGs are stateful).\n\nCOMPARISON:\n  Stateless:  fast, no memory, simple rules, must allow both directions explicitly\n  Stateful:   connection-aware, automatic return traffic, complex but safer\n```\n\n---\n\n## Application Layer Firewall (Layer 7)\n\n```\nTraditional firewalls: operate at OSI Layer 3-4 (IP/TCP).\nThey see IP addresses and port numbers. They don't see inside the payload.\n\nApplication Layer Firewall (Layer 7 / WAF - Web Application Firewall):\n  Inspects the actual application content.\n\n  WHAT IT CAN SEE AND BLOCK:\n    HTTP request: \"GET /admin' OR '1'='1 HTTP/1.1\"  <- SQL injection in URL!\n    HTTP body: <script>document.cookie</script>     <- XSS attack in form!\n    HTTP headers: Host: internal-service.corp        <- SSRF attempt\n    Rate: 10,000 identical requests from same IP     <- DDoS / scraping\n\n  AWS WAF (Web Application Firewall) example rules:\n    Block: requests matching SQL injection patterns\n    Block: requests matching XSS patterns\n    Block: requests from known malicious IPs (threat intel feed)\n    Rate limit: > 2000 requests per IP per 5 minutes -> block for 1 hour\n    Allow: only specific country codes (geo-restriction)\n\nLAYER COMPARISON:\n  L3/L4 firewall: allows TCP port 443 -> sees encrypted HTTPS, can't inspect payload\n  L7 WAF:         TLS terminates at WAF, can inspect decrypted HTTP, block attacks\n```\n\n---\n\n## Cloud Security Groups vs NACLs (AWS Context)\n\n```\nAWS SECURITY GROUPS (stateful, instance-level):\n  Attached to EC2 instances, RDS, Lambda, ECS tasks.\n  Rules apply per instance.\n  Stateful: outbound response to allowed inbound is automatically allowed.\n\n  Example SG for an app server:\n    Inbound rules:\n      TCP 443 from 0.0.0.0/0  (HTTPS from internet)\n      TCP 22  from 10.0.0.0/8 (SSH from internal only)\n    Outbound rules:\n      TCP 5432 to sg-database-sg  (PostgreSQL to DB security group)\n      TCP 443  to 0.0.0.0/0       (HTTPS outbound for API calls)\n      All traffic to 0.0.0.0/0    (or lock down specifically)\n\nAWS NETWORK ACLs (stateless, subnet-level):\n  Applied at subnet boundary (before reaching instances).\n  Rules applied to all instances in the subnet.\n  Stateless: must explicitly allow both inbound AND return traffic.\n  Numbered rules: evaluated in order (100, 200, 300...) first match wins.\n  Have DENY rules (security groups only have ALLOW).\n\n  Use NACLs for:\n    Blocking specific IPs/ranges at subnet level (DDoS mitigation)\n    Compliance (broad-stroke deny rules)\n    Subnet-wide policies\n\n  Two-layer defense:\n    NACL (subnet level) + Security Group (instance level)\n    Attacker must bypass both.\n```\n\n---\n\n## Demilitarized Zone (DMZ)\n\n```\nA DMZ is a subnet that sits between the public internet and your internal\nprivate network. It contains services that MUST be publicly accessible\nbut should not directly touch internal systems.\n\n  INTERNET\n      │\n   [Firewall 1]   <- blocks everything except 80, 443\n      │\n   [DMZ subnet]\n   [Web Server]   <- public-facing, handles HTTP requests\n   [Load Balancer]\n      │\n   [Firewall 2]  <- blocks direct internet access to internal network\n      │\n   [Internal Network]\n   [App Servers] [Databases]  <- private, no direct internet access\n\nIf the web server is compromised: attacker is in DMZ, not internal network.\nFirewall 2 prevents lateral movement to databases and app servers.\n\nModern cloud equivalent: public subnet (DMZ) + private subnet + NAT Gateway.\n```\n\n---\n\n## Common Firewall Attacks and Defenses\n\n```\nPORT SCANNING:\n  Attacker sends SYN to all 65535 ports to discover open services.\n  Defense: stateful firewall drops SYNs without follow-up ACK.\n           Rate-limit new connection attempts per IP.\n           Use intrusion detection system (IDS).\n\nSYN FLOOD (DDoS):\n  Attacker sends millions of SYN packets, never completes handshake.\n  Server's half-open connection table fills up. Legitimate connections rejected.\n  Defense: SYN cookies (server generates cookie, doesn't store state until ACK).\n           Rate limit SYN packets per source IP.\n           AWS Shield / Cloudflare absorb volumetric attacks.\n\nIP SPOOFING:\n  Attacker forges source IP to bypass IP-based allow rules.\n  Defense: Ingress/egress filtering. Verify that packets from your network\n           actually have your network's source IPs.\n\nFIREWALL BYPASS VIA ALLOWED PORT:\n  Firewall allows port 443 (HTTPS). Attacker tunnels C2 (command and control)\n  traffic over HTTPS to bypass firewall.\n  Defense: Layer 7 inspection, behavior analysis, SSL inspection.\n```\n\n---\n\n## Mind Map\n\n```\nFIREWALLS\n|\n+-- PACKET FILTERING\n|   +-- Source/dest IP, port, protocol\n|   +-- First match wins\n|   +-- Default deny all (explicit allow)\n|\n+-- STATELESS vs STATEFUL\n|   +-- Stateless: each packet independent, must allow both directions\n|   +-- Stateful: connection state table, auto-allow return traffic\n|   +-- AWS Security Groups = stateful\n|\n+-- LAYERS\n|   +-- L3/L4: IP + TCP (ports, IPs)\n|   +-- L7 WAF: HTTP payload (SQLi, XSS, rate limiting)\n|\n+-- AWS CONSTRUCTS\n|   +-- Security Groups (stateful, instance-level, allow only)\n|   +-- NACLs (stateless, subnet-level, allow + deny)\n|\n+-- NETWORK ZONES\n    +-- DMZ (public-facing services isolated from internal)\n    +-- Public subnet + private subnet + NAT\n```\n\n---\n\n## References\n\n### Videos\n- **Firewalls and Network Security** by PowerCert Animated Videos:\n  https://www.youtube.com/watch?v=kDEX1HXybrU\n  - 10 minutes. Animated firewall concepts from scratch.\n- **AWS Security Groups vs NACLs** by StephaneMaarek:\n  https://www.youtube.com/watch?v=ttc0b2NZTV0\n  - AWS-specific comparison with diagrams.\n\n### Articles\n- **AWS Security Groups docs**: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html\n- **OWASP WAF guide**: https://owasp.org/www-community/Web_Application_Firewall\n",
+  "guide": "# Firewalls\n\n## What Is a Firewall? Start From Zero\n\nImagine your home has a front door with a doorman. The doorman has a list of rules:\n\"Let in family members, let in the pizza delivery person on Friday nights,\nbut don't let in strangers wearing masks.\" A firewall does the same thing for\nnetwork traffic \u2014 it decides which packets (network messages) are allowed\nthrough and which are blocked.\n\nA **firewall** is a network security system that monitors and controls incoming\nand outgoing network traffic based on predetermined security rules.\n\n```\nINTERNET (untrusted)         FIREWALL            PRIVATE NETWORK (trusted)\n   \u2502                            \u2502                        \u2502\n   \u2502  TCP SYN to port 443  \u2500\u2500\u25ba  \u2502  Allow: port 443?      \u2502\n   \u2502  \u2190 \u2500\u2500 \u2500\u2500 \u2500\u2500 \u2500\u2500 \u2500\u2500 \u2500\u2500       \u2502  ALLOW -> forward \u2500\u2500\u25ba  \u2502  Your web server\n   \u2502                            \u2502                        \u2502\n   \u2502  TCP SYN to port 22   \u2500\u2500\u25ba  \u2502  Allow: port 22?       \u2502\n   \u2502  \u2190 blocked \u2500\u2500              \u2502  DENY -> drop packet   \u2502\n   \u2502  (no response)             \u2502                        \u2502\n```\n\nWithout a firewall: your servers are directly reachable on every port from every IP\non the internet. Any exposed service (database! admin panel! SSH!) is an attack surface.\n\n---\n\n## Packet Filtering \u2014 The Foundation\n\nAll firewalls fundamentally inspect packet headers and decide ALLOW or DENY.\n\n```\nA network packet has headers the firewall can inspect:\n  Source IP:       1.2.3.4\n  Destination IP:  10.0.0.1\n  Source Port:     54321 (ephemeral port from client)\n  Destination Port: 443 (HTTPS)\n  Protocol:        TCP / UDP / ICMP\n  TCP Flags:       SYN, ACK, FIN, RST\n\nFIREWALL RULE EXAMPLE:\n  Source IP   | Dest IP    | Protocol | Dest Port | Action\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 443       | ALLOW\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 80        | ALLOW\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 22        | DENY\n  10.0.0.0/8  | 10.0.0.1   | TCP      | 22        | ALLOW (only internal network)\n  0.0.0.0/0   | 0.0.0.0/0  | *        | *         | DENY  (default deny all)\n\nRULE: apply rules in order, first match wins.\n```\n\n---\n\n## Stateless vs Stateful Firewalls\n\n```\nSTATELESS FIREWALL:\n  Inspects each packet INDEPENDENTLY.\n  No memory of previous packets.\n  Rule: \"Allow TCP port 443 inbound\" -> allows every individual TCP packet\n  on that port.\n\n  Problem: TCP handshake has SYN, SYN-ACK, ACK.\n  Stateless firewall allows all of them independently.\n  But what about the RETURN traffic?\n  If rule says \"allow inbound port 443\" but blocks \"outbound ephemeral ports\",\n  the client response packet is blocked -> connection fails.\n  Must manually add rules for both directions.\n\n  USE: Simple switches, routers with basic ACLs. Very fast, low memory.\n\nSTATEFUL FIREWALL:\n  Tracks the STATE of network connections.\n  Maintains a connection table (state table).\n\n  TCP connection attempt:\n    Outbound SYN (port 443) -> firewall records: {src:192.168.1.5,dst:8.8.8.8,\n                                                    sport:54321,dport:443,state:SYN_SENT}\n    Return SYN-ACK arrives  -> firewall checks table: IS this a response to an\n                               existing outbound connection? YES -> ALLOW automatically\n    ACK sent -> state: ESTABLISHED\n    FIN -> state: CLOSE_WAIT -> CLOSED -> entry removed from table\n\n  Benefits:\n    Only allow RETURN traffic for established connections (no need for inbound rules)\n    Can detect port scanning (SYN flood without ACK = suspicious)\n    TCP session hijacking detection\n    Drops packets that aren't part of a valid connection\n  \n  USE: Modern production firewalls, cloud security groups (AWS SGs are stateful).\n\nCOMPARISON:\n  Stateless:  fast, no memory, simple rules, must allow both directions explicitly\n  Stateful:   connection-aware, automatic return traffic, complex but safer\n```\n\n---\n\n## Application Layer Firewall (Layer 7)\n\n```\nTraditional firewalls: operate at OSI Layer 3-4 (IP/TCP).\nThey see IP addresses and port numbers. They don't see inside the payload.\n\nApplication Layer Firewall (Layer 7 / WAF - Web Application Firewall):\n  Inspects the actual application content.\n\n  WHAT IT CAN SEE AND BLOCK:\n    HTTP request: \"GET /admin' OR '1'='1 HTTP/1.1\"  <- SQL injection in URL!\n    HTTP body: <script>document.cookie</script>     <- XSS attack in form!\n    HTTP headers: Host: internal-service.corp        <- SSRF attempt\n    Rate: 10,000 identical requests from same IP     <- DDoS / scraping\n\n  AWS WAF (Web Application Firewall) example rules:\n    Block: requests matching SQL injection patterns\n    Block: requests matching XSS patterns\n    Block: requests from known malicious IPs (threat intel feed)\n    Rate limit: > 2000 requests per IP per 5 minutes -> block for 1 hour\n    Allow: only specific country codes (geo-restriction)\n\nLAYER COMPARISON:\n  L3/L4 firewall: allows TCP port 443 -> sees encrypted HTTPS, can't inspect payload\n  L7 WAF:         TLS terminates at WAF, can inspect decrypted HTTP, block attacks\n```\n\n---\n\n## Cloud Security Groups vs NACLs (AWS Context)\n\n```\nAWS SECURITY GROUPS (stateful, instance-level):\n  Attached to EC2 instances, RDS, Lambda, ECS tasks.\n  Rules apply per instance.\n  Stateful: outbound response to allowed inbound is automatically allowed.\n\n  Example SG for an app server:\n    Inbound rules:\n      TCP 443 from 0.0.0.0/0  (HTTPS from internet)\n      TCP 22  from 10.0.0.0/8 (SSH from internal only)\n    Outbound rules:\n      TCP 5432 to sg-database-sg  (PostgreSQL to DB security group)\n      TCP 443  to 0.0.0.0/0       (HTTPS outbound for API calls)\n      All traffic to 0.0.0.0/0    (or lock down specifically)\n\nAWS NETWORK ACLs (stateless, subnet-level):\n  Applied at subnet boundary (before reaching instances).\n  Rules applied to all instances in the subnet.\n  Stateless: must explicitly allow both inbound AND return traffic.\n  Numbered rules: evaluated in order (100, 200, 300...) first match wins.\n  Have DENY rules (security groups only have ALLOW).\n\n  Use NACLs for:\n    Blocking specific IPs/ranges at subnet level (DDoS mitigation)\n    Compliance (broad-stroke deny rules)\n    Subnet-wide policies\n\n  Two-layer defense:\n    NACL (subnet level) + Security Group (instance level)\n    Attacker must bypass both.\n```\n\n---\n\n## Demilitarized Zone (DMZ)\n\n```\nA DMZ is a subnet that sits between the public internet and your internal\nprivate network. It contains services that MUST be publicly accessible\nbut should not directly touch internal systems.\n\n  INTERNET\n      \u2502\n   [Firewall 1]   <- blocks everything except 80, 443\n      \u2502\n   [DMZ subnet]\n   [Web Server]   <- public-facing, handles HTTP requests\n   [Load Balancer]\n      \u2502\n   [Firewall 2]  <- blocks direct internet access to internal network\n      \u2502\n   [Internal Network]\n   [App Servers] [Databases]  <- private, no direct internet access\n\nIf the web server is compromised: attacker is in DMZ, not internal network.\nFirewall 2 prevents lateral movement to databases and app servers.\n\nModern cloud equivalent: public subnet (DMZ) + private subnet + NAT Gateway.\n```\n\n---\n\n## Common Firewall Attacks and Defenses\n\n```\nPORT SCANNING:\n  Attacker sends SYN to all 65535 ports to discover open services.\n  Defense: stateful firewall drops SYNs without follow-up ACK.\n           Rate-limit new connection attempts per IP.\n           Use intrusion detection system (IDS).\n\nSYN FLOOD (DDoS):\n  Attacker sends millions of SYN packets, never completes handshake.\n  Server's half-open connection table fills up. Legitimate connections rejected.\n  Defense: SYN cookies (server generates cookie, doesn't store state until ACK).\n           Rate limit SYN packets per source IP.\n           AWS Shield / Cloudflare absorb volumetric attacks.\n\nIP SPOOFING:\n  Attacker forges source IP to bypass IP-based allow rules.\n  Defense: Ingress/egress filtering. Verify that packets from your network\n           actually have your network's source IPs.\n\nFIREWALL BYPASS VIA ALLOWED PORT:\n  Firewall allows port 443 (HTTPS). Attacker tunnels C2 (command and control)\n  traffic over HTTPS to bypass firewall.\n  Defense: Layer 7 inspection, behavior analysis, SSL inspection.\n```\n\n---\n\n## Mind Map\n\n```\nFIREWALLS\n|\n+-- PACKET FILTERING\n|   +-- Source/dest IP, port, protocol\n|   +-- First match wins\n|   +-- Default deny all (explicit allow)\n|\n+-- STATELESS vs STATEFUL\n|   +-- Stateless: each packet independent, must allow both directions\n|   +-- Stateful: connection state table, auto-allow return traffic\n|   +-- AWS Security Groups = stateful\n|\n+-- LAYERS\n|   +-- L3/L4: IP + TCP (ports, IPs)\n|   +-- L7 WAF: HTTP payload (SQLi, XSS, rate limiting)\n|\n+-- AWS CONSTRUCTS\n|   +-- Security Groups (stateful, instance-level, allow only)\n|   +-- NACLs (stateless, subnet-level, allow + deny)\n|\n+-- NETWORK ZONES\n    +-- DMZ (public-facing services isolated from internal)\n    +-- Public subnet + private subnet + NAT\n```\n\n---\n\n## References\n\n### Videos\n- **Firewalls and Network Security** by PowerCert Animated Videos:\n  https://www.youtube.com/watch?v=kDEX1HXybrU\n  - 10 minutes. Animated firewall concepts from scratch.\n- **AWS Security Groups vs NACLs** by StephaneMaarek:\n  https://www.youtube.com/watch?v=ttc0b2NZTV0\n  - AWS-specific comparison with diagrams.\n\n### Articles\n- **AWS Security Groups docs**: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html\n- **OWASP WAF guide**: https://owasp.org/www-community/Web_Application_Firewall\n",
   "questions": [
     {
       "id": "fw-q1",
       "type": "mcq",
-      "prompt": "Stateful vs stateless firewall — key difference?",
+      "prompt": "Stateful vs stateless firewall \u2014 key difference?",
       "choices": [
         "Stateful is faster",
-        "Stateful tracks TCP session state — it knows which connections are established so return traffic is automatically allowed without explicit rules. Stateless inspects each packet in isolation",
+        "Stateful tracks TCP session state \u2014 it knows which connections are established so return traffic is automatically allowed without explicit rules. Stateless inspects each packet in isolation",
         "Stateless is more secure",
         "They are equivalent"
       ],
@@ -29,7 +29,7 @@
     {
       "id": "fw-q2",
       "type": "mcq",
-      "prompt": "AWS Security Groups vs Network ACLs — key difference?",
+      "prompt": "AWS Security Groups vs Network ACLs \u2014 key difference?",
       "choices": [
         "Security Groups are per-region; NACLs per-VPC",
         "Security Groups are stateful (return traffic automatic), applied per-resource. NACLs are stateless, applied per-subnet, support explicit DENY, numbered rules evaluated in order",
@@ -50,7 +50,7 @@
       "prompt": "Security principle for firewall default policy?",
       "choices": [
         "ALLOW ALL by default, DENY exceptions",
-        "DENY ALL by default, ALLOW specific exceptions — least-privilege principle",
+        "DENY ALL by default, ALLOW specific exceptions \u2014 least-privilege principle",
         "Block only known bad IPs",
         "Use AI to decide"
       ],
@@ -67,7 +67,7 @@
       "prompt": "What is a stateful firewall?",
       "choices": [
         "A firewall with a database",
-        "A firewall that tracks the state of active connections — allows return traffic automatically for established connections, detects port scans",
+        "A firewall that tracks the state of active connections \u2014 allows return traffic automatically for established connections, detects port scans",
         "A cloud firewall only",
         "A firewall with logging"
       ],
@@ -103,7 +103,7 @@
       "prompt": "What is a WAF (Web Application Firewall)?",
       "choices": [
         "A wireless access firewall",
-        "Layer 7 firewall that inspects HTTP content — blocks SQL injection, XSS, rate abuse, known attack patterns",
+        "Layer 7 firewall that inspects HTTP content \u2014 blocks SQL injection, XSS, rate abuse, known attack patterns",
         "A network switch",
         "A VPN endpoint"
       ],
@@ -121,7 +121,7 @@
       "prompt": "What is a DMZ (Demilitarized Zone) in network security?",
       "choices": [
         "A zone with no firewall",
-        "A subnet between the internet and internal network — contains public-facing servers (web, load balancer). Separate firewall protects internal network from DMZ.",
+        "A subnet between the internet and internal network \u2014 contains public-facing servers (web, load balancer). Separate firewall protects internal network from DMZ.",
         "A database isolation zone",
         "A VPN tunnel"
       ],
@@ -139,7 +139,7 @@
       "prompt": "What is a SYN flood attack and how do firewalls defend against it?",
       "choices": [
         "Flooding with legitimate traffic",
-        "Attacker sends millions of SYN packets without completing TCP handshake — fills server's half-open connection table. Defense: SYN cookies, rate limiting SYN packets per source IP.",
+        "Attacker sends millions of SYN packets without completing TCP handshake \u2014 fills server's half-open connection table. Defense: SYN cookies, rate limiting SYN packets per source IP.",
         "DNS amplification attack",
         "ICMP flood"
       ],
@@ -157,7 +157,7 @@
       "prompt": "What is default-deny in firewall rules?",
       "choices": [
         "Block traffic by default during maintenance",
-        "Final rule that blocks ALL traffic not explicitly allowed — forces security by explicit permission rather than explicit blocking",
+        "Final rule that blocks ALL traffic not explicitly allowed \u2014 forces security by explicit permission rather than explicit blocking",
         "Deny all internal traffic",
         "Cloud provider blocks all by default"
       ],
@@ -194,7 +194,7 @@
       "choices": [
         "Layer 7 (Application)",
         "Layer 5 (Session)",
-        "Layer 3-4 (Network/Transport) — can inspect IP addresses, TCP ports, protocols but not application payload inside encrypted connections",
+        "Layer 3-4 (Network/Transport) \u2014 can inspect IP addresses, TCP ports, protocols but not application payload inside encrypted connections",
         "Layer 1 (Physical)"
       ],
       "answerIndex": 2,
@@ -211,7 +211,7 @@
       "prompt": "What is egress filtering in firewall rules?",
       "choices": [
         "Filtering incoming traffic only",
-        "Controlling OUTBOUND traffic from your network — prevents compromised servers from phoning home to attacker C2, limits data exfiltration",
+        "Controlling OUTBOUND traffic from your network \u2014 prevents compromised servers from phoning home to attacker C2, limits data exfiltration",
         "Encryption of outbound data",
         "A VPN technology"
       ],
@@ -264,7 +264,7 @@
       "choices": [
         "Port 443 (HTTPS)",
         "Port 80 (HTTP)",
-        "Database ports (5432 PostgreSQL, 3306 MySQL, 27017 MongoDB) should NEVER be reachable from public internet — databases belong in private subnets only",
+        "Database ports (5432 PostgreSQL, 3306 MySQL, 27017 MongoDB) should NEVER be reachable from public internet \u2014 databases belong in private subnets only",
         "Port 53 (DNS)"
       ],
       "answerIndex": 2,
@@ -335,7 +335,7 @@
       "prompt": "What is a bastion host (jump server)?",
       "choices": [
         "A high-availability server",
-        "A hardened entry point for SSH access to private subnet servers — the only server with SSH port 22 open from internet, all other servers only allow SSH from bastion IP",
+        "A hardened entry point for SSH access to private subnet servers \u2014 the only server with SSH port 22 open from internet, all other servers only allow SSH from bastion IP",
         "A database server",
         "A load balancer"
       ],
@@ -353,7 +353,7 @@
       "prompt": "How does a Security Group reference work in AWS (source = another SG)?",
       "choices": [
         "Only IP ranges can be sources",
-        "A Security Group rule with source = another SG ID allows traffic from any resource with that SG attached, regardless of IP — auto-updates as instances scale",
+        "A Security Group rule with source = another SG ID allows traffic from any resource with that SG attached, regardless of IP \u2014 auto-updates as instances scale",
         "SG references require static IPs",
         "SG references are deprecated"
       ],
@@ -387,7 +387,7 @@
     {
       "id": "fw-fc3",
       "front": "Default deny principle",
-      "back": "DENY ALL by default, then ALLOW minimum required. Reduces attack surface — misconfiguration adds security rather than removing it.",
+      "back": "DENY ALL by default, then ALLOW minimum required. Reduces attack surface \u2014 misconfiguration adds security rather than removing it.",
       "tags": [
         "firewalls",
         "security"
@@ -444,5 +444,374 @@
     "brief": "TODO: author project brief for Firewalls",
     "checklist": [],
     "hints": []
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Networking. Your scratch directory is pre-seeded with Networking sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Firewalls.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Networking scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Networking scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/net-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `nginx.conf`.",
+            "expectCommand": "stat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `nginx.conf` with `file`.",
+            "expectCommand": "^file\\s+.*nginx\\.conf"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/net-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.conf`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/log.conf"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `nginx.conf` to `backup/nginx.conf.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/nginx.conf.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.conf` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/net-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/net-lab/backup/log.conf"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/net-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Firewalls notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `nginx.conf` with `cat`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `nginx.conf` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `nginx.conf` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `nginx.conf` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `nginx.conf` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Firewalls` in `nginx.conf`.",
+            "expectCommand": "grep\\s+.*Firewalls.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `firewalls` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Firewalls` in `nginx.conf` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Firewalls"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Firewalls files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Networking practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "Networking"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat nginx.conf` into `grep Firewalls`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf\\s*\\|\\s*grep\\s+.*Firewalls"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat nginx.conf | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `nginx.conf` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Firewalls` with DONE in `nginx.conf`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Firewalls/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Firewalls \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/net-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/net-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `nginx.conf` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/net-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.conf` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.conf"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
+    ]
   }
 }

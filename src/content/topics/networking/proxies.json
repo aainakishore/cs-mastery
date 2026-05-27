@@ -7,12 +7,12 @@
   "prereqs": [
     "firewalls"
   ],
-  "guide": "# Proxies — Forward and Reverse\n\n## What Is a Proxy? Zero to Clear\n\nA proxy is a server that acts as an **intermediary** between a client and another server.\nThe client doesn't communicate directly with the destination — it talks to the proxy,\nand the proxy makes the request on the client's behalf.\n\n**Why use a proxy?**\n```\nDirect connection:\n  Client ──────────────────────────► Server\n  Client's IP exposed to server\n\nVia proxy:\n  Client ──► Proxy ──────────────► Server\n  Server sees proxy's IP, not client's IP\n  Proxy can: inspect, filter, cache, transform, log requests\n```\n\nTwo completely different types exist, and they're often confused:\n- **Forward Proxy** — on behalf of the CLIENT (client-side)\n- **Reverse Proxy** — on behalf of the SERVER (server-side)\n\n---\n\n## Forward Proxy — On Behalf of Clients\n\n```\nPOSITION: Client side (between clients and the internet)\n\nHOW IT WORKS:\n  Client is configured to send all requests to the proxy.\n  Proxy makes the actual request to the internet.\n  Server sees proxy's IP, not client's IP.\n\n  Employee's PC ──► Forward Proxy ──► Internet (google.com, facebook.com)\n  Employee's PC ──► Forward Proxy ──► BLOCKED (social media)\n\nUSE CASES:\n\n1. CORPORATE INTERNET FILTER:\n   All employee traffic routed through proxy.\n   Proxy enforces: block adult sites, social media, known malware sites.\n   Log all internet activity for compliance.\n   Companies: Zscaler, Bluecoat, Squid proxy.\n\n2. CONTENT CACHING:\n   Many employees watch the same YouTube training video.\n   Without cache: 100 employees = 100 requests to YouTube = 100x bandwidth.\n   Proxy caches the video. 100 employees = 1 request to YouTube.\n   Saves bandwidth, speeds up repeated access.\n\n3. ANONYMISATION:\n   VPN and Tor are types of forward proxies.\n   Your ISP sees traffic going to proxy, not to the destination site.\n   Destination site sees proxy's IP, not yours.\n   Bypasses geo-restrictions.\n\n4. EGRESS CONTROL:\n   All outbound traffic from servers goes through proxy.\n   Audit log of every external API call.\n   Block unexpected destinations (DLP - Data Loss Prevention).\n```\n\n---\n\n## Reverse Proxy — On Behalf of Servers\n\n```\nPOSITION: Server side (between the internet and backend servers)\n\nHOW IT WORKS:\n  Client thinks it's talking to the destination server.\n  Actually talking to the reverse proxy.\n  Proxy forwards to backend server(s).\n\n  Browser ──► Reverse Proxy ──► App Server 1\n  (thinks it's         │──────── App Server 2\n   talking to          └──────── App Server 3\n   myapp.com)\n\nTHE CLIENT NEVER KNOWS the backend server exists.\nThe backend server's IP/port is hidden.\n\nUSE CASES:\n\n1. LOAD BALANCING:\n   Reverse proxy distributes requests across multiple backend servers.\n   Algorithms: round-robin, least connections, IP hash.\n   nginx: upstream { server backend1; server backend2; server backend3; }\n\n2. TLS TERMINATION:\n   HTTPS from browser -> Reverse proxy (decrypt TLS) -> HTTP to backends\n   Backend servers: don't need TLS certificates or TLS overhead.\n   Single cert at edge. Central cert management.\n\n3. CACHING:\n   Proxy caches backend responses.\n   GET /api/products -> cached for 60s -> 1000 requests = 1 backend call.\n   Varnish, nginx cache, Cloudflare Edge are reverse proxy caches.\n\n4. COMPRESSION:\n   Proxy compresses responses before sending to client.\n   Backend returns uncompressed JSON, proxy compresses with gzip/brotli.\n   50-70% bandwidth savings.\n\n5. SECURITY / RATE LIMITING:\n   Proxy applies rate limits before requests reach backend.\n   DDoS: proxy absorbs/blocks attack traffic before it hits app servers.\n   IP blocking, WAF rules at proxy level.\n   Backend servers never exposed to internet (only proxy's IP is public).\n\n6. CANARY DEPLOYMENTS:\n   5% of traffic -> new version (Canary)\n   95% of traffic -> old stable version\n   Monitor canary for errors before full rollout.\n   All handled at proxy routing level.\n```\n\n---\n\n## Nginx — The Most Common Reverse Proxy\n\n```nginx\n# nginx as reverse proxy with load balancing\n\nupstream backend_servers {\n    server 10.0.1.10:8080;\n    server 10.0.1.11:8080;\n    server 10.0.1.12:8080;\n    # least_conn;  # least-connections algorithm\n}\n\nserver {\n    listen 443 ssl;\n    server_name myapp.com;\n\n    ssl_certificate /etc/ssl/myapp.crt;   # TLS termination here\n    ssl_certificate_key /etc/ssl/myapp.key;\n\n    # Rate limiting zone\n    limit_req_zone $binary_remote_addr zone=api:10m rate=100r/m;\n\n    location /api/ {\n        limit_req zone=api;                # apply rate limit\n        proxy_pass http://backend_servers; # forward to backends\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;   # pass client IP\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    }\n\n    location /static/ {\n        root /var/www;                # serve static files directly\n        expires 1y;                   # cache-control header\n        add_header Cache-Control \"public, immutable\";\n    }\n}\n```\n\n---\n\n## Forward Proxy vs Reverse Proxy — Side by Side\n\n```\n+------------------+----------------------+----------------------+\n| Aspect           | Forward Proxy        | Reverse Proxy        |\n+------------------+----------------------+----------------------+\n| Position         | Client side          | Server side          |\n| Configured by    | Client/network admin | Server/DevOps        |\n| Client awareness | Client is configured | Client unaware       |\n|                  | to use it            | (thinks it's server) |\n| Server awareness | Server unaware       | Server unaware       |\n|                  | (sees proxy IP)      | (sees proxy, not client)|\n| Primary uses     | Content filter,      | Load balancing,      |\n|                  | caching, anonymity,  | TLS termination,     |\n|                  | access control       | caching, WAF         |\n| Examples         | Squid, Zscaler, VPN  | Nginx, HAProxy,      |\n|                  |                      | Cloudflare, AWS ALB  |\n+------------------+----------------------+----------------------+\n\nMEMORY TRICK:\n  Forward proxy: client's FRIEND (helps client reach internet)\n  Reverse proxy: server's FRIEND (helps server handle client requests)\n```\n\n---\n\n## Service Mesh — Modern Microservices Proxy\n\n```\nIn microservices, every service-to-service call can benefit from a proxy.\nService Mesh adds a sidecar proxy to every pod/container.\n\n  Service A ──► Sidecar A ──── [network] ──── Sidecar B ──► Service B\n\nSidecar handles:\n  mTLS (mutual TLS between services, zero-trust networking)\n  Retries (with exponential backoff)\n  Circuit breakers (stop calling downstream if it's failing)\n  Load balancing (between service instances)\n  Observability (metrics, traces for every service call)\n\nThe services themselves don't know about TLS, retries, or load balancing.\nThe mesh handles it transparently.\n\nExamples: Istio, Linkerd, Consul Connect, AWS App Mesh\n\nTRADE-OFF: added complexity, latency overhead of extra proxy hop.\nBest for: large microservices with 50+ services where cross-cutting\nconcerns (mTLS, observability, retries) are painful to implement everywhere.\n```\n\n---\n\n## Mind Map\n\n```\nPROXIES\n|\n+-- FORWARD PROXY (client-side)\n|   +-- Client configured to route through proxy\n|   +-- Server sees proxy IP not client\n|   +-- Uses: content filter, caching, VPN/anonymity, egress control\n|   +-- Examples: Squid, Zscaler, VPN\n|\n+-- REVERSE PROXY (server-side)\n|   +-- Client unaware (thinks it's talking to backend)\n|   +-- Uses: load balancing, TLS termination, caching, rate limiting\n|   +-- Canary deployments, WAF\n|   +-- Examples: Nginx, HAProxy, Cloudflare, AWS ALB\n|\n+-- SERVICE MESH\n    +-- Sidecar proxy per service\n    +-- mTLS, retries, circuit breakers, observability\n    +-- Istio, Linkerd\n```\n\n---\n\n## References\n\n### Videos\n- **Proxy vs Reverse Proxy Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=SqqrOspasag\n  - Visual animation of both types with real examples.\n- **Nginx Tutorial for Beginners** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=iInUBOVeBCc\n  - nginx as reverse proxy, load balancer, TLS termination.\n\n### Articles\n- **Nginx reverse proxy guide**: https://nginx.org/en/docs/http/ngx_http_proxy_module.html\n- **HAProxy documentation**: https://www.haproxy.com/documentation/\n",
+  "guide": "# Proxies \u2014 Forward and Reverse\n\n## What Is a Proxy? Zero to Clear\n\nA proxy is a server that acts as an **intermediary** between a client and another server.\nThe client doesn't communicate directly with the destination \u2014 it talks to the proxy,\nand the proxy makes the request on the client's behalf.\n\n**Why use a proxy?**\n```\nDirect connection:\n  Client \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Server\n  Client's IP exposed to server\n\nVia proxy:\n  Client \u2500\u2500\u25ba Proxy \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Server\n  Server sees proxy's IP, not client's IP\n  Proxy can: inspect, filter, cache, transform, log requests\n```\n\nTwo completely different types exist, and they're often confused:\n- **Forward Proxy** \u2014 on behalf of the CLIENT (client-side)\n- **Reverse Proxy** \u2014 on behalf of the SERVER (server-side)\n\n---\n\n## Forward Proxy \u2014 On Behalf of Clients\n\n```\nPOSITION: Client side (between clients and the internet)\n\nHOW IT WORKS:\n  Client is configured to send all requests to the proxy.\n  Proxy makes the actual request to the internet.\n  Server sees proxy's IP, not client's IP.\n\n  Employee's PC \u2500\u2500\u25ba Forward Proxy \u2500\u2500\u25ba Internet (google.com, facebook.com)\n  Employee's PC \u2500\u2500\u25ba Forward Proxy \u2500\u2500\u25ba BLOCKED (social media)\n\nUSE CASES:\n\n1. CORPORATE INTERNET FILTER:\n   All employee traffic routed through proxy.\n   Proxy enforces: block adult sites, social media, known malware sites.\n   Log all internet activity for compliance.\n   Companies: Zscaler, Bluecoat, Squid proxy.\n\n2. CONTENT CACHING:\n   Many employees watch the same YouTube training video.\n   Without cache: 100 employees = 100 requests to YouTube = 100x bandwidth.\n   Proxy caches the video. 100 employees = 1 request to YouTube.\n   Saves bandwidth, speeds up repeated access.\n\n3. ANONYMISATION:\n   VPN and Tor are types of forward proxies.\n   Your ISP sees traffic going to proxy, not to the destination site.\n   Destination site sees proxy's IP, not yours.\n   Bypasses geo-restrictions.\n\n4. EGRESS CONTROL:\n   All outbound traffic from servers goes through proxy.\n   Audit log of every external API call.\n   Block unexpected destinations (DLP - Data Loss Prevention).\n```\n\n---\n\n## Reverse Proxy \u2014 On Behalf of Servers\n\n```\nPOSITION: Server side (between the internet and backend servers)\n\nHOW IT WORKS:\n  Client thinks it's talking to the destination server.\n  Actually talking to the reverse proxy.\n  Proxy forwards to backend server(s).\n\n  Browser \u2500\u2500\u25ba Reverse Proxy \u2500\u2500\u25ba App Server 1\n  (thinks it's         \u2502\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 App Server 2\n   talking to          \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 App Server 3\n   myapp.com)\n\nTHE CLIENT NEVER KNOWS the backend server exists.\nThe backend server's IP/port is hidden.\n\nUSE CASES:\n\n1. LOAD BALANCING:\n   Reverse proxy distributes requests across multiple backend servers.\n   Algorithms: round-robin, least connections, IP hash.\n   nginx: upstream { server backend1; server backend2; server backend3; }\n\n2. TLS TERMINATION:\n   HTTPS from browser -> Reverse proxy (decrypt TLS) -> HTTP to backends\n   Backend servers: don't need TLS certificates or TLS overhead.\n   Single cert at edge. Central cert management.\n\n3. CACHING:\n   Proxy caches backend responses.\n   GET /api/products -> cached for 60s -> 1000 requests = 1 backend call.\n   Varnish, nginx cache, Cloudflare Edge are reverse proxy caches.\n\n4. COMPRESSION:\n   Proxy compresses responses before sending to client.\n   Backend returns uncompressed JSON, proxy compresses with gzip/brotli.\n   50-70% bandwidth savings.\n\n5. SECURITY / RATE LIMITING:\n   Proxy applies rate limits before requests reach backend.\n   DDoS: proxy absorbs/blocks attack traffic before it hits app servers.\n   IP blocking, WAF rules at proxy level.\n   Backend servers never exposed to internet (only proxy's IP is public).\n\n6. CANARY DEPLOYMENTS:\n   5% of traffic -> new version (Canary)\n   95% of traffic -> old stable version\n   Monitor canary for errors before full rollout.\n   All handled at proxy routing level.\n```\n\n---\n\n## Nginx \u2014 The Most Common Reverse Proxy\n\n```nginx\n# nginx as reverse proxy with load balancing\n\nupstream backend_servers {\n    server 10.0.1.10:8080;\n    server 10.0.1.11:8080;\n    server 10.0.1.12:8080;\n    # least_conn;  # least-connections algorithm\n}\n\nserver {\n    listen 443 ssl;\n    server_name myapp.com;\n\n    ssl_certificate /etc/ssl/myapp.crt;   # TLS termination here\n    ssl_certificate_key /etc/ssl/myapp.key;\n\n    # Rate limiting zone\n    limit_req_zone $binary_remote_addr zone=api:10m rate=100r/m;\n\n    location /api/ {\n        limit_req zone=api;                # apply rate limit\n        proxy_pass http://backend_servers; # forward to backends\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;   # pass client IP\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    }\n\n    location /static/ {\n        root /var/www;                # serve static files directly\n        expires 1y;                   # cache-control header\n        add_header Cache-Control \"public, immutable\";\n    }\n}\n```\n\n---\n\n## Forward Proxy vs Reverse Proxy \u2014 Side by Side\n\n```\n+------------------+----------------------+----------------------+\n| Aspect           | Forward Proxy        | Reverse Proxy        |\n+------------------+----------------------+----------------------+\n| Position         | Client side          | Server side          |\n| Configured by    | Client/network admin | Server/DevOps        |\n| Client awareness | Client is configured | Client unaware       |\n|                  | to use it            | (thinks it's server) |\n| Server awareness | Server unaware       | Server unaware       |\n|                  | (sees proxy IP)      | (sees proxy, not client)|\n| Primary uses     | Content filter,      | Load balancing,      |\n|                  | caching, anonymity,  | TLS termination,     |\n|                  | access control       | caching, WAF         |\n| Examples         | Squid, Zscaler, VPN  | Nginx, HAProxy,      |\n|                  |                      | Cloudflare, AWS ALB  |\n+------------------+----------------------+----------------------+\n\nMEMORY TRICK:\n  Forward proxy: client's FRIEND (helps client reach internet)\n  Reverse proxy: server's FRIEND (helps server handle client requests)\n```\n\n---\n\n## Service Mesh \u2014 Modern Microservices Proxy\n\n```\nIn microservices, every service-to-service call can benefit from a proxy.\nService Mesh adds a sidecar proxy to every pod/container.\n\n  Service A \u2500\u2500\u25ba Sidecar A \u2500\u2500\u2500\u2500 [network] \u2500\u2500\u2500\u2500 Sidecar B \u2500\u2500\u25ba Service B\n\nSidecar handles:\n  mTLS (mutual TLS between services, zero-trust networking)\n  Retries (with exponential backoff)\n  Circuit breakers (stop calling downstream if it's failing)\n  Load balancing (between service instances)\n  Observability (metrics, traces for every service call)\n\nThe services themselves don't know about TLS, retries, or load balancing.\nThe mesh handles it transparently.\n\nExamples: Istio, Linkerd, Consul Connect, AWS App Mesh\n\nTRADE-OFF: added complexity, latency overhead of extra proxy hop.\nBest for: large microservices with 50+ services where cross-cutting\nconcerns (mTLS, observability, retries) are painful to implement everywhere.\n```\n\n---\n\n## Mind Map\n\n```\nPROXIES\n|\n+-- FORWARD PROXY (client-side)\n|   +-- Client configured to route through proxy\n|   +-- Server sees proxy IP not client\n|   +-- Uses: content filter, caching, VPN/anonymity, egress control\n|   +-- Examples: Squid, Zscaler, VPN\n|\n+-- REVERSE PROXY (server-side)\n|   +-- Client unaware (thinks it's talking to backend)\n|   +-- Uses: load balancing, TLS termination, caching, rate limiting\n|   +-- Canary deployments, WAF\n|   +-- Examples: Nginx, HAProxy, Cloudflare, AWS ALB\n|\n+-- SERVICE MESH\n    +-- Sidecar proxy per service\n    +-- mTLS, retries, circuit breakers, observability\n    +-- Istio, Linkerd\n```\n\n---\n\n## References\n\n### Videos\n- **Proxy vs Reverse Proxy Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=SqqrOspasag\n  - Visual animation of both types with real examples.\n- **Nginx Tutorial for Beginners** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=iInUBOVeBCc\n  - nginx as reverse proxy, load balancer, TLS termination.\n\n### Articles\n- **Nginx reverse proxy guide**: https://nginx.org/en/docs/http/ngx_http_proxy_module.html\n- **HAProxy documentation**: https://www.haproxy.com/documentation/\n",
   "questions": [
     {
       "id": "px-q1",
       "type": "mcq",
-      "prompt": "Forward proxy vs reverse proxy — where each sits in the architecture?",
+      "prompt": "Forward proxy vs reverse proxy \u2014 where each sits in the architecture?",
       "choices": [
         "Same location",
         "Forward: in front of CLIENTS (client knows about it). Reverse: in front of SERVERS (client is unaware, thinks it's talking to origin)",
@@ -20,7 +20,7 @@
         "Reverse is for UDP only"
       ],
       "answerIndex": 1,
-      "explanation": "Forward proxy represents the client to the internet (anonymity, filtering). Reverse proxy represents the server to the internet (load balancing, SSL, routing) — fundamental architectural difference.",
+      "explanation": "Forward proxy represents the client to the internet (anonymity, filtering). Reverse proxy represents the server to the internet (load balancing, SSL, routing) \u2014 fundamental architectural difference.",
       "tags": [
         "proxies",
         "architecture"
@@ -54,7 +54,7 @@
         "Clients connect with HTTP"
       ],
       "answerIndex": 1,
-      "explanation": "Centralized SSL termination: one certificate to renew, all traffic encrypted externally, backends handle HTTP. For stricter security, re-encrypt proxy→backend (mTLS). Common in AWS ALB + ECS architectures.",
+      "explanation": "Centralized SSL termination: one certificate to renew, all traffic encrypted externally, backends handle HTTP. For stricter security, re-encrypt proxy\u2192backend (mTLS). Common in AWS ALB + ECS architectures.",
       "tags": [
         "proxies",
         "SSL",
@@ -67,7 +67,7 @@
       "prompt": "What does a forward proxy do?",
       "choices": [
         "Routes traffic from servers to clients",
-        "Acts on behalf of CLIENTS — client routes requests through proxy, server sees proxy IP not client IP. Used for: content filtering, caching, VPN/anonymity",
+        "Acts on behalf of CLIENTS \u2014 client routes requests through proxy, server sees proxy IP not client IP. Used for: content filtering, caching, VPN/anonymity",
         "Balances load across servers",
         "Terminates TLS"
       ],
@@ -84,7 +84,7 @@
       "prompt": "What does a reverse proxy do?",
       "choices": [
         "Routes traffic back to clients",
-        "Acts on behalf of SERVERS — sits in front of backends, clients think they're talking directly to the destination. Used for: load balancing, TLS termination, caching",
+        "Acts on behalf of SERVERS \u2014 sits in front of backends, clients think they're talking directly to the destination. Used for: load balancing, TLS termination, caching",
         "Encrypts client requests",
         "DNS resolution"
       ],
@@ -119,7 +119,7 @@
       "prompt": "What is the X-Forwarded-For header and why is it needed with reverse proxies?",
       "choices": [
         "Security authentication header",
-        "Reverse proxy adds original client IP to this header — without it, backend servers see only proxy IP, losing the real client IP for logging/rate limiting",
+        "Reverse proxy adds original client IP to this header \u2014 without it, backend servers see only proxy IP, losing the real client IP for logging/rate limiting",
         "Cache control header",
         "Load balancer routing header"
       ],
@@ -172,7 +172,7 @@
       "prompt": "What role does Cloudflare play as a proxy?",
       "choices": [
         "DNS registrar only",
-        "Reverse proxy and CDN at scale — traffic to myapp.com hits Cloudflare edge first. Cloudflare: DDoS protection, WAF, TLS, caching, load balancing, performance optimization",
+        "Reverse proxy and CDN at scale \u2014 traffic to myapp.com hits Cloudflare edge first. Cloudflare: DDoS protection, WAF, TLS, caching, load balancing, performance optimization",
         "A forward proxy",
         "A VPN service"
       ],
@@ -189,7 +189,7 @@
       "type": "mcq",
       "prompt": "What is a service mesh sidecar proxy?",
       "choices": [
-        "A proxy running alongside the main process in each pod — handles mTLS, retries, circuit breaking, observability without modifying application code",
+        "A proxy running alongside the main process in each pod \u2014 handles mTLS, retries, circuit breaking, observability without modifying application code",
         "A proxy for database connections",
         "A hardware load balancer",
         "A database connection pool"
@@ -208,7 +208,7 @@
       "prompt": "What is a transparent proxy?",
       "choices": [
         "A proxy that is invisible to traffic",
-        "A proxy that intercepts network traffic WITHOUT requiring client configuration — network routes traffic through proxy automatically (common in ISPs and corporate networks)",
+        "A proxy that intercepts network traffic WITHOUT requiring client configuration \u2014 network routes traffic through proxy automatically (common in ISPs and corporate networks)",
         "A proxy with no caching",
         "A proxy that doesn't modify requests"
       ],
@@ -222,7 +222,7 @@
     {
       "id": "proxy-q13",
       "type": "mcq",
-      "prompt": "HAProxy vs Nginx — when to use each as a reverse proxy?",
+      "prompt": "HAProxy vs Nginx \u2014 when to use each as a reverse proxy?",
       "choices": [
         "Always use nginx",
         "HAProxy: Layer 4 (TCP) and Layer 7 load balancing, extreme performance, wire-speed. Nginx: HTTP reverse proxy, serving static files, SSL termination, flexible config. Both excellent for HTTP.",
@@ -243,7 +243,7 @@
       "prompt": "What does proxy caching do for API responses?",
       "choices": [
         "Caches client-side only",
-        "Reverse proxy stores API response for a TTL. Identical requests within TTL served from cache without hitting backend — 1000 identical API calls = 1 backend call.",
+        "Reverse proxy stores API response for a TTL. Identical requests within TTL served from cache without hitting backend \u2014 1000 identical API calls = 1 backend call.",
         "Caches database queries",
         "Proxy caching requires Redis"
       ],
@@ -278,7 +278,7 @@
       "prompt": "What is Envoy proxy and where is it commonly used?",
       "choices": [
         "A VPN client",
-        "High-performance proxy/sidecar developed by Lyft — used as the data plane in Istio service mesh, AWS App Mesh. Handles L4/L7 proxying, mTLS, circuit breaking, distributed tracing",
+        "High-performance proxy/sidecar developed by Lyft \u2014 used as the data plane in Istio service mesh, AWS App Mesh. Handles L4/L7 proxying, mTLS, circuit breaking, distributed tracing",
         "A CDN",
         "A database proxy"
       ],
@@ -296,7 +296,7 @@
       "prompt": "What is an API Gateway vs a reverse proxy?",
       "choices": [
         "They are identical",
-        "API Gateway: reverse proxy with additional features — authentication, authorization, rate limiting, API key management, request/response transformation, developer portal. Reverse proxy: simpler forwarding.",
+        "API Gateway: reverse proxy with additional features \u2014 authentication, authorization, rate limiting, API key management, request/response transformation, developer portal. Reverse proxy: simpler forwarding.",
         "API Gateway is client-side",
         "Reverse proxy does authentication"
       ],
@@ -331,7 +331,7 @@
       "prompt": "What is CONNECT method in HTTP and how is it related to forward proxies?",
       "choices": [
         "A REST API method",
-        "HTTP CONNECT: client asks forward proxy to establish a TCP tunnel to a destination. Used for HTTPS through HTTP proxy — proxy tunnels encrypted traffic without decrypting it.",
+        "HTTP CONNECT: client asks forward proxy to establish a TCP tunnel to a destination. Used for HTTPS through HTTP proxy \u2014 proxy tunnels encrypted traffic without decrypting it.",
         "A WebSocket handshake",
         "A gRPC method"
       ],
@@ -349,7 +349,7 @@
       "prompt": "What is mTLS (mutual TLS) in a service mesh context?",
       "choices": [
         "A faster version of TLS",
-        "Both sides authenticate with certificates — service A proves to service B that it is who it claims (not just server proving identity to client). Zero-trust networking between microservices.",
+        "Both sides authenticate with certificates \u2014 service A proves to service B that it is who it claims (not just server proving identity to client). Zero-trust networking between microservices.",
         "Multiple TLS certificates",
         "Load balancing with TLS"
       ],
@@ -467,6 +467,375 @@
       "Start with the problem. What pain does Proxies - Forward and Reverse remove?",
       "Configuration: think timeouts, retries, consistency levels, batch sizes.",
       "Monitoring: error_rate, p50/p99 latency, queue_depth, saturation are starting points."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for Networking. Your scratch directory is pre-seeded with Networking sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Proxies - Forward and Reverse.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the Networking scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the Networking scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/net-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `nginx.conf`.",
+            "expectCommand": "stat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `nginx.conf` with `file`.",
+            "expectCommand": "^file\\s+.*nginx\\.conf"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/net-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/net-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.conf`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/log.conf"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `nginx.conf` to `backup/nginx.conf.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/net-lab/backup/nginx.conf.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.conf` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/net-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/net-lab/backup/log.conf"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/net-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Proxies - Forward and Reverse notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `nginx.conf` with `cat`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `nginx.conf` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `nginx.conf` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `nginx.conf` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `nginx.conf` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `Proxies` in `nginx.conf`.",
+            "expectCommand": "grep\\s+.*Proxies.*nginx\\.conf"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `proxies` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `Proxies` in `nginx.conf` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+Proxies"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform Proxies - Forward and Reverse files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"Networking practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "Networking"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/net-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat nginx.conf` into `grep Proxies`.",
+            "expectCommand": "cat\\s+.*nginx\\.conf\\s*\\|\\s*grep\\s+.*Proxies"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat nginx.conf | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `nginx.conf` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*nginx\\.conf.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `Proxies` with DONE in `nginx.conf`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Proxies/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 Proxies - Forward and Reverse \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/net-lab",
+          "files": {
+            "nginx.conf": "server {\n  listen 80;\n  location / { proxy_pass http://backend; }\n}\n# TODO: rate limit\n",
+            "haproxy.cfg": "frontend http\n  bind *:80\n  default_backend servers\n",
+            "firewall.rules": "# allow ssh\n22/tcp ACCEPT\n# block telnet\n23/tcp DROP\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/net-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/net-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `nginx.conf` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*nginx\\.conf"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/net-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.conf` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.conf"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

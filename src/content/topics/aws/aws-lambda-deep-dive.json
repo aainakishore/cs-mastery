@@ -7,7 +7,7 @@
   "prereqs": [
     "aws-practitioner"
   ],
-  "guide": "# AWS Lambda Deep Dive — Serverless at the Metal\n\n## Mental Model\nLambda is a function-as-a-service: you give AWS a function, and it runs it in response to events. You don't manage servers, but you DO manage execution context, memory, concurrency, and cold starts.\n\n```\nEvent source → Lambda trigger → Lambda function (your code)\n                                       │\n                               Execution environment\n                               ├── Runtime (Node/Python/Java...)\n                               ├── /tmp (ephemeral storage, 512MB-10GB)\n                               ├── Environment variables\n                               └── Lambda Layer (shared code/libs)\n```\n\n## Execution Model — What Happens When Lambda Runs\n\n### Cold Start vs Warm Start\n```\nCOLD START (new execution environment created):\n  1. Download your code package from S3\n  2. Spin up execution environment (VM/container)\n  3. Start runtime (JVM, Node process, Python interpreter)\n  4. Run initialization code (outside handler)\n  5. Run your handler function\n\nWARM START (existing environment reused):\n  1. Run your handler function  ← only this step!\n\nCold start overhead (approximate):\n  Node.js:     ~100-200ms\n  Python:      ~100-200ms\n  Java (JVM):  ~500ms–2s  ← worst offender\n  Java (GraalVM native): ~50ms\n```\n\n**Rule:** Code outside your handler (DB connections, SDK clients) runs ONCE on cold start and is cached for subsequent warm invocations. Exploit this.\n\n```python\nimport boto3\n\n# GOOD: initialized once, reused across warm invocations\ndynamodb = boto3.resource('dynamodb')\ntable = dynamodb.Table('users')\n\ndef handler(event, context):\n    # table is already initialized\n    return table.get_item(Key={'id': event['id']})\n```\n\n## Memory, CPU, and Timeout\n\n```\nMemory: 128MB – 10,240MB\nCPU:    Proportional to memory (more memory = more vCPU allocated)\nTimeout: max 15 minutes\n\nRule: If your function is CPU-bound, increase memory — it also increases CPU.\n      At 1,769MB you get 1 full vCPU. At 3,008MB you get 2 vCPUs.\n```\n\n### Pricing\n```\nCost = (invocations × $0.20/million) + (duration × memory × $0.0000166667/GB-second)\n\nExample: 1M invocations, 512MB, avg 200ms each:\n  Invocations: 1,000,000 × $0.0000002 = $0.20\n  Duration:    1,000,000 × 0.2s × 0.5GB × $0.0000166667 = $1.67\n  Total: ~$1.87/month — very cheap!\n```\n\n## Lambda Layers — Shared Code and Dependencies\n\n```\nLambda Layer structure:\n  layer.zip\n  └── python/\n      └── lib/\n          └── python3.12/\n              └── site-packages/\n                  ├── requests/\n                  └── boto3/\n\nAttach up to 5 layers to a function. Layers are versioned.\n```\n\n**Use cases:**\n- Common libraries (requests, numpy) shared across functions\n- Lambda Extensions (monitoring agents, secret fetchers)\n- Custom runtimes\n\n## Concurrency — The Critical Knob\n\n```\nConcurrency = number of simultaneous running executions\n\nAccount default: 1,000 concurrent executions across ALL functions\nReserved concurrency: guarantee N executions for one function (others can't use them)\nProvisioned concurrency: pre-warm N environments (no cold starts) — costs more\n\nThrottling: when concurrency limit hit → Lambda returns 429 → caller retries\n```\n\n### Concurrency formula\n```\nConcurrency = (invocations/second) × (average duration in seconds)\nExample: 100 req/s, 500ms average → 100 × 0.5 = 50 concurrent executions\n```\n\n## Event Sources and Invocation Patterns\n\n| Event Source | Invocation Type | Error Handling |\n|---|---|---|\n| API Gateway / ALB | Synchronous | Client gets error immediately |\n| S3 / SNS | Asynchronous | Lambda retries 2x, then DLQ |\n| SQS | Polling (Lambda pulls) | Messages return to queue on failure |\n| DynamoDB Streams | Polling | Retry until success or expiry |\n| EventBridge | Asynchronous | Retries + DLQ |\n\n### Dead Letter Queue (DLQ) for async failures\n```json\n{\n  \"FunctionName\": \"my-function\",\n  \"DeadLetterConfig\": {\n    \"TargetArn\": \"arn:aws:sqs:us-east-1:123456789:my-dlq\"\n  }\n}\n```\n\n## Lambda with SQS — The Standard Async Pattern\n```\nProducer → SQS queue → Lambda (event source mapping)\n                │\n                ├── Batch size: 10 messages per invocation\n                ├── Concurrency: 1 Lambda per shard/partition\n                └── On error: messages return to queue, retry\n```\n\n**Partial batch failure:** If your function processes 10 messages and fails on #7, report the failed items so only those are retried (not all 10).\n\n## Common Pitfalls\n- **Using Lambda for long-running tasks** (>15 min): use ECS/Fargate or Step Functions instead\n- **Connecting to RDS directly**: each Lambda invocation opens a new DB connection → pool exhaustion. Use RDS Proxy.\n- **Large deployment package**: >50MB slows cold starts. Use Layers for dependencies.\n- **No provisioned concurrency for latency-sensitive paths**: cold starts will hit 1-5% of users. Use provisioned concurrency for critical paths.\n- **Not setting reserved concurrency on downstream services**: a traffic spike can starve other functions.\n\n## Connections\n- `aws-practitioner` — foundational AWS concepts\n- `aws-mastery` — API Gateway + Lambda combination patterns\n- `serverless-patterns` — higher-level patterns using Lambda\n- `scaling` — Lambda auto-scaling and concurrency model\n",
+  "guide": "# AWS Lambda Deep Dive \u2014 Serverless at the Metal\n\n## Mental Model\nLambda is a function-as-a-service: you give AWS a function, and it runs it in response to events. You don't manage servers, but you DO manage execution context, memory, concurrency, and cold starts.\n\n```\nEvent source \u2192 Lambda trigger \u2192 Lambda function (your code)\n                                       \u2502\n                               Execution environment\n                               \u251c\u2500\u2500 Runtime (Node/Python/Java...)\n                               \u251c\u2500\u2500 /tmp (ephemeral storage, 512MB-10GB)\n                               \u251c\u2500\u2500 Environment variables\n                               \u2514\u2500\u2500 Lambda Layer (shared code/libs)\n```\n\n## Execution Model \u2014 What Happens When Lambda Runs\n\n### Cold Start vs Warm Start\n```\nCOLD START (new execution environment created):\n  1. Download your code package from S3\n  2. Spin up execution environment (VM/container)\n  3. Start runtime (JVM, Node process, Python interpreter)\n  4. Run initialization code (outside handler)\n  5. Run your handler function\n\nWARM START (existing environment reused):\n  1. Run your handler function  \u2190 only this step!\n\nCold start overhead (approximate):\n  Node.js:     ~100-200ms\n  Python:      ~100-200ms\n  Java (JVM):  ~500ms\u20132s  \u2190 worst offender\n  Java (GraalVM native): ~50ms\n```\n\n**Rule:** Code outside your handler (DB connections, SDK clients) runs ONCE on cold start and is cached for subsequent warm invocations. Exploit this.\n\n```python\nimport boto3\n\n# GOOD: initialized once, reused across warm invocations\ndynamodb = boto3.resource('dynamodb')\ntable = dynamodb.Table('users')\n\ndef handler(event, context):\n    # table is already initialized\n    return table.get_item(Key={'id': event['id']})\n```\n\n## Memory, CPU, and Timeout\n\n```\nMemory: 128MB \u2013 10,240MB\nCPU:    Proportional to memory (more memory = more vCPU allocated)\nTimeout: max 15 minutes\n\nRule: If your function is CPU-bound, increase memory \u2014 it also increases CPU.\n      At 1,769MB you get 1 full vCPU. At 3,008MB you get 2 vCPUs.\n```\n\n### Pricing\n```\nCost = (invocations \u00d7 $0.20/million) + (duration \u00d7 memory \u00d7 $0.0000166667/GB-second)\n\nExample: 1M invocations, 512MB, avg 200ms each:\n  Invocations: 1,000,000 \u00d7 $0.0000002 = $0.20\n  Duration:    1,000,000 \u00d7 0.2s \u00d7 0.5GB \u00d7 $0.0000166667 = $1.67\n  Total: ~$1.87/month \u2014 very cheap!\n```\n\n## Lambda Layers \u2014 Shared Code and Dependencies\n\n```\nLambda Layer structure:\n  layer.zip\n  \u2514\u2500\u2500 python/\n      \u2514\u2500\u2500 lib/\n          \u2514\u2500\u2500 python3.12/\n              \u2514\u2500\u2500 site-packages/\n                  \u251c\u2500\u2500 requests/\n                  \u2514\u2500\u2500 boto3/\n\nAttach up to 5 layers to a function. Layers are versioned.\n```\n\n**Use cases:**\n- Common libraries (requests, numpy) shared across functions\n- Lambda Extensions (monitoring agents, secret fetchers)\n- Custom runtimes\n\n## Concurrency \u2014 The Critical Knob\n\n```\nConcurrency = number of simultaneous running executions\n\nAccount default: 1,000 concurrent executions across ALL functions\nReserved concurrency: guarantee N executions for one function (others can't use them)\nProvisioned concurrency: pre-warm N environments (no cold starts) \u2014 costs more\n\nThrottling: when concurrency limit hit \u2192 Lambda returns 429 \u2192 caller retries\n```\n\n### Concurrency formula\n```\nConcurrency = (invocations/second) \u00d7 (average duration in seconds)\nExample: 100 req/s, 500ms average \u2192 100 \u00d7 0.5 = 50 concurrent executions\n```\n\n## Event Sources and Invocation Patterns\n\n| Event Source | Invocation Type | Error Handling |\n|---|---|---|\n| API Gateway / ALB | Synchronous | Client gets error immediately |\n| S3 / SNS | Asynchronous | Lambda retries 2x, then DLQ |\n| SQS | Polling (Lambda pulls) | Messages return to queue on failure |\n| DynamoDB Streams | Polling | Retry until success or expiry |\n| EventBridge | Asynchronous | Retries + DLQ |\n\n### Dead Letter Queue (DLQ) for async failures\n```json\n{\n  \"FunctionName\": \"my-function\",\n  \"DeadLetterConfig\": {\n    \"TargetArn\": \"arn:aws:sqs:us-east-1:123456789:my-dlq\"\n  }\n}\n```\n\n## Lambda with SQS \u2014 The Standard Async Pattern\n```\nProducer \u2192 SQS queue \u2192 Lambda (event source mapping)\n                \u2502\n                \u251c\u2500\u2500 Batch size: 10 messages per invocation\n                \u251c\u2500\u2500 Concurrency: 1 Lambda per shard/partition\n                \u2514\u2500\u2500 On error: messages return to queue, retry\n```\n\n**Partial batch failure:** If your function processes 10 messages and fails on #7, report the failed items so only those are retried (not all 10).\n\n## Common Pitfalls\n- **Using Lambda for long-running tasks** (>15 min): use ECS/Fargate or Step Functions instead\n- **Connecting to RDS directly**: each Lambda invocation opens a new DB connection \u2192 pool exhaustion. Use RDS Proxy.\n- **Large deployment package**: >50MB slows cold starts. Use Layers for dependencies.\n- **No provisioned concurrency for latency-sensitive paths**: cold starts will hit 1-5% of users. Use provisioned concurrency for critical paths.\n- **Not setting reserved concurrency on downstream services**: a traffic spike can starve other functions.\n\n## Connections\n- `aws-practitioner` \u2014 foundational AWS concepts\n- `aws-mastery` \u2014 API Gateway + Lambda combination patterns\n- `serverless-patterns` \u2014 higher-level patterns using Lambda\n- `scaling` \u2014 Lambda auto-scaling and concurrency model\n",
   "questions": [
     {
       "id": "lam-q1",
@@ -48,7 +48,7 @@
       "prompt": "What happens when you increase Lambda memory allocation?",
       "choices": [
         "Only memory increases",
-        "Both memory AND CPU increase proportionally — more memory = more vCPU",
+        "Both memory AND CPU increase proportionally \u2014 more memory = more vCPU",
         "Only CPU increases",
         "Cost decreases"
       ],
@@ -70,7 +70,7 @@
         "Maximum memory allocation"
       ],
       "answerIndex": 1,
-      "explanation": "Reserved concurrency reserves N of your account's concurrency for one function. It guarantees availability AND caps maximum concurrency — both useful.",
+      "explanation": "Reserved concurrency reserves N of your account's concurrency for one function. It guarantees availability AND caps maximum concurrency \u2014 both useful.",
       "tags": [
         "concurrency"
       ]
@@ -86,7 +86,7 @@
         "Reserved runs code before invocation"
       ],
       "answerIndex": 1,
-      "explanation": "Reserved concurrency manages slots. Provisioned concurrency pre-warms execution environments so the first request is handled without cold start latency — important for user-facing APIs.",
+      "explanation": "Reserved concurrency manages slots. Provisioned concurrency pre-warms execution environments so the first request is handled without cold start latency \u2014 important for user-facing APIs.",
       "tags": [
         "concurrency",
         "cold-start"
@@ -147,12 +147,12 @@
       "prompt": "Lambda invocation concurrency formula is:",
       "choices": [
         "Invocations per second only",
-        "Invocations per second × average duration in seconds",
+        "Invocations per second \u00d7 average duration in seconds",
         "Total invocations / runtime",
-        "Memory × CPU"
+        "Memory \u00d7 CPU"
       ],
       "answerIndex": 1,
-      "explanation": "If you have 100 requests/second each taking 500ms, you need 100 × 0.5 = 50 concurrent executions. This determines your required concurrency limit.",
+      "explanation": "If you have 100 requests/second each taking 500ms, you need 100 \u00d7 0.5 = 50 concurrent executions. This determines your required concurrency limit.",
       "tags": [
         "concurrency"
       ]
@@ -185,7 +185,7 @@
         "Streaming"
       ],
       "answerIndex": 1,
-      "explanation": "API Gateway invokes Lambda synchronously — it waits for the response to return to the HTTP client. The client gets a 502 if Lambda times out or throws.",
+      "explanation": "API Gateway invokes Lambda synchronously \u2014 it waits for the response to return to the HTTP client. The client gets a 502 if Lambda times out or throws.",
       "tags": [
         "api-gateway",
         "invocation"
@@ -214,7 +214,7 @@
       "prompt": "Lambda `/tmp` storage is:",
       "choices": [
         "Permanent across all invocations",
-        "Persistent within an execution environment (same Lambda instance), but ephemeral overall — not shared between instances",
+        "Persistent within an execution environment (same Lambda instance), but ephemeral overall \u2014 not shared between instances",
         "Shared across all Lambda instances",
         "Not available"
       ],
@@ -254,12 +254,12 @@
       "prompt": "Lambda pricing is based on:",
       "choices": [
         "Monthly flat fee",
-        "Number of invocations + duration × memory allocated",
+        "Number of invocations + duration \u00d7 memory allocated",
         "CPU usage only",
         "Number of executions per day"
       ],
       "answerIndex": 1,
-      "explanation": "Lambda charges for: (1) number of requests ($0.20/million) and (2) duration in GB-seconds (memory × duration). The generous free tier (1M invocations/month) makes it very cheap for low-traffic workloads.",
+      "explanation": "Lambda charges for: (1) number of requests ($0.20/million) and (2) duration in GB-seconds (memory \u00d7 duration). The generous free tier (1M invocations/month) makes it very cheap for low-traffic workloads.",
       "tags": [
         "pricing"
       ]
@@ -292,7 +292,7 @@
         "Increasing timeout"
       ],
       "answerIndex": 1,
-      "explanation": "JVM cold starts take 500ms-2s (classloading, JIT warmup). GraalVM native image compiles to a native binary: ~50ms cold start — comparable to Node/Python. Trade-off: longer compile times, some reflection limitations.",
+      "explanation": "JVM cold starts take 500ms-2s (classloading, JIT warmup). GraalVM native image compiles to a native binary: ~50ms cold start \u2014 comparable to Node/Python. Trade-off: longer compile times, some reflection limitations.",
       "tags": [
         "java",
         "cold-start"
@@ -326,7 +326,7 @@
         "In a Lambda Layer"
       ],
       "answerIndex": 1,
-      "explanation": "Module-level initialization runs once per execution environment. On warm invocations, the same client is reused — avoiding the overhead of creating the client on every request.",
+      "explanation": "Module-level initialization runs once per execution environment. On warm invocations, the same client is reused \u2014 avoiding the overhead of creating the client on every request.",
       "tags": [
         "optimization",
         "cold-start"
@@ -359,7 +359,7 @@
     {
       "id": "lam-fc1",
       "front": "Cold start vs warm start",
-      "back": "Cold: new environment (download code + start runtime + init code + handler) — adds 100ms-2s. Warm: same environment reused (only handler runs). Initialize expensive objects OUTSIDE the handler.",
+      "back": "Cold: new environment (download code + start runtime + init code + handler) \u2014 adds 100ms-2s. Warm: same environment reused (only handler runs). Initialize expensive objects OUTSIDE the handler.",
       "tags": [
         "cold-start"
       ]
@@ -375,14 +375,14 @@
     {
       "id": "lam-fc3",
       "front": "Lambda + RDS = RDS Proxy",
-      "back": "Lambda can't maintain persistent DB connections. At scale → connection pool exhaustion. RDS Proxy sits between Lambda and RDS, pooling connections. Always use it for RDS + Lambda.",
+      "back": "Lambda can't maintain persistent DB connections. At scale \u2192 connection pool exhaustion. RDS Proxy sits between Lambda and RDS, pooling connections. Always use it for RDS + Lambda.",
       "tags": [
         "databases"
       ]
     },
     {
       "id": "lam-fc4",
-      "front": "Lambda memory ↑ = CPU ↑",
+      "front": "Lambda memory \u2191 = CPU \u2191",
       "back": "Memory and CPU are proportional. 128MB = tiny CPU. 1,769MB = 1 full vCPU. 3,008MB = 2 vCPUs. For CPU-bound work: increasing memory reduces duration, may reduce cost.",
       "tags": [
         "performance"
@@ -408,7 +408,7 @@
     {
       "id": "lam-fc7",
       "front": "Lambda concurrency formula",
-      "back": "Concurrent executions = requests/second × avg duration (seconds). 100 req/s at 500ms = 50 concurrent. Plan your reserved concurrency and account limit around this.",
+      "back": "Concurrent executions = requests/second \u00d7 avg duration (seconds). 100 req/s at 500ms = 50 concurrent. Plan your reserved concurrency and account limit around this.",
       "tags": [
         "concurrency"
       ]
@@ -423,7 +423,7 @@
     }
   ],
   "project": {
-    "brief": "Design a serverless image processing pipeline using Lambda. When a user uploads a photo to S3, it triggers: (1) a thumbnail generator Lambda, (2) a metadata extractor Lambda, (3) a DynamoDB write Lambda. The pipeline must handle: large files (50MB), occasional bursts of 1000 uploads/minute, failures in any step, and a tight cost budget. Design the architecture — Lambda configuration (memory/timeout), concurrency settings, error handling, and whether to chain directly or use SQS between steps.",
+    "brief": "Design a serverless image processing pipeline using Lambda. When a user uploads a photo to S3, it triggers: (1) a thumbnail generator Lambda, (2) a metadata extractor Lambda, (3) a DynamoDB write Lambda. The pipeline must handle: large files (50MB), occasional bursts of 1000 uploads/minute, failures in any step, and a tight cost budget. Design the architecture \u2014 Lambda configuration (memory/timeout), concurrency settings, error handling, and whether to chain directly or use SQS between steps.",
     "checklist": [
       {
         "id": "lam-p1",
@@ -453,9 +453,378 @@
     ],
     "hints": [
       "Thumbnail generation is CPU-bound: 512MB-1GB memory. Metadata extraction is I/O-bound: 256MB sufficient.",
-      "1000 uploads/minute = ~17/second. If thumbnailing takes 3 seconds: 17×3 = 51 concurrent executions needed. Set reserved concurrency to 60.",
+      "1000 uploads/minute = ~17/second. If thumbnailing takes 3 seconds: 17\u00d73 = 51 concurrent executions needed. Set reserved concurrency to 60.",
       "SQS between steps decouples failures: if DynamoDB write fails, it retries independently without re-processing the image.",
-      "S3 → Lambda is async (2 retries then DLQ). Use a DLQ (SQS) to capture failed events for inspection."
+      "S3 \u2192 Lambda is async (2 retries then DLQ). Use a DLQ (SQS) to capture failed events for inspection."
+    ]
+  },
+  "practice": {
+    "intro": "Practise the universal command-line skills with files themed for AWS. Your scratch directory is pre-seeded with AWS sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for AWS Lambda Deep Dive.  Type `help` in the terminal to list all ~80 commands.",
+    "labs": [
+      {
+        "id": "core-nav",
+        "title": "\ud83e\udded Lab A \u00b7 Find your way around the AWS scratch dir",
+        "description": "## Goal\nLearn the core navigation commands while exploring the AWS scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "setup": {
+          "scratchDir": "/home/student/aws-lab",
+          "files": {
+            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
+            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
+            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "a-pwd",
+            "prompt": "Print the current directory.",
+            "expectCommand": "^pwd$"
+          },
+          {
+            "id": "a-cd",
+            "prompt": "Go to your scratch dir `/home/student/aws-lab`.",
+            "expectFs": {
+              "kind": "cwd",
+              "path": "/home/student/aws-lab"
+            }
+          },
+          {
+            "id": "a-ls",
+            "prompt": "List the files there (`ls`).",
+            "expectCommand": "^ls(\\s.*)?$"
+          },
+          {
+            "id": "a-ls-l",
+            "prompt": "Long listing (`ls -l`).",
+            "expectCommand": "ls\\s+-l"
+          },
+          {
+            "id": "a-tree",
+            "prompt": "Show a tree view of the current directory.",
+            "expectCommand": "^tree(\\s.*)?$"
+          },
+          {
+            "id": "a-stat",
+            "prompt": "Run `stat` on `cloudformation.yml`.",
+            "expectCommand": "stat\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "a-file",
+            "prompt": "Identify the type of `cloudformation.yml` with `file`.",
+            "expectCommand": "^file\\s+.*cloudformation\\.yml"
+          }
+        ]
+      },
+      {
+        "id": "core-files",
+        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
+        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "setup": {
+          "scratchDir": "/home/student/aws-lab",
+          "files": {
+            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
+            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
+            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "b-mkdir",
+            "prompt": "Create a directory called `backup` inside `/home/student/aws-lab`.",
+            "expectFs": {
+              "kind": "dirExists",
+              "path": "/home/student/aws-lab/backup"
+            }
+          },
+          {
+            "id": "b-touch",
+            "prompt": "Create an empty file `backup/log.yml`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/aws-lab/backup/log.yml"
+            }
+          },
+          {
+            "id": "b-cp",
+            "prompt": "Copy `cloudformation.yml` to `backup/cloudformation.yml.bak`.",
+            "expectFs": {
+              "kind": "fileExists",
+              "path": "/home/student/aws-lab/backup/cloudformation.yml.bak"
+            }
+          },
+          {
+            "id": "b-mv",
+            "prompt": "Rename `backup/log.yml` to `backup/old.log`.",
+            "expectFs": {
+              "kind": "and",
+              "checks": [
+                {
+                  "kind": "fileExists",
+                  "path": "/home/student/aws-lab/backup/old.log"
+                },
+                {
+                  "kind": "fileMissing",
+                  "path": "/home/student/aws-lab/backup/log.yml"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b-rm",
+            "prompt": "Delete `backup/old.log`.",
+            "expectFs": {
+              "kind": "fileMissing",
+              "path": "/home/student/aws-lab/backup/old.log"
+            }
+          },
+          {
+            "id": "b-mkdir-p",
+            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
+            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+          }
+        ]
+      },
+      {
+        "id": "core-read",
+        "title": "\ud83d\udd0d Lab C \u00b7 Read & search AWS Lambda Deep Dive notes",
+        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "setup": {
+          "scratchDir": "/home/student/aws-lab",
+          "files": {
+            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
+            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
+            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "c-cat",
+            "prompt": "Print `cloudformation.yml` with `cat`.",
+            "expectCommand": "cat\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-cat-n",
+            "prompt": "Print `cloudformation.yml` WITH line numbers (`cat -n`).",
+            "expectCommand": "cat\\s+-n\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-head",
+            "prompt": "First 3 lines of `cloudformation.yml` (`head -n 3`).",
+            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-tail",
+            "prompt": "Last 2 lines of `cloudformation.yml` (`tail -n 2`).",
+            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-wc",
+            "prompt": "Count lines of `cloudformation.yml` (`wc -l`).",
+            "expectCommand": "wc\\s+-l\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-grep",
+            "prompt": "Find lines containing `AWS` in `cloudformation.yml`.",
+            "expectCommand": "grep\\s+.*AWS.*cloudformation\\.yml"
+          },
+          {
+            "id": "c-grep-i",
+            "prompt": "Case-insensitive search for `aws` recursively (`grep -ri`).",
+            "expectCommand": "grep\\s+-[ri]+\\s+"
+          },
+          {
+            "id": "c-grep-c",
+            "prompt": "Count matches of `AWS` in `cloudformation.yml` with `grep -c`.",
+            "expectCommand": "grep\\s+-c\\s+AWS"
+          }
+        ]
+      },
+      {
+        "id": "core-pipe",
+        "title": "\u26a1 Lab D \u00b7 Pipe & transform AWS Lambda Deep Dive files",
+        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "setup": {
+          "scratchDir": "/home/student/aws-lab",
+          "files": {
+            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
+            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
+            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "d-redirect",
+            "prompt": "Write \"AWS practice\" into `note.txt` in your scratch dir.",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/aws-lab/note.txt",
+              "matches": "AWS"
+            }
+          },
+          {
+            "id": "d-append",
+            "prompt": "Append a second line \"line two\" to that file (`>>`).",
+            "expectFs": {
+              "kind": "fileContent",
+              "path": "/home/student/aws-lab/note.txt",
+              "matches": "line two"
+            }
+          },
+          {
+            "id": "d-pipe",
+            "prompt": "Pipe `cat cloudformation.yml` into `grep AWS`.",
+            "expectCommand": "cat\\s+.*cloudformation\\.yml\\s*\\|\\s*grep\\s+.*AWS"
+          },
+          {
+            "id": "d-sort",
+            "prompt": "Pipe `ls` through `sort -r`.",
+            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
+          },
+          {
+            "id": "d-uniq",
+            "prompt": "Pipe `cat cloudformation.yml | sort | uniq` to dedupe lines.",
+            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*sort.*\\|\\s*uniq"
+          },
+          {
+            "id": "d-cut",
+            "prompt": "Cut the first field of any file using `cut -d`.",
+            "expectCommand": "cut\\s+-d"
+          },
+          {
+            "id": "d-tr",
+            "prompt": "Pipe `cloudformation.yml` through `tr a-z A-Z` to uppercase it.",
+            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
+          },
+          {
+            "id": "d-sed",
+            "prompt": "Use `sed` to replace `AWS` with DONE in `cloudformation.yml`.",
+            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/AWS/DONE"
+          },
+          {
+            "id": "d-awk",
+            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
+            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
+          },
+          {
+            "id": "d-tee",
+            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
+            "expectCommand": "ls.*\\|\\s*tee\\s+"
+          }
+        ]
+      },
+      {
+        "id": "core-sys",
+        "title": "\ud83d\udda5 Lab E \u00b7 AWS Lambda Deep Dive \u00b7 system & tooling tour",
+        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "setup": {
+          "scratchDir": "/home/student/aws-lab",
+          "files": {
+            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
+            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
+            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+          }
+        },
+        "challenges": [
+          {
+            "id": "e-ps",
+            "prompt": "List processes with `ps`.",
+            "expectCommand": "^ps(\\s.*)?$"
+          },
+          {
+            "id": "e-df",
+            "prompt": "Disk usage with `df`.",
+            "expectCommand": "^df(\\s.*)?$"
+          },
+          {
+            "id": "e-du",
+            "prompt": "Disk usage of `/home/student/aws-lab` (`du`).",
+            "expectCommand": "du\\s+.*\\/home\\/student\\/aws-lab"
+          },
+          {
+            "id": "e-free",
+            "prompt": "Memory with `free`.",
+            "expectCommand": "^free(\\s.*)?$"
+          },
+          {
+            "id": "e-uptime",
+            "prompt": "Show uptime.",
+            "expectCommand": "^uptime$"
+          },
+          {
+            "id": "e-date",
+            "prompt": "Current date.",
+            "expectCommand": "^date$"
+          },
+          {
+            "id": "e-id",
+            "prompt": "Your user id (`id`).",
+            "expectCommand": "^id$"
+          },
+          {
+            "id": "e-uname",
+            "prompt": "Kernel info (`uname -a`).",
+            "expectCommand": "^uname\\s+-a"
+          },
+          {
+            "id": "e-chmod",
+            "prompt": "Chmod `cloudformation.yml` to 644.",
+            "expectCommand": "chmod\\s+644\\s+.*cloudformation\\.yml"
+          },
+          {
+            "id": "e-tar",
+            "prompt": "Create a tar.gz of `/home/student/aws-lab` called `bundle.tgz`.",
+            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
+          },
+          {
+            "id": "e-curl",
+            "prompt": "Run `curl https://example.com`.",
+            "expectCommand": "^curl\\s+https?:"
+          },
+          {
+            "id": "e-ssh",
+            "prompt": "Run `ssh user@host` (simulated).",
+            "expectCommand": "^ssh\\s+\\S+@\\S+"
+          },
+          {
+            "id": "e-find",
+            "prompt": "Find files named `*.yml` under your scratch dir.",
+            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.yml"
+          },
+          {
+            "id": "e-history",
+            "prompt": "Show your command history.",
+            "expectCommand": "^history$"
+          },
+          {
+            "id": "e-which",
+            "prompt": "Find which `grep` you would run.",
+            "expectCommand": "^which\\s+grep"
+          },
+          {
+            "id": "e-man",
+            "prompt": "Open the manual for `find`.",
+            "expectCommand": "^man\\s+find"
+          },
+          {
+            "id": "e-export",
+            "prompt": "Export an env var (`export TOPIC=demo`).",
+            "expectCommand": "^export\\s+TOPIC=",
+            "expectFs": {
+              "kind": "envHas",
+              "name": "TOPIC"
+            }
+          },
+          {
+            "id": "e-echo-var",
+            "prompt": "Echo the TOPIC env var.",
+            "expectCommand": "^echo\\s+\\$TOPIC"
+          },
+          {
+            "id": "e-alias",
+            "prompt": "List aliases.",
+            "expectCommand": "^alias$"
+          }
+        ]
+      }
     ]
   }
 }

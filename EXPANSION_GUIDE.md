@@ -210,6 +210,34 @@ type FsCheck =
   | { kind: 'not';          check:  FsCheck }
 ```
 
+#### Auto-generator: `scripts/gen_topic_practice.py`
+
+Run after adding any new topic JSON:
+
+```bash
+python3 scripts/gen_topic_practice.py
+```
+
+It picks a **theme** per topic (python / typescript / react / angular /
+java / aws / devops / sql / git / ai / network / security / finance /
+scratch) by inspecting the topic id, title, and unit number — the same
+selector `themeForTopic()` uses inside `practice.ts`.  Each theme gets:
+
+* **Lab A** — Find your way (`pwd`, `ls`, `cd`, `tree`, `stat`, `file`)
+* **Lab B** — Create / copy / move / delete (`mkdir`, `touch`, `cp`,
+  `mv`, `rm`, `mkdir -p`)
+* **Lab C** — Read & search topic notes (`cat`, `head`, `tail`, `wc`,
+  `grep -i/-n/-c/-r`) — prompts reference the topic's keyword.
+* **Lab D** — Pipe & transform topic files (`|`, `>`, `>>`, `sort`,
+  `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`)
+* **Lab E** — System & tooling tour (`ps`, `df`, `du`, `free`,
+  `uptime`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`,
+  `man`, `export`)
+
+The script is idempotent: if a topic already has a `practice` block
+(hand-written or previously generated) it's skipped, so you can safely
+re-run after editing.
+
 #### How to add a hand-written lab curriculum for any topic
 
 1. Open the topic's JSON (e.g. `src/content/topics/foundations/git-fundamentals.json`).
