@@ -173,11 +173,86 @@ python3 scripts/write_practice_plans.py        # regenerates src/content/practic
 npm run build                                  # verify TypeScript compiles
 ```
 
-### Legacy Linux/Git/Docker terminal labs
-The original Linux simulator (~1300 lines, ~80 commands) and its hand-written
-labs in `src/content/practice.ts` are unchanged. They are now ONLY reached via
-the `terminal` kind in the registry — so Python, Arrays, SQL etc. never get a
-Linux shell.
+### Terminal labs now live INSIDE each topic JSON
+
+Previously the Linux Essentials curriculum was hand-written inline in
+`src/content/practice.ts` (10 labs, 87 challenges).  That data has been
+moved into `src/content/topics/foundations/linux-essentials.json` under a
+new top-level `practice` field, so **every topic carries its own lab data
+next to its quiz, flashcards, and guide** — exactly the same place all the
+other content lives.
+
+The runtime grader / FS simulator in `practice.ts` is unchanged.  At
+startup it compiles each topic's JSON `practice` block into the same
+`TopicPractice` shape that `TerminalPractice` consumes:
+
+* `expectCommand: "^pwd$"` → `new RegExp("^pwd$")`
+* `expectFs: { "kind": "cwd", "path": "/etc" }` → `(fs) => fs.cwd === '/etc'`
+* `expectFs: { "kind": "fileContent", "path": "/home/student/notes.txt", "matches": "Hello" }` → `fileAt + regex.test`
+* `setup: { "scratchDir": "...", "files": { "name": "content" } }` → uses the existing universal `applyTheme(fs, ...)` seeder
+
+#### `FsCheck` DSL (see `src/content/schema.ts`)
+
+```ts
+type FsCheck =
+  | { kind: 'cwd';          path: string }
+  | { kind: 'fileExists';   path: string }
+  | { kind: 'fileMissing';  path: string }
+  | { kind: 'dirExists';    path: string }
+  | { kind: 'dirMissing';   path: string }
+  | { kind: 'fileContent';  path: string; matches: string; flags?: string }
+  | { kind: 'filePerms';    path: string; perms: string }
+  | { kind: 'fileOwner';    path: string; owner: string }
+  | { kind: 'envHas';       name: string }
+  | { kind: 'envMissing';   name: string }
+  | { kind: 'and';          checks: FsCheck[] }
+  | { kind: 'or';           checks: FsCheck[] }
+  | { kind: 'not';          check:  FsCheck }
+```
+
+#### How to add a hand-written lab curriculum for any topic
+
+1. Open the topic's JSON (e.g. `src/content/topics/foundations/git-fundamentals.json`).
+2. Add a `practice` object next to `questions` / `flashcards`:
+
+```jsonc
+{
+  // ...existing topic fields...
+  "practice": {
+    "intro": "Practise the core Git workflow in your browser.",
+    "labs": [
+      {
+        "id": "git-basics",
+        "title": "🔧 Lab 1 · init / add / commit",
+        "description": "## Goal\nCreate your first repo.",
+        "setup": {
+          "scratchDir": "/home/student/git-lab",
+          "files": { "README.md": "# Hello git\n" }
+        },
+        "challenges": [
+          { "id": "g-init",   "prompt": "Initialise a new git repo.",
+            "expectCommand": "^git\\s+init" },
+          { "id": "g-add",    "prompt": "Stage README.md.",
+            "expectCommand": "^git\\s+add\\s+.*README\\.md" },
+          { "id": "g-commit", "prompt": "Commit with message \"first\".",
+            "expectCommand": "^git\\s+commit\\s+.*-m\\s+[\"']first[\"']" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+3. Done — no code changes needed.  `getPractice(topicId)` automatically picks
+   up the JSON block on next reload.  If a topic has no `practice` field,
+   the universal `defaultPracticeFor(...)` fallback still produces 5 themed
+   labs auto-seeded for the topic's language (Python/SQL/Docker/…).
+
+### Legacy fallback ("universal" auto-generated labs)
+The original Linux simulator (~1300 lines, ~80 commands) and the universal
+auto-themed labs in `defaultPracticeFor(...)` are unchanged.  Topics that
+don't ship a custom `practice` block STILL get a full 5-lab terminal
+practice with files relevant to their subject area.
 
 ---
 

@@ -85,216 +85,11 @@ export interface TopicPractice {
 }
 
 // ===========================================================================
-//  LINUX ESSENTIALS  — hand-written curriculum covering EVERY simulator cmd
-//  10 labs · 60+ challenges
+//  LINUX ESSENTIALS et al.  --  hand-written curricula now live in each
+//  topic's JSON under the `practice` field (see schema.ts > PracticeJson).
+//  Below we compile the JSON shape into the runtime TopicPractice that
+//  TerminalPractice consumes.  No grading logic changes.
 // ===========================================================================
-const linuxEssentialsPractice: TopicPractice = {
-  topicId: 'linux-essentials',
-  intro:
-    'Get hands-on with Linux right in your browser. The terminal is a real ' +
-    'simulator — it supports pipes (|), redirection (> >>), aliases, env ' +
-    'vars, and ~80 commands. Type `help` to see them all, or `man <cmd>` ' +
-    'for usage. Every command in the curriculum is exercised below.',
-  labs: [
-
-    // ── 1 · Navigation ────────────────────────────────────────────────────
-    {
-      id: 'navigation',
-      title: '🧭 Lab 1 · Filesystem Navigation',
-      description:
-        '## Goal\nMove around. You start in `/home/student`.\n\n' +
-        '**Commands:** `pwd`, `ls`, `ls -la`, `cd`, `cd ..`, `cd ~`, `tree`',
-      challenges: [
-        { id: 'nav-pwd', prompt: 'Print the current working directory.', expectCommand: /^pwd$/, hint: 'Stands for "Print Working Directory".' },
-        { id: 'nav-ls',  prompt: 'List files in the current directory.',  expectCommand: /^ls(\s.*)?$/ },
-        { id: 'nav-ls-a', prompt: 'List ALL files including hidden ones.', expectCommand: /^ls\s+(-[la]+|-a|-la|-al)/, hint: 'Combine -a and -l.' },
-        { id: 'nav-cd-etc', prompt: 'Navigate to /etc.', expectFs: (fs) => fs.cwd === '/etc' },
-        { id: 'nav-cd-home', prompt: 'Return to your home dir (use a shortcut).', expectCommand: [/^cd\s+~$/, /^cd$/], expectFs: (fs) => fs.cwd === '/home/student' },
-        { id: 'nav-cd-projects', prompt: 'Go into projects/demo-app.', expectFs: (fs) => fs.cwd === '/home/student/projects/demo-app' },
-        { id: 'nav-tree', prompt: 'Show a tree view of the current directory.', expectCommand: /^tree(\s.*)?$/ },
-      ],
-    },
-
-    // ── 2 · Create / copy / move / delete ────────────────────────────────
-    {
-      id: 'file-ops',
-      title: '📁 Lab 2 · Create, Copy, Move, Delete',
-      description:
-        '## Goal\nCreate folders/files and rearrange them.\n\n' +
-        '**Commands:** `mkdir`, `mkdir -p`, `touch`, `cp`, `mv`, `rm`, `rmdir`, `ln`',
-      challenges: [
-        { id: 'fo-mkdir', prompt: 'Create a directory `workspace` in your home folder.', expectFs: (fs) => dirAt(fs, '/home/student/workspace') !== null },
-        { id: 'fo-touch', prompt: 'Inside `workspace`, create empty `todo.txt`.', expectFs: (fs) => fileAt(fs, '/home/student/workspace/todo.txt') !== null },
-        { id: 'fo-mkdir-p', prompt: 'In ONE command create the nested folders `workspace/2026/may` using -p.', expectCommand: /mkdir\s+-p\s+.*workspace\/2026\/may/ },
-        { id: 'fo-cp', prompt: 'Copy `notes.txt` to `workspace/notes-backup.txt`.', expectFs: (fs) => fileAt(fs, '/home/student/workspace/notes-backup.txt') !== null },
-        { id: 'fo-mv', prompt: 'Rename `workspace/todo.txt` to `workspace/done.txt`.', expectFs: (fs) => fileAt(fs, '/home/student/workspace/done.txt') !== null && !fileAt(fs, '/home/student/workspace/todo.txt') },
-        { id: 'fo-rm', prompt: 'Delete `workspace/done.txt`.', expectFs: (fs) => { const ws = dirAt(fs, '/home/student/workspace'); return !!ws && !ws.children['done.txt'] } },
-        { id: 'fo-rmdir', prompt: 'Remove the empty `workspace/2026/may` directory.', expectCommand: /rmdir\s+.*may/ },
-        { id: 'fo-ln',  prompt: 'Create a link `notes-link.txt` pointing at `notes.txt` (use `ln -s`).', expectCommand: /^ln\s+(-s\s+)?.*notes\.txt\s+.*notes-link/ },
-      ],
-    },
-
-    // ── 3 · Reading & searching ──────────────────────────────────────────
-    {
-      id: 'reading',
-      title: '🔍 Lab 3 · Read files & search with grep',
-      description:
-        '## Goal\nDisplay file contents and search inside them.\n\n' +
-        '**Commands:** `cat`, `tac`, `nl`, `head`, `tail`, `more`, `less`, `grep`, `wc`',
-      challenges: [
-        { id: 'rd-cat',  prompt: 'Print /etc/hosts.', expectCommand: /^cat\s+\/etc\/hosts/, expectOutput: /localhost/ },
-        { id: 'rd-cat-n', prompt: 'Print /etc/hosts WITH line numbers (`cat -n`).', expectCommand: /^cat\s+-n\s+\/etc\/hosts/ },
-        { id: 'rd-tac',  prompt: 'Print /etc/hosts in REVERSE line order (`tac`).', expectCommand: /^tac\s+\/etc\/hosts/ },
-        { id: 'rd-nl',   prompt: 'Number the lines of /etc/passwd with `nl`.', expectCommand: /^nl\s+\/etc\/passwd/ },
-        { id: 'rd-head', prompt: 'Show the first 3 lines of /var/log/syslog (`head -n 3`).', expectCommand: /head\s+(-n\s+)?-?3\s+\/var\/log\/syslog/ },
-        { id: 'rd-tail', prompt: 'Show the last 5 lines of /var/log/syslog.', expectCommand: /tail\s+(-n\s+)?-?5\s+\/var\/log\/syslog/ },
-        { id: 'rd-less', prompt: 'Page through /etc/passwd with `less`.', expectCommand: /^less\s+\/etc\/passwd/ },
-        { id: 'rd-grep-error', prompt: 'Find ERROR lines in /var/log/syslog.', expectCommand: /grep\s+.*ERROR.*\/var\/log\/syslog/, expectOutput: /ERROR/ },
-        { id: 'rd-grep-i',    prompt: 'Case-insensitive search for "warn" in /var/log/syslog (`grep -i`).', expectCommand: /grep\s+-i\s+.*warn/i },
-        { id: 'rd-grep-n',    prompt: 'Search with LINE NUMBERS for "sshd" in /var/log/auth.log (`grep -n`).', expectCommand: /grep\s+.*-n.*sshd|grep\s+-n\s+sshd/ },
-        { id: 'rd-grep-c',    prompt: 'COUNT ERROR lines in /var/log/syslog (`grep -c`).', expectCommand: /grep\s+.*-c.*ERROR|grep\s+-c\s+ERROR/ },
-        { id: 'rd-grep-r',    prompt: 'Recursively grep "TODO" under /home (`grep -r`).', expectCommand: /grep\s+-r\s+TODO\s+\/home/ },
-        { id: 'rd-pipe',      prompt: 'Pipe syslog through grep to find ssh lines.', expectCommand: /cat\s+\/var\/log\/.*\|\s*grep|grep.*ssh.*\/var\/log/ },
-        { id: 'rd-wc',   prompt: 'Count lines in /var/log/syslog with `wc -l`.', expectCommand: /wc\s+-l\s+\/var\/log\/syslog|cat\s+\/var\/log\/syslog\s*\|\s*wc\s+-l/ },
-      ],
-    },
-
-    // ── 4 · Permissions ──────────────────────────────────────────────────
-    {
-      id: 'permissions',
-      title: '🔐 Lab 4 · Permissions & Ownership',
-      description:
-        '## Goal\nManage rwx + ownership.\n\n' +
-        '**Commands:** `ls -l`, `chmod`, `chown`, `chgrp`, `umask`, `stat`, `file`',
-      challenges: [
-        { id: 'pe-ls-l', prompt: 'Long listing of your home directory (`ls -l`).', expectCommand: /ls\s+(-l|-la|-al|-lah)/ },
-        { id: 'pe-stat', prompt: 'Run `stat` on notes.txt.', expectCommand: /^stat\s+.*notes\.txt/ },
-        { id: 'pe-file', prompt: 'Identify the type of notes.txt with `file`.', expectCommand: /^file\s+.*notes\.txt/ },
-        { id: 'pe-chmod-600', prompt: 'Set notes.txt to mode 600.', expectFs: (fs) => fileAt(fs, '/home/student/notes.txt')?.perms === 'rw-------' },
-        { id: 'pe-chmod-755', prompt: 'Create deploy.sh in your home folder and chmod it to 755.', expectFs: (fs) => { const f = fileAt(fs, '/home/student/deploy.sh'); return !!f && f.perms === 'rwxr-xr-x' } },
-        { id: 'pe-chown', prompt: 'Change notes.txt owner to root with `chown`.', expectCommand: /^chown\s+root\s+.*notes\.txt|^sudo\s+chown\s+root\s+.*notes\.txt/, expectFs: (fs) => fileAt(fs, '/home/student/notes.txt')?.owner === 'root' },
-        { id: 'pe-chgrp', prompt: 'Change notes.txt group to staff with `chgrp`.', expectCommand: /^chgrp\s+staff\s+.*notes\.txt/ },
-        { id: 'pe-umask', prompt: 'Print the current umask.', expectCommand: /^umask$/ },
-      ],
-    },
-
-    // ── 5 · Pipes & redirection ──────────────────────────────────────────
-    {
-      id: 'pipes',
-      title: '⚡ Lab 5 · Pipes & Redirection',
-      description:
-        '## Goal\nChain commands and save output.\n\n' +
-        '**Operators:** `|`  `>`  `>>`     **Commands:** `tee`, `xargs`',
-      challenges: [
-        { id: 'pi-redirect', prompt: 'Write "Hello Linux" to greeting.txt.', expectFs: (fs) => { const f = fileAt(fs, '/home/student/greeting.txt'); return !!f && /Hello Linux/.test(f.content) }, hint: 'echo "Hello Linux" > greeting.txt' },
-        { id: 'pi-append',  prompt: 'Append "Second line" to greeting.txt (use >>).', expectFs: (fs) => { const f = fileAt(fs, '/home/student/greeting.txt'); return !!f && /Hello Linux[\s\S]*Second line/.test(f.content) } },
-        { id: 'pi-count',   prompt: 'Count ERROR lines in /var/log/syslog via a pipe to wc -l.', expectCommand: /grep\s+.*ERROR.*\/var\/log\/syslog\s*\|\s*wc\s+-l|cat.*\|\s*grep\s+.*ERROR.*\|\s*wc/ },
-        { id: 'pi-save',    prompt: 'Save ERROR lines from syslog into errors.txt.', expectFs: (fs) => { const f = fileAt(fs, '/home/student/errors.txt'); return !!f && /ERROR/.test(f.content) } },
-        { id: 'pi-tee',     prompt: 'Pipe `ls /etc` through `tee dirs.txt` so it both prints AND saves.', expectCommand: /ls\s+\/etc\s*\|\s*tee\s+.*dirs\.txt/ },
-        { id: 'pi-xargs',   prompt: 'Use `xargs` to run `echo` on each word in /etc/shells.', expectCommand: /cat\s+\/etc\/shells\s*\|\s*xargs\s+echo/ },
-      ],
-    },
-
-    // ── 6 · Text transforms ──────────────────────────────────────────────
-    {
-      id: 'transforms',
-      title: '🛠 Lab 6 · Text transforms',
-      description:
-        '## Goal\nReshape text with classic Unix tools.\n\n' +
-        '**Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`',
-      challenges: [
-        { id: 'tx-sort', prompt: 'Sort the lines of /etc/passwd alphabetically.', expectCommand: /sort\s+\/etc\/passwd|cat\s+\/etc\/passwd\s*\|\s*sort/ },
-        { id: 'tx-sort-r', prompt: 'Sort /etc/passwd in REVERSE order (`sort -r`).', expectCommand: /sort\s+.*-r|cat.*\|\s*sort\s+-r/ },
-        { id: 'tx-uniq',  prompt: 'Pipe `sort` then `uniq -c` on /var/log/auth.log to count duplicates.', expectCommand: /sort.*\|\s*uniq\s+-c/ },
-        { id: 'tx-cut',   prompt: 'Extract the FIRST field (username) of /etc/passwd (delimiter `:`).', expectCommand: /cut\s+-d.?:.?\s+-f\s*1\s+\/etc\/passwd|cut\s+-d:.?-f1\s+\/etc\/passwd|cut\s+-d:\s+-f\s*1\s+\/etc\/passwd/ },
-        { id: 'tx-tr',    prompt: 'Translate `a` → `A` in /etc/hosts (`tr a A`).', expectCommand: /cat\s+\/etc\/hosts\s*\|\s*tr\s+a\s+A/ },
-        { id: 'tx-sed',   prompt: 'Use sed to replace "localhost" with "myhost" in /etc/hosts.', expectCommand: /sed\s+(-e\s+)?["']?s\/localhost\/myhost/ },
-        { id: 'tx-awk',   prompt: 'Use awk to print the FIRST column of /etc/hosts (`awk {print $1}`).', expectCommand: /awk\s+["']?\{print\s+\$1\}/ },
-      ],
-    },
-
-    // ── 7 · Processes ────────────────────────────────────────────────────
-    {
-      id: 'processes',
-      title: '⚙️ Lab 7 · Processes & jobs',
-      description:
-        '## Goal\nInspect and control running programs.\n\n' +
-        '**Commands:** `ps`, `top`, `kill`, `pgrep`, `pkill`, `jobs`, `nohup`',
-      challenges: [
-        { id: 'pr-ps', prompt: 'List running processes with `ps`.', expectCommand: /^ps(\s.*)?$/ },
-        { id: 'pr-top', prompt: 'Show top processes with `top` (one-shot here).', expectCommand: /^top(\s.*)?$/ },
-        { id: 'pr-pgrep', prompt: 'Find the PID of the java process (`pgrep java`).', expectCommand: /^pgrep\s+java/ },
-        { id: 'pr-kill', prompt: 'Kill PID 4521.', expectCommand: /^kill\s+(-9\s+)?4521/ },
-        { id: 'pr-pkill', prompt: 'Kill all `node` processes (`pkill node`).', expectCommand: /^pkill\s+node/ },
-        { id: 'pr-nohup', prompt: 'Start a backgroundable command with `nohup`.', expectCommand: /^nohup\s+/ },
-      ],
-    },
-
-    // ── 8 · System info & disks ──────────────────────────────────────────
-    {
-      id: 'system',
-      title: '🖥 Lab 8 · System info',
-      description:
-        '## Goal\nInspect host, disks, memory, network.\n\n' +
-        '**Commands:** `df`, `du`, `free`, `uptime`, `date`, `cal`, `uname`, `id`, `groups`, `hostname`, `lscpu`, `lsblk`, `dmesg`, `mount`',
-      challenges: [
-        { id: 'sy-df',     prompt: 'Show disk usage with `df`.',     expectCommand: /^df(\s.*)?$/ },
-        { id: 'sy-du',     prompt: 'Show usage of /home with `du`.', expectCommand: /^du\s+\/home/ },
-        { id: 'sy-free',   prompt: 'Show memory with `free`.',       expectCommand: /^free(\s.*)?$/ },
-        { id: 'sy-uptime', prompt: 'Show uptime.',                   expectCommand: /^uptime$/ },
-        { id: 'sy-date',   prompt: 'Show the current date.',         expectCommand: /^date$/ },
-        { id: 'sy-cal',    prompt: 'Show a calendar.',               expectCommand: /^cal(\s.*)?$/ },
-        { id: 'sy-uname',  prompt: 'Show kernel info (`uname -a`).', expectCommand: /^uname\s+-a/ },
-        { id: 'sy-id',     prompt: 'Print your user/group IDs with `id`.', expectCommand: /^id$/ },
-        { id: 'sy-host',   prompt: 'Print the machine hostname.',    expectCommand: /^hostname$/ },
-        { id: 'sy-lscpu',  prompt: 'Inspect CPU info with `lscpu`.', expectCommand: /^lscpu$/ },
-        { id: 'sy-lsblk',  prompt: 'List block devices with `lsblk`.', expectCommand: /^lsblk$/ },
-        { id: 'sy-mount',  prompt: 'List mounted filesystems with `mount`.', expectCommand: /^mount(\s.*)?$/ },
-        { id: 'sy-dmesg',  prompt: 'Print kernel messages with `dmesg`.', expectCommand: /^dmesg(\s.*)?$/ },
-      ],
-    },
-
-    // ── 9 · Archives, encoding, checksums, network ───────────────────────
-    {
-      id: 'archives-net',
-      title: '🌐 Lab 9 · Archives, encoding, network',
-      description:
-        '## Goal\nPackage, hash, fetch.\n\n' +
-        '**Commands:** `tar`, `gzip`, `zip`, `md5sum`, `sha256sum`, `base64`, `curl`, `wget`, `ping`, `dig`, `ssh`, `scp`',
-      challenges: [
-        { id: 'ar-tar-c',  prompt: 'Create a tar.gz archive of `projects/demo-app` named `demo.tgz`.', expectCommand: /tar\s+-c[vz]*f\s+demo\.tgz\s+.*demo-app/ },
-        { id: 'ar-tar-t',  prompt: 'List contents of `demo.tgz`.', expectCommand: /tar\s+-t[vz]*f\s+demo\.tgz/ },
-        { id: 'ar-md5',    prompt: 'Pipe `cat notes.txt` into `md5sum`.', expectCommand: /cat\s+.*notes\.txt\s*\|\s*md5sum/ },
-        { id: 'ar-b64',    prompt: 'Pipe `cat notes.txt` into `base64`.', expectCommand: /cat\s+.*notes\.txt\s*\|\s*base64/ },
-        { id: 'ar-curl',   prompt: 'Run `curl https://example.com`.', expectCommand: /^curl\s+https?:\/\/example\.com/ },
-        { id: 'ar-wget',   prompt: 'Run `wget https://example.com`.', expectCommand: /^wget\s+https?:\/\/example\.com/ },
-        { id: 'ar-ping',   prompt: 'Ping example.com.', expectCommand: /^ping\s+example\.com/ },
-        { id: 'ar-dig',    prompt: 'Look up example.com with `dig`.', expectCommand: /^dig\s+example\.com/ },
-        { id: 'ar-ssh',    prompt: 'SSH (simulated) to `user@host`.', expectCommand: /^ssh\s+\S+@\S+/ },
-      ],
-    },
-
-    // ── 10 · Env, history, help ──────────────────────────────────────────
-    {
-      id: 'shell-mastery',
-      title: '🐚 Lab 10 · Shell mastery',
-      description:
-        '## Goal\nMaster env vars, aliases, history, help.\n\n' +
-        '**Commands:** `echo $VAR`, `export`, `unset`, `alias`, `history`, `which`, `man`, `help`, `find`',
-      challenges: [
-        { id: 'sh-echo-var', prompt: 'Print the value of `$HOME` with echo.', expectCommand: /^echo\s+\$HOME/, expectOutput: /\/home\/student/ },
-        { id: 'sh-export',   prompt: 'Set a new env var: `export NAME=Linus`.', expectCommand: /^export\s+NAME=/, expectFs: (fs) => !!fs.env.NAME },
-        { id: 'sh-unset',    prompt: 'Unset the env var with `unset NAME`.', expectCommand: /^unset\s+NAME/, expectFs: (fs) => !fs.env.NAME },
-        { id: 'sh-alias',    prompt: 'List your current aliases.', expectCommand: /^alias$/ },
-        { id: 'sh-history',  prompt: 'Show your command history.', expectCommand: /^history$/ },
-        { id: 'sh-which',    prompt: 'Find which `grep` you would run (`which grep`).', expectCommand: /^which\s+grep/ },
-        { id: 'sh-man',      prompt: 'Open the manual for `chmod`.', expectCommand: /^man\s+chmod/ },
-        { id: 'sh-help',     prompt: 'Show the full simulator help.', expectCommand: /^help$/ },
-        { id: 'sh-find',     prompt: 'Find all `*.json` files under /home (use `find -name`).', expectCommand: /find\s+\/home\s+-name\s+["']?\*\.json/ },
-      ],
-    },
-  ],
-}
 
 // ===========================================================================
 //  UNIVERSAL PRACTICE FACTORY
@@ -545,14 +340,76 @@ function defaultPracticeFor(topicId: string, topicTitle: string, unit: number): 
 //  PUBLIC REGISTRY
 // ===========================================================================
 
-const HAND_WRITTEN: Record<string, TopicPractice> = {
-  'linux-essentials': linuxEssentialsPractice,
+// Compile JSON practice into runtime TopicPractice (regexes from strings,
+// FS predicates from the declarative FsCheck DSL, setup function from the
+// scratchDir + files map).  No grading semantics change.
+function compileFsCheck(c: import('./schema').FsCheck): (fs: FsState) => boolean {
+  switch (c.kind) {
+    case 'cwd':         return (fs) => fs.cwd === c.path
+    case 'fileExists':  return (fs) => fileAt(fs, c.path) !== null
+    case 'fileMissing': return (fs) => fileAt(fs, c.path) === null
+    case 'dirExists':   return (fs) => dirAt(fs, c.path)  !== null
+    case 'dirMissing':  return (fs) => dirAt(fs, c.path)  === null
+    case 'fileContent': {
+      const re = new RegExp(c.matches, c.flags ?? '')
+      return (fs) => { const f = fileAt(fs, c.path); return !!f && re.test(f.content) }
+    }
+    case 'filePerms':   return (fs) => fileAt(fs, c.path)?.perms === c.perms
+    case 'fileOwner':   return (fs) => fileAt(fs, c.path)?.owner === c.owner
+    case 'envHas':      return (fs) => !!fs.env[c.name]
+    case 'envMissing':  return (fs) => !fs.env[c.name]
+    case 'and': { const ps = c.checks.map(compileFsCheck); return (fs) => ps.every(p => p(fs)) }
+    case 'or':  { const ps = c.checks.map(compileFsCheck); return (fs) => ps.some(p => p(fs)) }
+    case 'not': { const p  = compileFsCheck(c.check);      return (fs) => !p(fs) }
+  }
+}
+
+function toRegexArr(p: string | string[] | undefined): RegExp[] | undefined {
+  if (!p) return undefined
+  const arr = Array.isArray(p) ? p : [p]
+  return arr.map(s => new RegExp(s))
+}
+
+function compilePracticeFromJson(topicId: string, p: import('./schema').PracticeJson): TopicPractice {
+  return {
+    topicId,
+    intro: p.intro,
+    labs: p.labs.map((lab): Lab => ({
+      id: lab.id,
+      title: lab.title,
+      description: lab.description,
+      setup: lab.setup ? (fs: FsState) => {
+        // Re-use the universal applyTheme so JSON-defined labs seed the
+        // scratch directory exactly like the auto-themed defaults do.
+        applyTheme(fs, {
+          scratchDir: lab.setup!.scratchDir,
+          ext: 'txt', language: '', sampleFiles: lab.setup!.files, keyword: '',
+        })
+      } : undefined,
+      challenges: lab.challenges.map((c): Challenge => {
+        const expectCommand = toRegexArr(c.expectCommand)
+        const expectOutput  = toRegexArr(c.expectOutput)
+        const expectFs      = c.expectFs ? compileFsCheck(c.expectFs) : undefined
+        return {
+          id: c.id,
+          prompt: c.prompt,
+          hint: c.hint,
+          expectCommand,
+          expectOutput,
+          expectFs,
+          reward: c.reward,
+        }
+      }),
+    })),
+  }
 }
 
 const REGISTRY: Record<string, TopicPractice> = (() => {
-  const m: Record<string, TopicPractice> = { ...HAND_WRITTEN }
+  const m: Record<string, TopicPractice> = {}
   for (const t of topics) {
-    if (!m[t.id]) m[t.id] = defaultPracticeFor(t.id, t.title, t.unit)
+    // JSON-defined practice wins when present; otherwise we auto-theme.
+    if (t.practice) m[t.id] = compilePracticeFromJson(t.id, t.practice)
+    else            m[t.id] = defaultPracticeFor(t.id, t.title, t.unit)
   }
   return m
 })()
