@@ -35,7 +35,8 @@ GEN_PKG    = "scripts.practice_gen"
 # generator lands under scripts/practice_gen/.
 KNOWN_FOLDERS = [
     "foundations",
-    # phase 2+ will append: 'python', 'typescript', 'react', 'angular',
+    "python",
+    # phase 3+ will append: 'typescript', 'react', 'angular',
     # 'java', 'dsa-java', 'networking', 'cloud-devops', 'aws', 'ai',
     # 'scaling', 'security', 'system-design', 'finance', 'advanced'.
 ]

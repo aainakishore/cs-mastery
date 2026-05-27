@@ -35,12 +35,13 @@ Each phase regenerates one folder, runs the audit, runs the build, and commits +
 - `time-space-complexity` — **2 labs / 8 challenges** (read benchmark `bench.txt`, count nested loops in `nested.py`).
 - Audit: 123 / 123 healthy. Build clean.
 
-### Phase 2 — `python/` (5 topics)
-- `python-fundamentals` — list/dict/string operations in `app.py`, run `wc -l` on Python files, count `def` definitions.
-- `python-oop` — count classes, find `__init__`/`@property` decorators, refactor checks.
-- `python-functional` — find `lambda` / `map` / `filter` / `reduce` usages.
-- `python-error-handling` — grep for `try`/`except`/`finally`/`raise`, examine traceback files.
-- `python-type-hints` — find `: int` / `-> str` / `Optional[...]` annotations; check `mypy.ini`.
+### Phase 2 — `python/` (5 topics) ✅ DONE
+- `python-fundamentals` — **3 labs / 15 challenges** (explore codebase, find Python idioms, edit source).
+- `python-oop` — **3 labs / 13 challenges** (count classes, extend Bird/Circle hierarchy, find dunder methods).
+- `python-functional` — **3 labs / 12 challenges** (find HOFs `map/filter/reduce/lambda`, generators & itertools, extend pipeline).
+- `python-error-handling` — **3 labs / 13 challenges** (find `try/except/finally/raise`, patch a `ZeroDivisionError`, read a real traceback).
+- `python-type-hints` — **3 labs / 11 challenges** (find annotations, `sed`-annotate a bare function, inspect `mypy.ini`).
+- Audit: 123 / 123 healthy. Build clean.
 
 ### Phase 3 — `typescript/` (8 topics)
 - `ts-fundamentals` — read `.ts` files, find type annotations, count exports.
