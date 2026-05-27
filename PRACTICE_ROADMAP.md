@@ -135,19 +135,41 @@ Each phase regenerates one folder, runs the audit, runs the build, and commits +
 - `leverage-strategies` — **2 labs / 11 challenges** (where AI helps: scaffolds/review/debug/migration, draft→review→polish→ship workflow + secrets guardrail).
 - Audit: 123 / 123 healthy. Build clean.
 
-### Phase 11 — `scaling/` (6 topics)
-- `caching` — inspect a `redis.conf` style file, find TTL/eviction policy.
-- `kafka`, `rabbitmq` — inspect broker config / topic config.
-- `partitioning`, `sharding`, `embedded-databases` — schema files + partition keys.
+### Phase 11 — `scaling/` (5 generated + 1 inherited) ✅ DONE
+- `caching` — **4 labs / 21 challenges** (Redis maxmemory + LRU + AOF, cache-aside `get_user` with setex + delete, 5 patterns md + stampede note, hit-rate.log with COLD CACHE detection).
+- `kafka` — **4 labs / 20 challenges** (broker num.partitions/replication.factor/min.insync.replicas, producer acks=all + idempotence + lz4, consumer group_id + manual commit + auto_offset_reset, topic catalogue cleanup.policy=compact vs delete).
+- `partitioning` — **3 labs / 14 challenges** (4 partitioning schemes + consistent-hashing note, Postgres `PARTITION BY RANGE` DDL, hot-key.log analysis).
+- `rabbitmq` — **3 labs / 18 challenges** (topology.yml topic/fanout/durable/DLX/x-max-priority, publisher with delivery_mode=2, consumer with basic_qos + ack/nack).
+- `sharding` — **3 labs / 15 challenges** (shard-map.yml with hash ranges, crc32 + mod router with scatter-gather, re-sharding strategies + saga note).
+- `embedded-databases` lives under foundations/ — already done in Phase 1.
+- Audit: 123 / 123 healthy. Build clean.
 
-### Phase 12 — `security/` (1 topic) + `system-design/` (9 topics)
-- `security-fundamentals` — audit log inspection, find brute-force/IAM weaknesses, harden a `policy.yml`.
-- System design topics — inspect architecture YAML/JSON, find SLO/error-budget lines, count microservices.
+### Phase 12 — `security/` (1) + `system-design/` (9 topics) ✅ DONE
+- `security-fundamentals` — **4 labs / 24 challenges** (auth.log brute-force detection, OWASP Top 10, IAM policy.yml + sed-tighten session, vuln-scan CRITICAL/HIGH CVE triage).
+- `api-design-patterns` — **3 labs / 17 challenges** (OpenAPI 3 spec with /v1 + 200/409 + pagination + $ref, REST vs GraphQL vs gRPC, versioning strategies).
+- `caching-advanced` — **3 labs / 15 challenges** (6-layer hierarchy browser→CDN→proxy→app→Redis→DB, TTL/event/tag/version invalidation + stampede, cache+DB consistency).
+- `data-structures-advanced` — **2 labs / 12 challenges** (working Python BloomFilter with md5, structures cheat-sheet: HyperLogLog/skip list/LSM tree/B+ tree/trie + roaring bitmaps).
+- `database-internals` — **4 labs / 20 challenges** (Heap/B+ tree/LSM/columnar storage engines, Postgres WAL config wal_level + archive_mode, MVCC xmin/xmax/VACUUM, GIN/BRIN/Partial/Covering indexes).
+- `distributed-systems` — **4 labs / 20 challenges** (CAP CP vs AP examples, Paxos/Raft/PBFT consensus, 5 consistency models + monotonic reads, Saga/2PC/Outbox/Circuit breaker patterns).
+- `event-driven-architecture` — **3 labs / 13 challenges** (events.json log with version, EDA patterns sourcing/CQRS/choreography, KafkaConsumer dispatch dict).
+- `microservices-patterns` — **3 labs / 17 challenges** (Gateway/BFF/Service Mesh/Strangler/DB-per-service, gateway.yml routes/timeouts/retries + jwt, CircuitBreaker class with threshold + reset_after).
+- `observability` — **4 labs / 22 challenges** (metrics+logs+traces pillars + USE/RED/Golden signals, prometheus.yml scrape configs, alert rules HighErrorRate + histogram_quantile, distributed tracing + exemplars).
+- `system-design-fundamentals` — **4 labs / 19 challenges** (6-step interview framework, capacity.txt DAU→QPS math, 5 trade-offs SQL/Sync/Push/Monolith/Strong, interview checklist + sed-mark).
+- Audit: 123 / 123 healthy. Build clean.
 
-### Phase 13 — `finance/` (7 topics) + `advanced/` (2)
-- Finance — read `transactions.csv`, compute monthly spend via `awk`, find outliers via `grep`.
-- `git-advanced` — rebase/cherry-pick/bisect prompt shapes.
-- `sql-advanced` — window functions, CTEs, query plans.
+### Phase 13 — `finance/` (7) + `advanced/` (2) ✅ DONE
+- `fin-personal-finance` — **3 labs / 16 challenges** (transactions.csv categories + count, 50/30/20 budget + pay-yourself-first, SMART goals).
+- `fin-stock-market-basics` — **3 labs / 16 challenges** (prices.csv OHLCV + cut volume, bid/ask/spread/P/E/market cap concepts, major indices S&P/Nasdaq/Dow/FTSE/Nikkei).
+- `fin-fundamental-analysis` — **3 labs / 15 challenges** (ratios.csv P/E + ROE + D/E + flag BAD_CO, DCF/comparables/precedent valuation, income statement line items).
+- `fin-technical-analysis` — **3 labs / 14 challenges** (OHLCV with volume spikes, SMA/EMA/RSI/MACD/Bollinger indicators, head&shoulders/golden cross/death cross patterns).
+- `fin-options-basics` — **3 labs / 19 challenges** (Call/Put/Strike/Premium/ITM/OTM/ATM, 5 Greeks Delta/Gamma/Theta/Vega/Rho, covered call/protective put/spreads/condor/straddle).
+- `fin-mutual-funds` — **3 labs / 14 challenges** (funds.csv expense ratios + flag EXPENSIVE_FUND, SIP cost averaging + compounding, active vs passive + ETF).
+- `fin-macroeconomics` — **3 labs / 15 challenges** (GDP/CPI/yield curve/PMI indicators, 4-phase business cycle, monetary vs fiscal policy tools).
+- `git-advanced` — **4 labs / 20 challenges** (history.log HEAD + origin/main + wip, rebase -i squash + autosquash, bisect start/bad/good/reset, cherry-pick -x + worktree + reflog).
+- `sql-advanced` — **3 labs / 19 challenges** (OVER/PARTITION BY/ROW_NUMBER/LAG/LEAD/running totals, WITH RECURSIVE + MATERIALIZED CTEs, EXPLAIN plan Seq Scan + Rows Removed + Execution Time).
+- Audit: 123 / 123 healthy. Build clean.
+
+🎉 **All 124 topics now ship domain-specific practice** (linux-essentials kept hand-written from the start; the remaining 123 generated via per-folder generators).
 
 ### Phase 14 — Audit + docs
 - Run `scripts/audit_practice.py` → 124 / 124 healthy.

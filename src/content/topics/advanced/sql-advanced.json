@@ -464,369 +464,148 @@
     ]
   },
   "practice": {
-    "intro": "Practise the universal command-line skills with files themed for SQL. Your scratch directory is pre-seeded with SQL sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for SQL Advanced.  Type `help` in the terminal to list all ~80 commands.",
+    "intro": "Advanced SQL: window functions (ROW_NUMBER, LAG/LEAD, running totals), CTEs (recursive + materialised), reading EXPLAIN plans.  Inspect three real SQL artifacts.",
     "labs": [
       {
-        "id": "core-nav",
-        "title": "\ud83e\udded Lab A \u00b7 Find your way around the SQL scratch dir",
-        "description": "## Goal\nLearn the core navigation commands while exploring the SQL scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "id": "window-fns",
+        "title": "\ud83e\ude9f Lab 1 \u00b7 Window functions",
+        "description": "## Goal\nGrep OVER / PARTITION / LAG / LEAD.\n\n**Commands:** `cat`, `grep`, `grep -c`",
         "setup": {
-          "scratchDir": "/home/student/sql-lab",
+          "scratchDir": "/home/student/sql-adv",
           "files": {
-            "schema.sql": "CREATE TABLE users (id INT PRIMARY KEY, name TEXT, email TEXT);\nCREATE INDEX idx_email ON users(email);\n-- TODO: add foreign key\n",
-            "queries.sql": "SELECT * FROM users WHERE name LIKE 'A%';\nSELECT COUNT(*) FROM users;\n-- FIXME: add join\n",
-            "seed.sql": "INSERT INTO users VALUES (1, 'Alice', 'a@x.com'), (2, 'Bob', 'b@x.com');\n"
+            "window-fns.sql": "-- Top 3 buyers per region using window functions\nSELECT region, customer_id, total_spent\nFROM (\n    SELECT\n        region,\n        customer_id,\n        SUM(total) AS total_spent,\n        ROW_NUMBER() OVER (PARTITION BY region ORDER BY SUM(total) DESC) AS rn\n    FROM orders\n    GROUP BY region, customer_id\n) t\nWHERE rn <= 3;\n\n-- Running total via SUM() OVER\nSELECT day, revenue,\n    SUM(revenue) OVER (ORDER BY day) AS running_total\nFROM daily_revenue;\n\n-- LAG / LEAD\nSELECT day, revenue,\n    LAG(revenue) OVER (ORDER BY day)  AS prev_day,\n    LEAD(revenue) OVER (ORDER BY day) AS next_day\nFROM daily_revenue;\n",
+            "ctes.sql": "-- Recursive CTE: org chart hierarchy\nWITH RECURSIVE org AS (\n    SELECT id, name, manager_id, 1 AS depth\n    FROM employees\n    WHERE manager_id IS NULL\n    UNION ALL\n    SELECT e.id, e.name, e.manager_id, o.depth + 1\n    FROM employees e JOIN org o ON e.manager_id = o.id\n)\nSELECT * FROM org ORDER BY depth, id;\n\n-- Materialised vs inlined CTE\nWITH active_users AS MATERIALIZED (\n    SELECT id FROM users WHERE last_seen > NOW() - INTERVAL '30 days'\n)\nSELECT COUNT(*) FROM active_users;\n",
+            "explain.txt": "Sort  (cost=2014.30..2014.55 rows=100 width=24)\n  Sort Key: total DESC\n  ->  HashAggregate  (cost=2010.00..2011.00 rows=100 width=24)\n        Group Key: customer_id\n        ->  Seq Scan on orders  (cost=0.00..1500.00 rows=50000 width=20)\n              Filter: (created_at > '2026-01-01')\n              Rows Removed by Filter: 950000\nPlanning Time: 0.234 ms\nExecution Time: 2480.123 ms   -- TODO: add index on created_at\n"
           }
         },
         "challenges": [
           {
-            "id": "a-pwd",
-            "prompt": "Print the current directory.",
-            "expectCommand": "^pwd$"
-          },
-          {
-            "id": "a-cd",
-            "prompt": "Go to your scratch dir `/home/student/sql-lab`.",
+            "id": "wf-cd",
+            "prompt": "Move into the SQL-advanced lab at `/home/student/sql-adv`.",
             "expectFs": {
               "kind": "cwd",
-              "path": "/home/student/sql-lab"
+              "path": "/home/student/sql-adv"
             }
           },
           {
-            "id": "a-ls",
-            "prompt": "List the files there (`ls`).",
-            "expectCommand": "^ls(\\s.*)?$"
+            "id": "wf-cat",
+            "prompt": "Print `window-fns.sql`.",
+            "expectCommand": "^cat\\s+.*window-fns\\.sql"
           },
           {
-            "id": "a-ls-l",
-            "prompt": "Long listing (`ls -l`).",
-            "expectCommand": "ls\\s+-l"
+            "id": "wf-over",
+            "prompt": "Find every `OVER (` window call.",
+            "expectCommand": "grep\\s+.*\\bOVER\\s*\\(.*window-fns\\.sql"
           },
           {
-            "id": "a-tree",
-            "prompt": "Show a tree view of the current directory.",
-            "expectCommand": "^tree(\\s.*)?$"
+            "id": "wf-partition",
+            "prompt": "Find `PARTITION BY`.",
+            "expectCommand": "grep\\s+.*PARTITION\\s+BY.*window-fns\\.sql"
           },
           {
-            "id": "a-stat",
-            "prompt": "Run `stat` on `schema.sql`.",
-            "expectCommand": "stat\\s+.*schema\\.sql"
+            "id": "wf-rownum",
+            "prompt": "Find `ROW_NUMBER`.",
+            "expectCommand": "grep\\s+.*ROW_NUMBER.*window-fns\\.sql"
           },
           {
-            "id": "a-file",
-            "prompt": "Identify the type of `schema.sql` with `file`.",
-            "expectCommand": "^file\\s+.*schema\\.sql"
+            "id": "wf-lag",
+            "prompt": "Find `LAG(`.",
+            "expectCommand": "grep\\s+.*\\bLAG\\(.*window-fns\\.sql"
+          },
+          {
+            "id": "wf-lead",
+            "prompt": "Find `LEAD(`.",
+            "expectCommand": "grep\\s+.*\\bLEAD\\(.*window-fns\\.sql"
+          },
+          {
+            "id": "wf-count",
+            "prompt": "COUNT total OVER clauses.",
+            "expectCommand": "grep\\s+-c\\s+OVER.*window-fns\\.sql"
           }
         ]
       },
       {
-        "id": "core-files",
-        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
-        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "id": "ctes",
+        "title": "\ud83e\ude9c Lab 2 \u00b7 CTEs (incl. recursive)",
+        "description": "## Goal\nGrep WITH / RECURSIVE / MATERIALIZED.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/sql-lab",
+          "scratchDir": "/home/student/sql-adv",
           "files": {
-            "schema.sql": "CREATE TABLE users (id INT PRIMARY KEY, name TEXT, email TEXT);\nCREATE INDEX idx_email ON users(email);\n-- TODO: add foreign key\n",
-            "queries.sql": "SELECT * FROM users WHERE name LIKE 'A%';\nSELECT COUNT(*) FROM users;\n-- FIXME: add join\n",
-            "seed.sql": "INSERT INTO users VALUES (1, 'Alice', 'a@x.com'), (2, 'Bob', 'b@x.com');\n"
+            "window-fns.sql": "-- Top 3 buyers per region using window functions\nSELECT region, customer_id, total_spent\nFROM (\n    SELECT\n        region,\n        customer_id,\n        SUM(total) AS total_spent,\n        ROW_NUMBER() OVER (PARTITION BY region ORDER BY SUM(total) DESC) AS rn\n    FROM orders\n    GROUP BY region, customer_id\n) t\nWHERE rn <= 3;\n\n-- Running total via SUM() OVER\nSELECT day, revenue,\n    SUM(revenue) OVER (ORDER BY day) AS running_total\nFROM daily_revenue;\n\n-- LAG / LEAD\nSELECT day, revenue,\n    LAG(revenue) OVER (ORDER BY day)  AS prev_day,\n    LEAD(revenue) OVER (ORDER BY day) AS next_day\nFROM daily_revenue;\n",
+            "ctes.sql": "-- Recursive CTE: org chart hierarchy\nWITH RECURSIVE org AS (\n    SELECT id, name, manager_id, 1 AS depth\n    FROM employees\n    WHERE manager_id IS NULL\n    UNION ALL\n    SELECT e.id, e.name, e.manager_id, o.depth + 1\n    FROM employees e JOIN org o ON e.manager_id = o.id\n)\nSELECT * FROM org ORDER BY depth, id;\n\n-- Materialised vs inlined CTE\nWITH active_users AS MATERIALIZED (\n    SELECT id FROM users WHERE last_seen > NOW() - INTERVAL '30 days'\n)\nSELECT COUNT(*) FROM active_users;\n",
+            "explain.txt": "Sort  (cost=2014.30..2014.55 rows=100 width=24)\n  Sort Key: total DESC\n  ->  HashAggregate  (cost=2010.00..2011.00 rows=100 width=24)\n        Group Key: customer_id\n        ->  Seq Scan on orders  (cost=0.00..1500.00 rows=50000 width=20)\n              Filter: (created_at > '2026-01-01')\n              Rows Removed by Filter: 950000\nPlanning Time: 0.234 ms\nExecution Time: 2480.123 ms   -- TODO: add index on created_at\n"
           }
         },
         "challenges": [
           {
-            "id": "b-mkdir",
-            "prompt": "Create a directory called `backup` inside `/home/student/sql-lab`.",
-            "expectFs": {
-              "kind": "dirExists",
-              "path": "/home/student/sql-lab/backup"
-            }
+            "id": "cs-cat",
+            "prompt": "Print `ctes.sql`.",
+            "expectCommand": "^cat\\s+.*ctes\\.sql"
           },
           {
-            "id": "b-touch",
-            "prompt": "Create an empty file `backup/log.sql`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/sql-lab/backup/log.sql"
-            }
+            "id": "cs-with",
+            "prompt": "Find every `WITH` clause.",
+            "expectCommand": "grep\\s+.*\\bWITH\\b.*ctes\\.sql"
           },
           {
-            "id": "b-cp",
-            "prompt": "Copy `schema.sql` to `backup/schema.sql.bak`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/sql-lab/backup/schema.sql.bak"
-            }
+            "id": "cs-recurse",
+            "prompt": "Find `RECURSIVE`.",
+            "expectCommand": "grep\\s+.*RECURSIVE.*ctes\\.sql"
           },
           {
-            "id": "b-mv",
-            "prompt": "Rename `backup/log.sql` to `backup/old.log`.",
-            "expectFs": {
-              "kind": "and",
-              "checks": [
-                {
-                  "kind": "fileExists",
-                  "path": "/home/student/sql-lab/backup/old.log"
-                },
-                {
-                  "kind": "fileMissing",
-                  "path": "/home/student/sql-lab/backup/log.sql"
-                }
-              ]
-            }
+            "id": "cs-union",
+            "prompt": "Find `UNION ALL`.",
+            "expectCommand": "grep\\s+.*UNION\\s+ALL.*ctes\\.sql"
           },
           {
-            "id": "b-rm",
-            "prompt": "Delete `backup/old.log`.",
-            "expectFs": {
-              "kind": "fileMissing",
-              "path": "/home/student/sql-lab/backup/old.log"
-            }
-          },
-          {
-            "id": "b-mkdir-p",
-            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
-            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+            "id": "cs-mat",
+            "prompt": "Find `MATERIALIZED`.",
+            "expectCommand": "grep\\s+.*MATERIALIZED.*ctes\\.sql"
           }
         ]
       },
       {
-        "id": "core-read",
-        "title": "\ud83d\udd0d Lab C \u00b7 Read & search SQL Advanced notes",
-        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "id": "explain",
+        "title": "\ud83d\udd2c Lab 3 \u00b7 EXPLAIN plan",
+        "description": "## Goal\nFind scans + planning notes.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/sql-lab",
+          "scratchDir": "/home/student/sql-adv",
           "files": {
-            "schema.sql": "CREATE TABLE users (id INT PRIMARY KEY, name TEXT, email TEXT);\nCREATE INDEX idx_email ON users(email);\n-- TODO: add foreign key\n",
-            "queries.sql": "SELECT * FROM users WHERE name LIKE 'A%';\nSELECT COUNT(*) FROM users;\n-- FIXME: add join\n",
-            "seed.sql": "INSERT INTO users VALUES (1, 'Alice', 'a@x.com'), (2, 'Bob', 'b@x.com');\n"
+            "window-fns.sql": "-- Top 3 buyers per region using window functions\nSELECT region, customer_id, total_spent\nFROM (\n    SELECT\n        region,\n        customer_id,\n        SUM(total) AS total_spent,\n        ROW_NUMBER() OVER (PARTITION BY region ORDER BY SUM(total) DESC) AS rn\n    FROM orders\n    GROUP BY region, customer_id\n) t\nWHERE rn <= 3;\n\n-- Running total via SUM() OVER\nSELECT day, revenue,\n    SUM(revenue) OVER (ORDER BY day) AS running_total\nFROM daily_revenue;\n\n-- LAG / LEAD\nSELECT day, revenue,\n    LAG(revenue) OVER (ORDER BY day)  AS prev_day,\n    LEAD(revenue) OVER (ORDER BY day) AS next_day\nFROM daily_revenue;\n",
+            "ctes.sql": "-- Recursive CTE: org chart hierarchy\nWITH RECURSIVE org AS (\n    SELECT id, name, manager_id, 1 AS depth\n    FROM employees\n    WHERE manager_id IS NULL\n    UNION ALL\n    SELECT e.id, e.name, e.manager_id, o.depth + 1\n    FROM employees e JOIN org o ON e.manager_id = o.id\n)\nSELECT * FROM org ORDER BY depth, id;\n\n-- Materialised vs inlined CTE\nWITH active_users AS MATERIALIZED (\n    SELECT id FROM users WHERE last_seen > NOW() - INTERVAL '30 days'\n)\nSELECT COUNT(*) FROM active_users;\n",
+            "explain.txt": "Sort  (cost=2014.30..2014.55 rows=100 width=24)\n  Sort Key: total DESC\n  ->  HashAggregate  (cost=2010.00..2011.00 rows=100 width=24)\n        Group Key: customer_id\n        ->  Seq Scan on orders  (cost=0.00..1500.00 rows=50000 width=20)\n              Filter: (created_at > '2026-01-01')\n              Rows Removed by Filter: 950000\nPlanning Time: 0.234 ms\nExecution Time: 2480.123 ms   -- TODO: add index on created_at\n"
           }
         },
         "challenges": [
           {
-            "id": "c-cat",
-            "prompt": "Print `schema.sql` with `cat`.",
-            "expectCommand": "cat\\s+.*schema\\.sql"
+            "id": "ex-cat",
+            "prompt": "Print `explain.txt`.",
+            "expectCommand": "^cat\\s+.*explain\\.txt"
           },
           {
-            "id": "c-cat-n",
-            "prompt": "Print `schema.sql` WITH line numbers (`cat -n`).",
-            "expectCommand": "cat\\s+-n\\s+.*schema\\.sql"
+            "id": "ex-seq",
+            "prompt": "Find the Seq Scan.",
+            "expectCommand": "grep\\s+.*Seq\\s+Scan.*explain\\.txt"
           },
           {
-            "id": "c-head",
-            "prompt": "First 3 lines of `schema.sql` (`head -n 3`).",
-            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*schema\\.sql"
+            "id": "ex-cost",
+            "prompt": "Find every `cost=` line.",
+            "expectCommand": "grep\\s+.*cost=.*explain\\.txt"
           },
           {
-            "id": "c-tail",
-            "prompt": "Last 2 lines of `schema.sql` (`tail -n 2`).",
-            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*schema\\.sql"
+            "id": "ex-removed",
+            "prompt": "Find the `Rows Removed by Filter`.",
+            "expectCommand": "grep\\s+.*Rows\\s+Removed.*explain\\.txt"
           },
           {
-            "id": "c-wc",
-            "prompt": "Count lines of `schema.sql` (`wc -l`).",
-            "expectCommand": "wc\\s+-l\\s+.*schema\\.sql"
+            "id": "ex-exec",
+            "prompt": "Find the Execution Time.",
+            "expectCommand": "grep\\s+.*Execution\\s+Time.*explain\\.txt"
           },
           {
-            "id": "c-grep",
-            "prompt": "Find lines containing `SQL` in `schema.sql`.",
-            "expectCommand": "grep\\s+.*SQL.*schema\\.sql"
-          },
-          {
-            "id": "c-grep-i",
-            "prompt": "Case-insensitive search for `sql` recursively (`grep -ri`).",
-            "expectCommand": "grep\\s+-[ri]+\\s+"
-          },
-          {
-            "id": "c-grep-c",
-            "prompt": "Count matches of `SQL` in `schema.sql` with `grep -c`.",
-            "expectCommand": "grep\\s+-c\\s+SQL"
-          }
-        ]
-      },
-      {
-        "id": "core-pipe",
-        "title": "\u26a1 Lab D \u00b7 Pipe & transform SQL Advanced files",
-        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
-        "setup": {
-          "scratchDir": "/home/student/sql-lab",
-          "files": {
-            "schema.sql": "CREATE TABLE users (id INT PRIMARY KEY, name TEXT, email TEXT);\nCREATE INDEX idx_email ON users(email);\n-- TODO: add foreign key\n",
-            "queries.sql": "SELECT * FROM users WHERE name LIKE 'A%';\nSELECT COUNT(*) FROM users;\n-- FIXME: add join\n",
-            "seed.sql": "INSERT INTO users VALUES (1, 'Alice', 'a@x.com'), (2, 'Bob', 'b@x.com');\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "d-redirect",
-            "prompt": "Write \"SQL practice\" into `note.txt` in your scratch dir.",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/sql-lab/note.txt",
-              "matches": "SQL"
-            }
-          },
-          {
-            "id": "d-append",
-            "prompt": "Append a second line \"line two\" to that file (`>>`).",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/sql-lab/note.txt",
-              "matches": "line two"
-            }
-          },
-          {
-            "id": "d-pipe",
-            "prompt": "Pipe `cat schema.sql` into `grep SQL`.",
-            "expectCommand": "cat\\s+.*schema\\.sql\\s*\\|\\s*grep\\s+.*SQL"
-          },
-          {
-            "id": "d-sort",
-            "prompt": "Pipe `ls` through `sort -r`.",
-            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
-          },
-          {
-            "id": "d-uniq",
-            "prompt": "Pipe `cat schema.sql | sort | uniq` to dedupe lines.",
-            "expectCommand": "cat.*schema\\.sql.*\\|\\s*sort.*\\|\\s*uniq"
-          },
-          {
-            "id": "d-cut",
-            "prompt": "Cut the first field of any file using `cut -d`.",
-            "expectCommand": "cut\\s+-d"
-          },
-          {
-            "id": "d-tr",
-            "prompt": "Pipe `schema.sql` through `tr a-z A-Z` to uppercase it.",
-            "expectCommand": "cat.*schema\\.sql.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
-          },
-          {
-            "id": "d-sed",
-            "prompt": "Use `sed` to replace `SQL` with DONE in `schema.sql`.",
-            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/SQL/DONE"
-          },
-          {
-            "id": "d-awk",
-            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
-            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
-          },
-          {
-            "id": "d-tee",
-            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
-            "expectCommand": "ls.*\\|\\s*tee\\s+"
-          }
-        ]
-      },
-      {
-        "id": "core-sys",
-        "title": "\ud83d\udda5 Lab E \u00b7 SQL Advanced \u00b7 system & tooling tour",
-        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
-        "setup": {
-          "scratchDir": "/home/student/sql-lab",
-          "files": {
-            "schema.sql": "CREATE TABLE users (id INT PRIMARY KEY, name TEXT, email TEXT);\nCREATE INDEX idx_email ON users(email);\n-- TODO: add foreign key\n",
-            "queries.sql": "SELECT * FROM users WHERE name LIKE 'A%';\nSELECT COUNT(*) FROM users;\n-- FIXME: add join\n",
-            "seed.sql": "INSERT INTO users VALUES (1, 'Alice', 'a@x.com'), (2, 'Bob', 'b@x.com');\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "e-ps",
-            "prompt": "List processes with `ps`.",
-            "expectCommand": "^ps(\\s.*)?$"
-          },
-          {
-            "id": "e-df",
-            "prompt": "Disk usage with `df`.",
-            "expectCommand": "^df(\\s.*)?$"
-          },
-          {
-            "id": "e-du",
-            "prompt": "Disk usage of `/home/student/sql-lab` (`du`).",
-            "expectCommand": "du\\s+.*\\/home\\/student\\/sql-lab"
-          },
-          {
-            "id": "e-free",
-            "prompt": "Memory with `free`.",
-            "expectCommand": "^free(\\s.*)?$"
-          },
-          {
-            "id": "e-uptime",
-            "prompt": "Show uptime.",
-            "expectCommand": "^uptime$"
-          },
-          {
-            "id": "e-date",
-            "prompt": "Current date.",
-            "expectCommand": "^date$"
-          },
-          {
-            "id": "e-id",
-            "prompt": "Your user id (`id`).",
-            "expectCommand": "^id$"
-          },
-          {
-            "id": "e-uname",
-            "prompt": "Kernel info (`uname -a`).",
-            "expectCommand": "^uname\\s+-a"
-          },
-          {
-            "id": "e-chmod",
-            "prompt": "Chmod `schema.sql` to 644.",
-            "expectCommand": "chmod\\s+644\\s+.*schema\\.sql"
-          },
-          {
-            "id": "e-tar",
-            "prompt": "Create a tar.gz of `/home/student/sql-lab` called `bundle.tgz`.",
-            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
-          },
-          {
-            "id": "e-curl",
-            "prompt": "Run `curl https://example.com`.",
-            "expectCommand": "^curl\\s+https?:"
-          },
-          {
-            "id": "e-ssh",
-            "prompt": "Run `ssh user@host` (simulated).",
-            "expectCommand": "^ssh\\s+\\S+@\\S+"
-          },
-          {
-            "id": "e-find",
-            "prompt": "Find files named `*.sql` under your scratch dir.",
-            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.sql"
-          },
-          {
-            "id": "e-history",
-            "prompt": "Show your command history.",
-            "expectCommand": "^history$"
-          },
-          {
-            "id": "e-which",
-            "prompt": "Find which `grep` you would run.",
-            "expectCommand": "^which\\s+grep"
-          },
-          {
-            "id": "e-man",
-            "prompt": "Open the manual for `find`.",
-            "expectCommand": "^man\\s+find"
-          },
-          {
-            "id": "e-export",
-            "prompt": "Export an env var (`export TOPIC=demo`).",
-            "expectCommand": "^export\\s+TOPIC=",
-            "expectFs": {
-              "kind": "envHas",
-              "name": "TOPIC"
-            }
-          },
-          {
-            "id": "e-echo-var",
-            "prompt": "Echo the TOPIC env var.",
-            "expectCommand": "^echo\\s+\\$TOPIC"
-          },
-          {
-            "id": "e-alias",
-            "prompt": "List aliases.",
-            "expectCommand": "^alias$"
+            "id": "ex-todo",
+            "prompt": "Find the TODO suggesting an index.",
+            "expectCommand": "grep\\s+.*TODO.*explain\\.txt"
           }
         ]
       }

@@ -45,8 +45,11 @@ KNOWN_FOLDERS = [
     "cloud-devops",
     "aws",
     "ai",
-    # phase 11+ will append: 'scaling', 'security', 'system-design',
-    # 'finance', 'advanced'.
+    "scaling",
+    "security",
+    "system-design",
+    "finance",
+    "advanced",
 ]
 
 

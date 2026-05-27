@@ -480,369 +480,172 @@
     ]
   },
   "practice": {
-    "intro": "Practise the universal command-line skills with files themed for Kafka. Your scratch directory is pre-seeded with kafka sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Kafka.  Type `help` in the terminal to list all ~80 commands.",
+    "intro": "Kafka: topics, partitions, replication, producers with acks=all, consumer groups with manual commits.  Inspect a broker config + producer/consumer code + topic catalogue.",
     "labs": [
       {
-        "id": "core-nav",
-        "title": "\ud83e\udded Lab A \u00b7 Find your way around the  scratch dir",
-        "description": "## Goal\nLearn the core navigation commands while exploring the  scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "id": "broker-config",
+        "title": "\ud83d\udef0 Lab 1 \u00b7 Broker config",
+        "description": "## Goal\nGrep partitions, replication, retention.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/scratch",
+          "scratchDir": "/home/student/kafka-lab",
           "files": {
-            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
-            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
-            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+            "server.properties": "broker.id=0\nlisteners=PLAINTEXT://0.0.0.0:9092\nlog.dirs=/var/lib/kafka/data\nnum.partitions=3\ndefault.replication.factor=3\nmin.insync.replicas=2\nlog.retention.hours=168\nlog.segment.bytes=1073741824\nauto.create.topics.enable=false\n",
+            "producer.py": "from kafka import KafkaProducer\nimport json\n\nproducer = KafkaProducer(\n    bootstrap_servers='localhost:9092',\n    acks='all',                              # wait for all in-sync replicas\n    enable_idempotence=True,                 # exactly-once-ish per producer\n    value_serializer=lambda v: json.dumps(v).encode(),\n    compression_type='lz4',\n)\nproducer.send('orders', key=b'42', value={'id': 42, 'total': 100})\nproducer.flush()\n",
+            "consumer.py": "from kafka import KafkaConsumer\nimport json\n\nconsumer = KafkaConsumer(\n    'orders',\n    bootstrap_servers='localhost:9092',\n    group_id='order-processor',              # consumer group\n    enable_auto_commit=False,                # manual commit for reliability\n    auto_offset_reset='earliest',\n    value_deserializer=lambda b: json.loads(b.decode()),\n)\nfor msg in consumer:\n    process(msg.value)\n    consumer.commit()\n",
+            "topics.txt": "orders          partitions=12  replication=3  cleanup.policy=delete  retention.ms=604800000\nuser-events     partitions=24  replication=3  cleanup.policy=delete  retention.ms=86400000\naudit-log       partitions=6   replication=3  cleanup.policy=compact min.compaction.lag.ms=86400000\n"
           }
         },
         "challenges": [
           {
-            "id": "a-pwd",
-            "prompt": "Print the current directory.",
-            "expectCommand": "^pwd$"
-          },
-          {
-            "id": "a-cd",
-            "prompt": "Go to your scratch dir `/home/student/scratch`.",
+            "id": "kb-cd",
+            "prompt": "Move into the Kafka lab at `/home/student/kafka-lab`.",
             "expectFs": {
               "kind": "cwd",
-              "path": "/home/student/scratch"
+              "path": "/home/student/kafka-lab"
             }
           },
           {
-            "id": "a-ls",
-            "prompt": "List the files there (`ls`).",
-            "expectCommand": "^ls(\\s.*)?$"
+            "id": "kb-cat",
+            "prompt": "Print `server.properties`.",
+            "expectCommand": "^cat\\s+.*server\\.properties"
           },
           {
-            "id": "a-ls-l",
-            "prompt": "Long listing (`ls -l`).",
-            "expectCommand": "ls\\s+-l"
+            "id": "kb-parts",
+            "prompt": "Find the `num.partitions` default.",
+            "expectCommand": "grep\\s+.*num\\.partitions.*server\\.properties"
           },
           {
-            "id": "a-tree",
-            "prompt": "Show a tree view of the current directory.",
-            "expectCommand": "^tree(\\s.*)?$"
+            "id": "kb-repl",
+            "prompt": "Find the `default.replication.factor`.",
+            "expectCommand": "grep\\s+.*replication\\.factor.*server\\.properties"
           },
           {
-            "id": "a-stat",
-            "prompt": "Run `stat` on `README.md`.",
-            "expectCommand": "stat\\s+.*README\\.md"
+            "id": "kb-isr",
+            "prompt": "Find the `min.insync.replicas` setting.",
+            "expectCommand": "grep\\s+.*min\\.insync\\.replicas.*server\\.properties"
           },
           {
-            "id": "a-file",
-            "prompt": "Identify the type of `README.md` with `file`.",
-            "expectCommand": "^file\\s+.*README\\.md"
+            "id": "kb-retention",
+            "prompt": "Find the `log.retention.hours` setting.",
+            "expectCommand": "grep\\s+.*log\\.retention\\.hours.*server\\.properties"
           }
         ]
       },
       {
-        "id": "core-files",
-        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
-        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "id": "producer",
+        "title": "\ud83d\udce4 Lab 2 \u00b7 Producer",
+        "description": "## Goal\nGrep acks, idempotence, key.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/scratch",
+          "scratchDir": "/home/student/kafka-lab",
           "files": {
-            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
-            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
-            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+            "server.properties": "broker.id=0\nlisteners=PLAINTEXT://0.0.0.0:9092\nlog.dirs=/var/lib/kafka/data\nnum.partitions=3\ndefault.replication.factor=3\nmin.insync.replicas=2\nlog.retention.hours=168\nlog.segment.bytes=1073741824\nauto.create.topics.enable=false\n",
+            "producer.py": "from kafka import KafkaProducer\nimport json\n\nproducer = KafkaProducer(\n    bootstrap_servers='localhost:9092',\n    acks='all',                              # wait for all in-sync replicas\n    enable_idempotence=True,                 # exactly-once-ish per producer\n    value_serializer=lambda v: json.dumps(v).encode(),\n    compression_type='lz4',\n)\nproducer.send('orders', key=b'42', value={'id': 42, 'total': 100})\nproducer.flush()\n",
+            "consumer.py": "from kafka import KafkaConsumer\nimport json\n\nconsumer = KafkaConsumer(\n    'orders',\n    bootstrap_servers='localhost:9092',\n    group_id='order-processor',              # consumer group\n    enable_auto_commit=False,                # manual commit for reliability\n    auto_offset_reset='earliest',\n    value_deserializer=lambda b: json.loads(b.decode()),\n)\nfor msg in consumer:\n    process(msg.value)\n    consumer.commit()\n",
+            "topics.txt": "orders          partitions=12  replication=3  cleanup.policy=delete  retention.ms=604800000\nuser-events     partitions=24  replication=3  cleanup.policy=delete  retention.ms=86400000\naudit-log       partitions=6   replication=3  cleanup.policy=compact min.compaction.lag.ms=86400000\n"
           }
         },
         "challenges": [
           {
-            "id": "b-mkdir",
-            "prompt": "Create a directory called `backup` inside `/home/student/scratch`.",
-            "expectFs": {
-              "kind": "dirExists",
-              "path": "/home/student/scratch/backup"
-            }
+            "id": "kp-cat",
+            "prompt": "Print `producer.py`.",
+            "expectCommand": "^cat\\s+.*producer\\.py"
           },
           {
-            "id": "b-touch",
-            "prompt": "Create an empty file `backup/log.txt`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/scratch/backup/log.txt"
-            }
+            "id": "kp-acks",
+            "prompt": "Find the `acks=` setting.",
+            "expectCommand": "grep\\s+.*acks=.*producer\\.py"
           },
           {
-            "id": "b-cp",
-            "prompt": "Copy `README.md` to `backup/README.md.bak`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/scratch/backup/README.md.bak"
-            }
+            "id": "kp-idem",
+            "prompt": "Find the `enable_idempotence=True` setting.",
+            "expectCommand": "grep\\s+.*enable_idempotence.*producer\\.py"
           },
           {
-            "id": "b-mv",
-            "prompt": "Rename `backup/log.txt` to `backup/old.log`.",
-            "expectFs": {
-              "kind": "and",
-              "checks": [
-                {
-                  "kind": "fileExists",
-                  "path": "/home/student/scratch/backup/old.log"
-                },
-                {
-                  "kind": "fileMissing",
-                  "path": "/home/student/scratch/backup/log.txt"
-                }
-              ]
-            }
+            "id": "kp-key",
+            "prompt": "Find the `key=` parameter on `.send(`.",
+            "expectCommand": "grep\\s+.*\\bkey=b.*producer\\.py"
           },
           {
-            "id": "b-rm",
-            "prompt": "Delete `backup/old.log`.",
-            "expectFs": {
-              "kind": "fileMissing",
-              "path": "/home/student/scratch/backup/old.log"
-            }
-          },
-          {
-            "id": "b-mkdir-p",
-            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
-            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+            "id": "kp-compress",
+            "prompt": "Find the `compression_type` setting.",
+            "expectCommand": "grep\\s+.*compression_type.*producer\\.py"
           }
         ]
       },
       {
-        "id": "core-read",
-        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Kafka notes",
-        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "id": "consumer",
+        "title": "\ud83d\udce5 Lab 3 \u00b7 Consumer group",
+        "description": "## Goal\nGrep group_id, manual commit, offset reset.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/scratch",
+          "scratchDir": "/home/student/kafka-lab",
           "files": {
-            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
-            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
-            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+            "server.properties": "broker.id=0\nlisteners=PLAINTEXT://0.0.0.0:9092\nlog.dirs=/var/lib/kafka/data\nnum.partitions=3\ndefault.replication.factor=3\nmin.insync.replicas=2\nlog.retention.hours=168\nlog.segment.bytes=1073741824\nauto.create.topics.enable=false\n",
+            "producer.py": "from kafka import KafkaProducer\nimport json\n\nproducer = KafkaProducer(\n    bootstrap_servers='localhost:9092',\n    acks='all',                              # wait for all in-sync replicas\n    enable_idempotence=True,                 # exactly-once-ish per producer\n    value_serializer=lambda v: json.dumps(v).encode(),\n    compression_type='lz4',\n)\nproducer.send('orders', key=b'42', value={'id': 42, 'total': 100})\nproducer.flush()\n",
+            "consumer.py": "from kafka import KafkaConsumer\nimport json\n\nconsumer = KafkaConsumer(\n    'orders',\n    bootstrap_servers='localhost:9092',\n    group_id='order-processor',              # consumer group\n    enable_auto_commit=False,                # manual commit for reliability\n    auto_offset_reset='earliest',\n    value_deserializer=lambda b: json.loads(b.decode()),\n)\nfor msg in consumer:\n    process(msg.value)\n    consumer.commit()\n",
+            "topics.txt": "orders          partitions=12  replication=3  cleanup.policy=delete  retention.ms=604800000\nuser-events     partitions=24  replication=3  cleanup.policy=delete  retention.ms=86400000\naudit-log       partitions=6   replication=3  cleanup.policy=compact min.compaction.lag.ms=86400000\n"
           }
         },
         "challenges": [
           {
-            "id": "c-cat",
-            "prompt": "Print `README.md` with `cat`.",
-            "expectCommand": "cat\\s+.*README\\.md"
+            "id": "kc-cat",
+            "prompt": "Print `consumer.py`.",
+            "expectCommand": "^cat\\s+.*consumer\\.py"
           },
           {
-            "id": "c-cat-n",
-            "prompt": "Print `README.md` WITH line numbers (`cat -n`).",
-            "expectCommand": "cat\\s+-n\\s+.*README\\.md"
+            "id": "kc-group",
+            "prompt": "Find the `group_id=` setting.",
+            "expectCommand": "grep\\s+.*group_id.*consumer\\.py"
           },
           {
-            "id": "c-head",
-            "prompt": "First 3 lines of `README.md` (`head -n 3`).",
-            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*README\\.md"
+            "id": "kc-commit",
+            "prompt": "Find the `enable_auto_commit=` setting.",
+            "expectCommand": "grep\\s+.*enable_auto_commit.*consumer\\.py"
           },
           {
-            "id": "c-tail",
-            "prompt": "Last 2 lines of `README.md` (`tail -n 2`).",
-            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*README\\.md"
+            "id": "kc-reset",
+            "prompt": "Find the `auto_offset_reset=` setting.",
+            "expectCommand": "grep\\s+.*auto_offset_reset.*consumer\\.py"
           },
           {
-            "id": "c-wc",
-            "prompt": "Count lines of `README.md` (`wc -l`).",
-            "expectCommand": "wc\\s+-l\\s+.*README\\.md"
-          },
-          {
-            "id": "c-grep",
-            "prompt": "Find lines containing `Kafka` in `README.md`.",
-            "expectCommand": "grep\\s+.*Kafka.*README\\.md"
-          },
-          {
-            "id": "c-grep-i",
-            "prompt": "Case-insensitive search for `kafka` recursively (`grep -ri`).",
-            "expectCommand": "grep\\s+-[ri]+\\s+"
-          },
-          {
-            "id": "c-grep-c",
-            "prompt": "Count matches of `Kafka` in `README.md` with `grep -c`.",
-            "expectCommand": "grep\\s+-c\\s+Kafka"
+            "id": "kc-commit-call",
+            "prompt": "Find the `consumer.commit()` call.",
+            "expectCommand": "grep\\s+.*consumer\\.commit.*consumer\\.py"
           }
         ]
       },
       {
-        "id": "core-pipe",
-        "title": "\u26a1 Lab D \u00b7 Pipe & transform Kafka files",
-        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "id": "topics",
+        "title": "\ud83d\udcdc Lab 4 \u00b7 Topic catalogue",
+        "description": "## Goal\nGrep partition counts + cleanup policies.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/scratch",
+          "scratchDir": "/home/student/kafka-lab",
           "files": {
-            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
-            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
-            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+            "server.properties": "broker.id=0\nlisteners=PLAINTEXT://0.0.0.0:9092\nlog.dirs=/var/lib/kafka/data\nnum.partitions=3\ndefault.replication.factor=3\nmin.insync.replicas=2\nlog.retention.hours=168\nlog.segment.bytes=1073741824\nauto.create.topics.enable=false\n",
+            "producer.py": "from kafka import KafkaProducer\nimport json\n\nproducer = KafkaProducer(\n    bootstrap_servers='localhost:9092',\n    acks='all',                              # wait for all in-sync replicas\n    enable_idempotence=True,                 # exactly-once-ish per producer\n    value_serializer=lambda v: json.dumps(v).encode(),\n    compression_type='lz4',\n)\nproducer.send('orders', key=b'42', value={'id': 42, 'total': 100})\nproducer.flush()\n",
+            "consumer.py": "from kafka import KafkaConsumer\nimport json\n\nconsumer = KafkaConsumer(\n    'orders',\n    bootstrap_servers='localhost:9092',\n    group_id='order-processor',              # consumer group\n    enable_auto_commit=False,                # manual commit for reliability\n    auto_offset_reset='earliest',\n    value_deserializer=lambda b: json.loads(b.decode()),\n)\nfor msg in consumer:\n    process(msg.value)\n    consumer.commit()\n",
+            "topics.txt": "orders          partitions=12  replication=3  cleanup.policy=delete  retention.ms=604800000\nuser-events     partitions=24  replication=3  cleanup.policy=delete  retention.ms=86400000\naudit-log       partitions=6   replication=3  cleanup.policy=compact min.compaction.lag.ms=86400000\n"
           }
         },
         "challenges": [
           {
-            "id": "d-redirect",
-            "prompt": "Write \" practice\" into `note.txt` in your scratch dir.",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/scratch/note.txt",
-              "matches": "practice"
-            }
+            "id": "kt-cat",
+            "prompt": "Print `topics.txt`.",
+            "expectCommand": "^cat\\s+.*topics\\.txt"
           },
           {
-            "id": "d-append",
-            "prompt": "Append a second line \"line two\" to that file (`>>`).",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/scratch/note.txt",
-              "matches": "line two"
-            }
+            "id": "kt-compact",
+            "prompt": "Find topics with `cleanup.policy=compact`.",
+            "expectCommand": "grep\\s+.*cleanup\\.policy=compact.*topics\\.txt"
           },
           {
-            "id": "d-pipe",
-            "prompt": "Pipe `cat README.md` into `grep Kafka`.",
-            "expectCommand": "cat\\s+.*README\\.md\\s*\\|\\s*grep\\s+.*Kafka"
+            "id": "kt-delete",
+            "prompt": "Find topics with `cleanup.policy=delete`.",
+            "expectCommand": "grep\\s+.*cleanup\\.policy=delete.*topics\\.txt"
           },
           {
-            "id": "d-sort",
-            "prompt": "Pipe `ls` through `sort -r`.",
-            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
-          },
-          {
-            "id": "d-uniq",
-            "prompt": "Pipe `cat README.md | sort | uniq` to dedupe lines.",
-            "expectCommand": "cat.*README\\.md.*\\|\\s*sort.*\\|\\s*uniq"
-          },
-          {
-            "id": "d-cut",
-            "prompt": "Cut the first field of any file using `cut -d`.",
-            "expectCommand": "cut\\s+-d"
-          },
-          {
-            "id": "d-tr",
-            "prompt": "Pipe `README.md` through `tr a-z A-Z` to uppercase it.",
-            "expectCommand": "cat.*README\\.md.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
-          },
-          {
-            "id": "d-sed",
-            "prompt": "Use `sed` to replace `Kafka` with DONE in `README.md`.",
-            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Kafka/DONE"
-          },
-          {
-            "id": "d-awk",
-            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
-            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
-          },
-          {
-            "id": "d-tee",
-            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
-            "expectCommand": "ls.*\\|\\s*tee\\s+"
-          }
-        ]
-      },
-      {
-        "id": "core-sys",
-        "title": "\ud83d\udda5 Lab E \u00b7 Kafka \u00b7 system & tooling tour",
-        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
-        "setup": {
-          "scratchDir": "/home/student/scratch",
-          "files": {
-            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
-            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
-            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "e-ps",
-            "prompt": "List processes with `ps`.",
-            "expectCommand": "^ps(\\s.*)?$"
-          },
-          {
-            "id": "e-df",
-            "prompt": "Disk usage with `df`.",
-            "expectCommand": "^df(\\s.*)?$"
-          },
-          {
-            "id": "e-du",
-            "prompt": "Disk usage of `/home/student/scratch` (`du`).",
-            "expectCommand": "du\\s+.*\\/home\\/student\\/scratch"
-          },
-          {
-            "id": "e-free",
-            "prompt": "Memory with `free`.",
-            "expectCommand": "^free(\\s.*)?$"
-          },
-          {
-            "id": "e-uptime",
-            "prompt": "Show uptime.",
-            "expectCommand": "^uptime$"
-          },
-          {
-            "id": "e-date",
-            "prompt": "Current date.",
-            "expectCommand": "^date$"
-          },
-          {
-            "id": "e-id",
-            "prompt": "Your user id (`id`).",
-            "expectCommand": "^id$"
-          },
-          {
-            "id": "e-uname",
-            "prompt": "Kernel info (`uname -a`).",
-            "expectCommand": "^uname\\s+-a"
-          },
-          {
-            "id": "e-chmod",
-            "prompt": "Chmod `README.md` to 644.",
-            "expectCommand": "chmod\\s+644\\s+.*README\\.md"
-          },
-          {
-            "id": "e-tar",
-            "prompt": "Create a tar.gz of `/home/student/scratch` called `bundle.tgz`.",
-            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
-          },
-          {
-            "id": "e-curl",
-            "prompt": "Run `curl https://example.com`.",
-            "expectCommand": "^curl\\s+https?:"
-          },
-          {
-            "id": "e-ssh",
-            "prompt": "Run `ssh user@host` (simulated).",
-            "expectCommand": "^ssh\\s+\\S+@\\S+"
-          },
-          {
-            "id": "e-find",
-            "prompt": "Find files named `*.txt` under your scratch dir.",
-            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.txt"
-          },
-          {
-            "id": "e-history",
-            "prompt": "Show your command history.",
-            "expectCommand": "^history$"
-          },
-          {
-            "id": "e-which",
-            "prompt": "Find which `grep` you would run.",
-            "expectCommand": "^which\\s+grep"
-          },
-          {
-            "id": "e-man",
-            "prompt": "Open the manual for `find`.",
-            "expectCommand": "^man\\s+find"
-          },
-          {
-            "id": "e-export",
-            "prompt": "Export an env var (`export TOPIC=demo`).",
-            "expectCommand": "^export\\s+TOPIC=",
-            "expectFs": {
-              "kind": "envHas",
-              "name": "TOPIC"
-            }
-          },
-          {
-            "id": "e-echo-var",
-            "prompt": "Echo the TOPIC env var.",
-            "expectCommand": "^echo\\s+\\$TOPIC"
-          },
-          {
-            "id": "e-alias",
-            "prompt": "List aliases.",
-            "expectCommand": "^alias$"
+            "id": "kt-retention",
+            "prompt": "Find every `retention.ms=` value.",
+            "expectCommand": "grep\\s+.*retention\\.ms=.*topics\\.txt"
           }
         ]
       }

@@ -448,369 +448,181 @@
     "hints": []
   },
   "practice": {
-    "intro": "Practise the universal command-line skills with files themed for Caching. Your scratch directory is pre-seeded with caching sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for Caching.  Type `help` in the terminal to list all ~80 commands.",
+    "intro": "Caching speeds up reads by 100-1000x.  Inspect a Redis config (LRU + maxmemory + TTL), a Python cache-aside implementation, the common patterns, and a hit-rate log.",
     "labs": [
       {
-        "id": "core-nav",
-        "title": "\ud83e\udded Lab A \u00b7 Find your way around the  scratch dir",
-        "description": "## Goal\nLearn the core navigation commands while exploring the  scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "id": "redis-config",
+        "title": "\ud83d\uddc4 Lab 1 \u00b7 Redis cache config",
+        "description": "## Goal\nGrep maxmemory, eviction, persistence.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/scratch",
+          "scratchDir": "/home/student/cache-lab",
           "files": {
-            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
-            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
-            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+            "redis.conf": "# Redis cache config\nmaxmemory 4gb\nmaxmemory-policy allkeys-lru\nappendonly no                   # cache, not source of truth\nsave \"\"                         # disable RDB snapshots\ntimeout 300\ntcp-keepalive 60\n",
+            "cache.py": "import redis, json\nr = redis.Redis(host='localhost', port=6379)\n\ndef get_user(uid):\n    key = f'user:{uid}'\n    cached = r.get(key)\n    if cached:\n        return json.loads(cached)\n    user = db.fetch_user(uid)             # slow path\n    r.setex(key, 300, json.dumps(user))   # TTL 5 min\n    return user\n\ndef invalidate(uid):\n    r.delete(f'user:{uid}')\n",
+            "patterns.md": "# Caching patterns\n- cache-aside: app reads, on miss fetches + writes back\n- write-through: writes go to cache and DB together\n- write-back: writes go to cache, async flush to DB (risk on crash)\n- read-through: cache reads through to DB on miss\n- stale-while-revalidate: serve stale + refresh in background\nTODO: cache stampede mitigation (locking / probabilistic refresh)\n",
+            "hit-rate.log": "minute=0 hits=850 misses=150 hit_rate=0.85\nminute=1 hits=920 misses=80  hit_rate=0.92\nminute=2 hits=400 misses=600 hit_rate=0.40   COLD CACHE\nminute=3 hits=900 misses=100 hit_rate=0.90\n"
           }
         },
         "challenges": [
           {
-            "id": "a-pwd",
-            "prompt": "Print the current directory.",
-            "expectCommand": "^pwd$"
-          },
-          {
-            "id": "a-cd",
-            "prompt": "Go to your scratch dir `/home/student/scratch`.",
+            "id": "ca-cd",
+            "prompt": "Move into the cache lab at `/home/student/cache-lab`.",
             "expectFs": {
               "kind": "cwd",
-              "path": "/home/student/scratch"
+              "path": "/home/student/cache-lab"
             }
           },
           {
-            "id": "a-ls",
-            "prompt": "List the files there (`ls`).",
-            "expectCommand": "^ls(\\s.*)?$"
+            "id": "ca-cat",
+            "prompt": "Print `redis.conf`.",
+            "expectCommand": "^cat\\s+.*redis\\.conf"
           },
           {
-            "id": "a-ls-l",
-            "prompt": "Long listing (`ls -l`).",
-            "expectCommand": "ls\\s+-l"
+            "id": "ca-mem",
+            "prompt": "Find the `maxmemory` setting.",
+            "expectCommand": "grep\\s+.*\\bmaxmemory\\b.*redis\\.conf"
           },
           {
-            "id": "a-tree",
-            "prompt": "Show a tree view of the current directory.",
-            "expectCommand": "^tree(\\s.*)?$"
+            "id": "ca-policy",
+            "prompt": "Find the eviction policy (`maxmemory-policy`).",
+            "expectCommand": "grep\\s+.*maxmemory-policy.*redis\\.conf"
           },
           {
-            "id": "a-stat",
-            "prompt": "Run `stat` on `README.md`.",
-            "expectCommand": "stat\\s+.*README\\.md"
+            "id": "ca-lru",
+            "prompt": "Find every `lru` mention.",
+            "expectCommand": "grep\\s+.*\\blru\\b.*redis\\.conf"
           },
           {
-            "id": "a-file",
-            "prompt": "Identify the type of `README.md` with `file`.",
-            "expectCommand": "^file\\s+.*README\\.md"
+            "id": "ca-aof",
+            "prompt": "Find the `appendonly` setting (AOF persistence).",
+            "expectCommand": "grep\\s+.*appendonly.*redis\\.conf"
           }
         ]
       },
       {
-        "id": "core-files",
-        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
-        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "id": "cache-aside",
+        "title": "\ud83d\udd01 Lab 2 \u00b7 Cache-aside implementation",
+        "description": "## Goal\nGrep get/set/delete + TTL.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/scratch",
+          "scratchDir": "/home/student/cache-lab",
           "files": {
-            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
-            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
-            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+            "redis.conf": "# Redis cache config\nmaxmemory 4gb\nmaxmemory-policy allkeys-lru\nappendonly no                   # cache, not source of truth\nsave \"\"                         # disable RDB snapshots\ntimeout 300\ntcp-keepalive 60\n",
+            "cache.py": "import redis, json\nr = redis.Redis(host='localhost', port=6379)\n\ndef get_user(uid):\n    key = f'user:{uid}'\n    cached = r.get(key)\n    if cached:\n        return json.loads(cached)\n    user = db.fetch_user(uid)             # slow path\n    r.setex(key, 300, json.dumps(user))   # TTL 5 min\n    return user\n\ndef invalidate(uid):\n    r.delete(f'user:{uid}')\n",
+            "patterns.md": "# Caching patterns\n- cache-aside: app reads, on miss fetches + writes back\n- write-through: writes go to cache and DB together\n- write-back: writes go to cache, async flush to DB (risk on crash)\n- read-through: cache reads through to DB on miss\n- stale-while-revalidate: serve stale + refresh in background\nTODO: cache stampede mitigation (locking / probabilistic refresh)\n",
+            "hit-rate.log": "minute=0 hits=850 misses=150 hit_rate=0.85\nminute=1 hits=920 misses=80  hit_rate=0.92\nminute=2 hits=400 misses=600 hit_rate=0.40   COLD CACHE\nminute=3 hits=900 misses=100 hit_rate=0.90\n"
           }
         },
         "challenges": [
           {
-            "id": "b-mkdir",
-            "prompt": "Create a directory called `backup` inside `/home/student/scratch`.",
-            "expectFs": {
-              "kind": "dirExists",
-              "path": "/home/student/scratch/backup"
-            }
+            "id": "cs-cat",
+            "prompt": "Print `cache.py`.",
+            "expectCommand": "^cat\\s+.*cache\\.py"
           },
           {
-            "id": "b-touch",
-            "prompt": "Create an empty file `backup/log.txt`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/scratch/backup/log.txt"
-            }
+            "id": "cs-get",
+            "prompt": "Find the `r.get(` call.",
+            "expectCommand": "grep\\s+.*r\\.get\\(.*cache\\.py"
           },
           {
-            "id": "b-cp",
-            "prompt": "Copy `README.md` to `backup/README.md.bak`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/scratch/backup/README.md.bak"
-            }
+            "id": "cs-setex",
+            "prompt": "Find the `setex(` (set + TTL) call.",
+            "expectCommand": "grep\\s+.*setex\\(.*cache\\.py"
           },
           {
-            "id": "b-mv",
-            "prompt": "Rename `backup/log.txt` to `backup/old.log`.",
-            "expectFs": {
-              "kind": "and",
-              "checks": [
-                {
-                  "kind": "fileExists",
-                  "path": "/home/student/scratch/backup/old.log"
-                },
-                {
-                  "kind": "fileMissing",
-                  "path": "/home/student/scratch/backup/log.txt"
-                }
-              ]
-            }
+            "id": "cs-delete",
+            "prompt": "Find the `r.delete(` (invalidation) call.",
+            "expectCommand": "grep\\s+.*r\\.delete\\(.*cache\\.py"
           },
           {
-            "id": "b-rm",
-            "prompt": "Delete `backup/old.log`.",
-            "expectFs": {
-              "kind": "fileMissing",
-              "path": "/home/student/scratch/backup/old.log"
-            }
-          },
-          {
-            "id": "b-mkdir-p",
-            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
-            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+            "id": "cs-key",
+            "prompt": "Find the cache-key format `user:{uid}`.",
+            "expectCommand": "grep\\s+.*user:.*cache\\.py"
           }
         ]
       },
       {
-        "id": "core-read",
-        "title": "\ud83d\udd0d Lab C \u00b7 Read & search Caching notes",
-        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "id": "patterns",
+        "title": "\ud83d\udcda Lab 3 \u00b7 Caching patterns",
+        "description": "## Goal\nGrep the 5 cache patterns.\n\n**Commands:** `cat`, `grep`, `echo >>`",
         "setup": {
-          "scratchDir": "/home/student/scratch",
+          "scratchDir": "/home/student/cache-lab",
           "files": {
-            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
-            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
-            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+            "redis.conf": "# Redis cache config\nmaxmemory 4gb\nmaxmemory-policy allkeys-lru\nappendonly no                   # cache, not source of truth\nsave \"\"                         # disable RDB snapshots\ntimeout 300\ntcp-keepalive 60\n",
+            "cache.py": "import redis, json\nr = redis.Redis(host='localhost', port=6379)\n\ndef get_user(uid):\n    key = f'user:{uid}'\n    cached = r.get(key)\n    if cached:\n        return json.loads(cached)\n    user = db.fetch_user(uid)             # slow path\n    r.setex(key, 300, json.dumps(user))   # TTL 5 min\n    return user\n\ndef invalidate(uid):\n    r.delete(f'user:{uid}')\n",
+            "patterns.md": "# Caching patterns\n- cache-aside: app reads, on miss fetches + writes back\n- write-through: writes go to cache and DB together\n- write-back: writes go to cache, async flush to DB (risk on crash)\n- read-through: cache reads through to DB on miss\n- stale-while-revalidate: serve stale + refresh in background\nTODO: cache stampede mitigation (locking / probabilistic refresh)\n",
+            "hit-rate.log": "minute=0 hits=850 misses=150 hit_rate=0.85\nminute=1 hits=920 misses=80  hit_rate=0.92\nminute=2 hits=400 misses=600 hit_rate=0.40   COLD CACHE\nminute=3 hits=900 misses=100 hit_rate=0.90\n"
           }
         },
         "challenges": [
           {
-            "id": "c-cat",
-            "prompt": "Print `README.md` with `cat`.",
-            "expectCommand": "cat\\s+.*README\\.md"
+            "id": "pt-cat",
+            "prompt": "Print `patterns.md`.",
+            "expectCommand": "^cat\\s+.*patterns\\.md"
           },
           {
-            "id": "c-cat-n",
-            "prompt": "Print `README.md` WITH line numbers (`cat -n`).",
-            "expectCommand": "cat\\s+-n\\s+.*README\\.md"
+            "id": "pt-aside",
+            "prompt": "Find the cache-aside line.",
+            "expectCommand": "grep\\s+.*cache-aside.*patterns\\.md"
           },
           {
-            "id": "c-head",
-            "prompt": "First 3 lines of `README.md` (`head -n 3`).",
-            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*README\\.md"
+            "id": "pt-through",
+            "prompt": "Find the write-through line.",
+            "expectCommand": "grep\\s+.*write-through.*patterns\\.md"
           },
           {
-            "id": "c-tail",
-            "prompt": "Last 2 lines of `README.md` (`tail -n 2`).",
-            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*README\\.md"
+            "id": "pt-back",
+            "prompt": "Find the write-back line.",
+            "expectCommand": "grep\\s+.*write-back.*patterns\\.md"
           },
           {
-            "id": "c-wc",
-            "prompt": "Count lines of `README.md` (`wc -l`).",
-            "expectCommand": "wc\\s+-l\\s+.*README\\.md"
+            "id": "pt-swr",
+            "prompt": "Find the stale-while-revalidate line.",
+            "expectCommand": "grep\\s+.*stale-while-revalidate.*patterns\\.md"
           },
           {
-            "id": "c-grep",
-            "prompt": "Find lines containing `Caching` in `README.md`.",
-            "expectCommand": "grep\\s+.*Caching.*README\\.md"
-          },
-          {
-            "id": "c-grep-i",
-            "prompt": "Case-insensitive search for `caching` recursively (`grep -ri`).",
-            "expectCommand": "grep\\s+-[ri]+\\s+"
-          },
-          {
-            "id": "c-grep-c",
-            "prompt": "Count matches of `Caching` in `README.md` with `grep -c`.",
-            "expectCommand": "grep\\s+-c\\s+Caching"
-          }
-        ]
-      },
-      {
-        "id": "core-pipe",
-        "title": "\u26a1 Lab D \u00b7 Pipe & transform Caching files",
-        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
-        "setup": {
-          "scratchDir": "/home/student/scratch",
-          "files": {
-            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
-            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
-            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "d-redirect",
-            "prompt": "Write \" practice\" into `note.txt` in your scratch dir.",
+            "id": "pt-add-stampede",
+            "prompt": "Append `- stampede: use SETNX lock around miss-refresh` to `patterns.md`.",
             "expectFs": {
               "kind": "fileContent",
-              "path": "/home/student/scratch/note.txt",
-              "matches": "practice"
+              "path": "/home/student/cache-lab/patterns.md",
+              "matches": "stampede.*SETNX|SETNX"
             }
-          },
-          {
-            "id": "d-append",
-            "prompt": "Append a second line \"line two\" to that file (`>>`).",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/scratch/note.txt",
-              "matches": "line two"
-            }
-          },
-          {
-            "id": "d-pipe",
-            "prompt": "Pipe `cat README.md` into `grep Caching`.",
-            "expectCommand": "cat\\s+.*README\\.md\\s*\\|\\s*grep\\s+.*Caching"
-          },
-          {
-            "id": "d-sort",
-            "prompt": "Pipe `ls` through `sort -r`.",
-            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
-          },
-          {
-            "id": "d-uniq",
-            "prompt": "Pipe `cat README.md | sort | uniq` to dedupe lines.",
-            "expectCommand": "cat.*README\\.md.*\\|\\s*sort.*\\|\\s*uniq"
-          },
-          {
-            "id": "d-cut",
-            "prompt": "Cut the first field of any file using `cut -d`.",
-            "expectCommand": "cut\\s+-d"
-          },
-          {
-            "id": "d-tr",
-            "prompt": "Pipe `README.md` through `tr a-z A-Z` to uppercase it.",
-            "expectCommand": "cat.*README\\.md.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
-          },
-          {
-            "id": "d-sed",
-            "prompt": "Use `sed` to replace `Caching` with DONE in `README.md`.",
-            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/Caching/DONE"
-          },
-          {
-            "id": "d-awk",
-            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
-            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
-          },
-          {
-            "id": "d-tee",
-            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
-            "expectCommand": "ls.*\\|\\s*tee\\s+"
           }
         ]
       },
       {
-        "id": "core-sys",
-        "title": "\ud83d\udda5 Lab E \u00b7 Caching \u00b7 system & tooling tour",
-        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
+        "id": "hit-rate",
+        "title": "\ud83d\udcca Lab 4 \u00b7 Hit-rate analysis",
+        "description": "## Goal\nFind the cold-cache minute.\n\n**Commands:** `cat`, `grep`, `awk`",
         "setup": {
-          "scratchDir": "/home/student/scratch",
+          "scratchDir": "/home/student/cache-lab",
           "files": {
-            "README.md": "# Scratch\n\nScratch directory for hands-on practice.\nThe TODO marker below is a target for your grep practice.\n# TODO: exercises\n",
-            "notes.txt": "Key concepts:\n- concept one\n- concept two\n- concept three\nERROR: example error line\nWARN: example warn line\nINFO: example info line\n",
-            "data.csv": "id,name,value\n1,alpha,10\n2,beta,20\n3,gamma,30\n"
+            "redis.conf": "# Redis cache config\nmaxmemory 4gb\nmaxmemory-policy allkeys-lru\nappendonly no                   # cache, not source of truth\nsave \"\"                         # disable RDB snapshots\ntimeout 300\ntcp-keepalive 60\n",
+            "cache.py": "import redis, json\nr = redis.Redis(host='localhost', port=6379)\n\ndef get_user(uid):\n    key = f'user:{uid}'\n    cached = r.get(key)\n    if cached:\n        return json.loads(cached)\n    user = db.fetch_user(uid)             # slow path\n    r.setex(key, 300, json.dumps(user))   # TTL 5 min\n    return user\n\ndef invalidate(uid):\n    r.delete(f'user:{uid}')\n",
+            "patterns.md": "# Caching patterns\n- cache-aside: app reads, on miss fetches + writes back\n- write-through: writes go to cache and DB together\n- write-back: writes go to cache, async flush to DB (risk on crash)\n- read-through: cache reads through to DB on miss\n- stale-while-revalidate: serve stale + refresh in background\nTODO: cache stampede mitigation (locking / probabilistic refresh)\n",
+            "hit-rate.log": "minute=0 hits=850 misses=150 hit_rate=0.85\nminute=1 hits=920 misses=80  hit_rate=0.92\nminute=2 hits=400 misses=600 hit_rate=0.40   COLD CACHE\nminute=3 hits=900 misses=100 hit_rate=0.90\n"
           }
         },
         "challenges": [
           {
-            "id": "e-ps",
-            "prompt": "List processes with `ps`.",
-            "expectCommand": "^ps(\\s.*)?$"
+            "id": "hr-cat",
+            "prompt": "Print `hit-rate.log`.",
+            "expectCommand": "^cat\\s+.*hit-rate\\.log"
           },
           {
-            "id": "e-df",
-            "prompt": "Disk usage with `df`.",
-            "expectCommand": "^df(\\s.*)?$"
+            "id": "hr-cold",
+            "prompt": "Find every `COLD CACHE` event.",
+            "expectCommand": "grep\\s+.*COLD\\s+CACHE.*hit-rate\\.log"
           },
           {
-            "id": "e-du",
-            "prompt": "Disk usage of `/home/student/scratch` (`du`).",
-            "expectCommand": "du\\s+.*\\/home\\/student\\/scratch"
+            "id": "hr-low",
+            "prompt": "Find low hit-rate rows (`hit_rate=0.[0-4]`).",
+            "expectCommand": "grep\\s+.*hit_rate=0\\.[0-4].*hit-rate\\.log"
           },
           {
-            "id": "e-free",
-            "prompt": "Memory with `free`.",
-            "expectCommand": "^free(\\s.*)?$"
-          },
-          {
-            "id": "e-uptime",
-            "prompt": "Show uptime.",
-            "expectCommand": "^uptime$"
-          },
-          {
-            "id": "e-date",
-            "prompt": "Current date.",
-            "expectCommand": "^date$"
-          },
-          {
-            "id": "e-id",
-            "prompt": "Your user id (`id`).",
-            "expectCommand": "^id$"
-          },
-          {
-            "id": "e-uname",
-            "prompt": "Kernel info (`uname -a`).",
-            "expectCommand": "^uname\\s+-a"
-          },
-          {
-            "id": "e-chmod",
-            "prompt": "Chmod `README.md` to 644.",
-            "expectCommand": "chmod\\s+644\\s+.*README\\.md"
-          },
-          {
-            "id": "e-tar",
-            "prompt": "Create a tar.gz of `/home/student/scratch` called `bundle.tgz`.",
-            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
-          },
-          {
-            "id": "e-curl",
-            "prompt": "Run `curl https://example.com`.",
-            "expectCommand": "^curl\\s+https?:"
-          },
-          {
-            "id": "e-ssh",
-            "prompt": "Run `ssh user@host` (simulated).",
-            "expectCommand": "^ssh\\s+\\S+@\\S+"
-          },
-          {
-            "id": "e-find",
-            "prompt": "Find files named `*.txt` under your scratch dir.",
-            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.txt"
-          },
-          {
-            "id": "e-history",
-            "prompt": "Show your command history.",
-            "expectCommand": "^history$"
-          },
-          {
-            "id": "e-which",
-            "prompt": "Find which `grep` you would run.",
-            "expectCommand": "^which\\s+grep"
-          },
-          {
-            "id": "e-man",
-            "prompt": "Open the manual for `find`.",
-            "expectCommand": "^man\\s+find"
-          },
-          {
-            "id": "e-export",
-            "prompt": "Export an env var (`export TOPIC=demo`).",
-            "expectCommand": "^export\\s+TOPIC=",
-            "expectFs": {
-              "kind": "envHas",
-              "name": "TOPIC"
-            }
-          },
-          {
-            "id": "e-echo-var",
-            "prompt": "Echo the TOPIC env var.",
-            "expectCommand": "^echo\\s+\\$TOPIC"
-          },
-          {
-            "id": "e-alias",
-            "prompt": "List aliases.",
-            "expectCommand": "^alias$"
+            "id": "hr-rates",
+            "prompt": "Find every `hit_rate=` measurement.",
+            "expectCommand": "grep\\s+.*hit_rate=.*hit-rate\\.log"
           }
         ]
       }
