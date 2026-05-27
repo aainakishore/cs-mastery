@@ -97,19 +97,21 @@ export function Practice() {
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2 pt-1">
+        <div className="grid grid-cols-2 gap-2 pt-1 pb-4">
           <button
             type="button"
             onClick={() => navigate(`/topic/${id}`)}
-            className="w-full py-3 rounded-xl font-bold text-sm"
-            style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+            onTouchEnd={(e) => { e.preventDefault(); navigate(`/topic/${id}`) }}
+            className="w-full py-3 rounded-xl font-bold text-sm touch-manipulation"
+            style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)', minHeight: 44 }}
           >
             {'\u2190'} Back to topic
           </button>
           <button
             type="button"
             onClick={() => navigate(`/quiz/${id}`)}
-            className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-3 rounded-xl font-bold text-sm"
+            className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-3 rounded-xl font-bold text-sm touch-manipulation"
+            style={{ minHeight: 44 }}
           >
             Start quiz : {completed.size} solved
           </button>
@@ -280,8 +282,9 @@ function LinuxTerminalAdapter({ topicId }: { topicId: string }) {
         <button
           type="button"
           onClick={() => navigate(`/topic/${topicId}`)}
-          className="text-sm px-3 py-2 rounded-lg font-semibold"
-          style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+          onTouchEnd={(e) => { e.preventDefault(); navigate(`/topic/${topicId}`) }}
+          className="text-sm px-3 py-2 rounded-lg font-semibold touch-manipulation"
+          style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)', minHeight: 44 }}
         >
           {'\u2190'} Back to topic
         </button>
@@ -290,15 +293,16 @@ function LinuxTerminalAdapter({ topicId }: { topicId: string }) {
             type="button"
             onClick={() => setActiveIdx(i => (i - 1 + totalLabs) % totalLabs)}
             disabled={totalLabs <= 1}
-            className="text-sm px-3 py-2 rounded-lg font-semibold disabled:opacity-40"
-            style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+            className="text-sm px-3 py-2 rounded-lg font-semibold disabled:opacity-40 touch-manipulation"
+            style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)', minHeight: 44 }}
           >
             {'\u2190'} Prev lab
           </button>
           <button
             type="button"
             onClick={gotoNextUnfinished}
-            className="text-sm px-3 py-2 rounded-lg font-semibold text-white bg-indigo-600 hover:bg-indigo-500"
+            className="text-sm px-3 py-2 rounded-lg font-semibold text-white bg-indigo-600 hover:bg-indigo-500 touch-manipulation"
+            style={{ minHeight: 44 }}
           >
             Next unfinished lab {'\u2192'}
           </button>

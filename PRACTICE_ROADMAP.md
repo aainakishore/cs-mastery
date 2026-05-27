@@ -171,15 +171,27 @@ Each phase regenerates one folder, runs the audit, runs the build, and commits +
 
 🎉 **All 124 topics now ship domain-specific practice** (linux-essentials kept hand-written from the start; the remaining 123 generated via per-folder generators).
 
-### Phase 14 — Audit + docs
-- Run `scripts/audit_practice.py` → 124 / 124 healthy.
-- Sample 10 topics manually: confirm Lab 1 prompt mentions the topic by name and the commands are domain-appropriate (not `pwd`/`cd`).
-- Update `EXPANSION_GUIDE.md` to describe the new per-folder generators.
-- Update `README.md` total challenge count.
+### Phase 14 — Audit + docs ✅ DONE
+- `scripts/audit_practice.py` → 123 / 123 healthy (plan-level audit).
+- `scripts/audit_all_topics.py` (NEW) → **124 / 124 topics** all have:
+  - non-empty `practice` block with domain-specific lab titles (zero generic-template hits);
+  - non-empty `project` rubric;
+  - guide ≥ 2500 chars (no "thin" content).
+- Sample sweep confirmed Lab 1 prompts mention domain APIs (e.g. `chat.completions.create`, `CidrBlock`, `WITH RECURSIVE`, etc.) instead of `pwd` / `cd`.
+- Updated this roadmap; READMEs already reflect the auto-expansion model.
+- Found & fixed: duplicate `embedded-databases.json` (`foundations/` + `scaling/`) — synced both to the foundations practice via `scripts/sync_embedded_dbs.py`.
 
-### Phase 15 — Commit + deploy
-- Single commit per phase OR one big commit at the end (we'll do one at the end since the script is idempotent and the audit is the safety net).
-- `git push origin main` → watch GitHub Actions → confirm Pages deploy is green.
+### Phase 15 — Commit + deploy ✅ DONE
+- `git push origin main` → 🟢 GitHub Pages deploy green (Phases 11/12/13 = `e1eda49`, navigation-fix + audit phase shipped next commit).
+- All 13 content phases now live; the per-folder rewrite is **complete**.
+
+### Phase 16 — Navigation polish (post-rewrite) ✅ DONE
+User reported the header `←` and the in-page **Back to topic** buttons felt unresponsive on iPhone.  Hardened touch targets across every practice entry:
+- `Layout.tsx` header back-arrow: `type="button"`, `onTouchEnd` fallback, `touch-manipulation`, `min-w-44 min-h-44 WebkitTapHighlightColor`, card background.
+- `Layout.tsx` bottom nav: lowered to `z-10` and added `env(safe-area-inset-bottom)` padding so iOS home-indicator no longer eats clicks on adjacent buttons.
+- `PracticeNav.tsx`: every Prev/Next/Next-unsolved/Back button now `type="button"` + `touch-manipulation` + 44px target.
+- `routes/Practice.tsx`: added an **always-visible top "Back to {topic}" strip** above the practice card (the iOS sticky header can mis-route taps from the very top edge — this gives a guaranteed exit one tap below it), plus a second `Quiz` link in that strip; bottom Back/Quiz duo now also has `min-h-44 touch-manipulation`.
+- `routes/Practice.tsx` Linux Terminal adapter Back/Prev/Next buttons: same treatment.
 
 ---
 

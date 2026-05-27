@@ -35,7 +35,7 @@ export function PracticeNav({ activeIdx, total, doneIds, challengeIds, onPick }:
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 pb-4">
       {allDone && (
         <div className="rounded-2xl p-4 text-center"
           style={{ background: '#10b98120', color: '#10b981', border: '2px solid #10b981' }}>
@@ -51,25 +51,28 @@ export function PracticeNav({ activeIdx, total, doneIds, challengeIds, onPick }:
           forward without scrolling back up to the chip row. */}
       <div className="flex gap-2">
         <button
+          type="button"
           onClick={() => onPick(Math.max(0, activeIdx - 1))}
           disabled={activeIdx === 0}
-          className="flex-1 py-2 rounded-lg text-sm font-bold disabled:opacity-40"
-          style={{ background: 'var(--bg-card2)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}
+          className="flex-1 py-3 rounded-lg text-sm font-bold disabled:opacity-40 touch-manipulation"
+          style={{ background: 'var(--bg-card2)', color: 'var(--text-primary)', border: '1px solid var(--border)', minHeight: 44 }}
         >
           ← Prev
         </button>
         <button
+          type="button"
           onClick={nextUnsolved}
-          className="flex-1 py-2 rounded-lg text-sm font-bold"
-          style={{ background: '#6366f1', color: '#fff' }}
+          className="flex-1 py-3 rounded-lg text-sm font-bold touch-manipulation"
+          style={{ background: '#6366f1', color: '#fff', minHeight: 44 }}
         >
           Next unsolved ⇢
         </button>
         <button
+          type="button"
           onClick={() => onPick(Math.min(total - 1, activeIdx + 1))}
           disabled={activeIdx === total - 1}
-          className="flex-1 py-2 rounded-lg text-sm font-bold disabled:opacity-40"
-          style={{ background: 'var(--bg-card2)', color: 'var(--text-primary)', border: '1px solid var(--border)' }}
+          className="flex-1 py-3 rounded-lg text-sm font-bold disabled:opacity-40 touch-manipulation"
+          style={{ background: 'var(--bg-card2)', color: 'var(--text-primary)', border: '1px solid var(--border)', minHeight: 44 }}
         >
           Next →
         </button>
@@ -77,9 +80,11 @@ export function PracticeNav({ activeIdx, total, doneIds, challengeIds, onPick }:
 
       {/* Exit row */}
       <button
+        type="button"
         onClick={() => navigate(`/topic/${id ?? ''}`)}
-        className="w-full py-2 rounded-lg text-sm font-bold"
-        style={{ background: 'var(--bg-card2)', color: 'var(--text-muted)', border: '1px solid var(--border)' }}
+        onTouchEnd={(e) => { e.preventDefault(); navigate(`/topic/${id ?? ''}`) }}
+        className="w-full py-3 rounded-lg text-sm font-bold touch-manipulation"
+        style={{ background: 'var(--bg-card2)', color: 'var(--text-muted)', border: '1px solid var(--border)', minHeight: 44 }}
       >
         ⤴ Back to topic
       </button>

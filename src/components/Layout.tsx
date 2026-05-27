@@ -110,8 +110,8 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
 
       {/* ── Bottom nav ── */}
       {!hideNav && (
-        <div className="fixed bottom-0 left-0 right-0 z-20 backdrop-blur flex justify-around items-center py-2"
-          style={{ background: 'var(--bg-nav)', borderTop: '1px solid var(--border)' }}>
+        <div className="fixed bottom-0 left-0 right-0 z-10 backdrop-blur flex justify-around items-center py-2"
+          style={{ background: 'var(--bg-nav)', borderTop: '1px solid var(--border)', paddingBottom: 'calc(env(safe-area-inset-bottom) + 0.5rem)' }}>
           {navItems.map(({ path, label, icon }) => {
             const active = location.pathname === path
             return (
