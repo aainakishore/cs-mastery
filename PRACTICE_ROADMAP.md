@@ -43,19 +43,28 @@ Each phase regenerates one folder, runs the audit, runs the build, and commits +
 - `python-type-hints` — **3 labs / 11 challenges** (find annotations, `sed`-annotate a bare function, inspect `mypy.ini`).
 - Audit: 123 / 123 healthy. Build clean.
 
-### Phase 3 — `typescript/` (8 topics)
-- `ts-fundamentals` — read `.ts` files, find type annotations, count exports.
-- `ts-interfaces-types` — grep for `interface` / `type`, count members.
-- `ts-generics` — find `<T>` / `<K, V>` patterns.
-- `ts-utility-types` / `ts-advanced-types` — find `Partial<...>`, `Pick<...>`, `Record<...>`, conditional types.
-- `ts-decorators` — find `@Component` / `@Injectable` / custom decorators.
-- `ts-modules` — grep `import` / `export default`; inspect a `package.json`.
-- `ts-tsconfig` — read `tsconfig.json`, find `strict` / `target` / `paths`.
+### Phase 3 — `typescript/` (8 topics) ✅ DONE
+- `ts-fundamentals` — **3 labs / 12 challenges** (explore codebase, find annotations & exports, add `Role` enum).
+- `ts-interfaces-types` — **3 labs / 10 challenges** (inventory `interface`/`type`/unions/optionals, extend the discriminated `Shape` union with `Triangle`, add `Admin extends User`).
+- `ts-generics` — **2 labs / 7 challenges** (find `<T>`/`<K, V>`/`extends` constraints, add `Pair<K, V>`).
+- `ts-utility-types` — **2 labs / 7 challenges** (find `Partial`/`Pick`/`Omit`/`Record`, add `Readonly<User>` alias).
+- `ts-advanced-types` — **2 labs / 5 challenges** (find conditional/mapped/template-literal types, add `Flatten<T[]>`).
+- `ts-decorators` — **2 labs / 7 challenges** (find `@Component`/`@log`, confirm `experimentalDecorators`, add `@Injectable`).
+- `ts-modules` — **2 labs / 8 challenges** (find `export`/`import`/barrels, add `strings.ts` + re-export through `index.ts`).
+- `ts-tsconfig` — **2 labs / 7 challenges** (inspect every compiler option, tighten with `noUncheckedIndexedAccess`, add `paths` alias).
+- Audit: 123 / 123 healthy. Build clean.
 
-### Phase 4 — `react/` (9 topics)
-- `react-fundamentals` — find JSX, `useState`/`useEffect` calls, count components.
-- `react-hooks` — grep for `useMemo` / `useCallback` / custom `use*`.
-- `react-state-effects`, `react-rendering`, `react-context`, `react-forms`, `react-performance`, `react-router`, `react-server-components` — each has its own targeted grep + file-inspection lab set.
+### Phase 4 — `react/` (9 topics) ✅ DONE
+- `react-fundamentals` — **3 labs / 12 challenges** (explore `<App>`/`<Counter>` tree, find JSX/hooks/props, add `<Reset>` sibling).
+- `react-hooks` — **3 labs / 8 challenges** (find `useMemo`/`useCallback`/`useEffect`, locate custom `useDebounced`, add `useRef`).
+- `react-state-effects` — **2 labs / 6 challenges** (find controlled state + effect cleanup, add a controlled checkbox).
+- `react-rendering` — **1 lab / 4 challenges** (find `memo`/`useMemo` bailouts + `key=` props in a sorted list).
+- `react-context` — **2 labs / 7 challenges** (anatomy of a Theme context: `createContext` / `Provider` / `useContext` / error-guard, add `Locale` context).
+- `react-forms` — **1 lab / 5 challenges** (find controlled `value=`/`onChange=`/`preventDefault`/error-render).
+- `react-performance` — **1 lab / 5 challenges** (find `memo`/`useMemo`/`useCallback` plus the expensive function).
+- `react-router` — **2 labs / 6 challenges** (find `createBrowserRouter`/`path:`/`useParams`, add a 404 catch-all route).
+- `react-server-components` — **2 labs / 6 challenges** (find `"use client"` / `async function Page()` / `await`, add a `"use server"` actions file).
+- Audit: 123 / 123 healthy. Build clean.
 
 ### Phase 5 — `angular/` (9 topics)
 - Each Angular topic gets labs around its key APIs: directives, signals, RxJS operators, forms validators, DI tokens, routing configs, standalone bootstrap.
