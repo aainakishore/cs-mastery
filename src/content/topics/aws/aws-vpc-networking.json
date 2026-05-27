@@ -458,369 +458,178 @@
     ]
   },
   "practice": {
-    "intro": "Practise the universal command-line skills with files themed for AWS. Your scratch directory is pre-seeded with AWS sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for AWS VPC & Networking.  Type `help` in the terminal to list all ~80 commands.",
+    "intro": "AWS networking: VPC with public/private subnets across AZs, Internet Gateway + NAT Gateway, security groups, route tables. Inspect a production-shaped 3-tier VPC.",
     "labs": [
       {
-        "id": "core-nav",
-        "title": "\ud83e\udded Lab A \u00b7 Find your way around the AWS scratch dir",
-        "description": "## Goal\nLearn the core navigation commands while exploring the AWS scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "id": "vpc-anatomy",
+        "title": "\ud83c\udfd7 Lab 1 \u00b7 VPC anatomy",
+        "description": "## Goal\nGrep VPC, subnets, AZs, CIDRs.\n\n**Commands:** `cat`, `grep`, `grep -c`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/vpc-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "vpc.yml": "Resources:\n  AppVPC:\n    Type: AWS::EC2::VPC\n    Properties:\n      CidrBlock: 10.0.0.0/16\n      EnableDnsSupport: true\n      EnableDnsHostnames: true\n  PublicSubnetA:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.1.0/24, AvailabilityZone: us-east-1a, MapPublicIpOnLaunch: true }\n  PrivateSubnetA:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.10.0/24, AvailabilityZone: us-east-1a }\n  PublicSubnetB:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.2.0/24, AvailabilityZone: us-east-1b, MapPublicIpOnLaunch: true }\n  IGW:\n    Type: AWS::EC2::InternetGateway\n  NATGW:\n    Type: AWS::EC2::NatGateway\n",
+            "security-groups.yml": "Resources:\n  WebSG:\n    Type: AWS::EC2::SecurityGroup\n    Properties:\n      GroupDescription: Allow HTTP/HTTPS from internet\n      SecurityGroupIngress:\n        - { IpProtocol: tcp, FromPort: 80,  ToPort: 80,  CidrIp: 0.0.0.0/0 }\n        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }\n      SecurityGroupEgress:\n        - { IpProtocol: -1, CidrIp: 0.0.0.0/0 }\n  DBSG:\n    Type: AWS::EC2::SecurityGroup\n    Properties:\n      GroupDescription: Allow Postgres from web SG only\n      SecurityGroupIngress:\n        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref WebSG }\n",
+            "route-tables.yml": "PublicRouteTable:\n  Routes:\n    - { DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref IGW }\nPrivateRouteTable:\n  Routes:\n    - { DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref NATGW }\n"
           }
         },
         "challenges": [
           {
-            "id": "a-pwd",
-            "prompt": "Print the current directory.",
-            "expectCommand": "^pwd$"
-          },
-          {
-            "id": "a-cd",
-            "prompt": "Go to your scratch dir `/home/student/aws-lab`.",
+            "id": "v-cd",
+            "prompt": "Move into the VPC lab at `/home/student/vpc-lab`.",
             "expectFs": {
               "kind": "cwd",
-              "path": "/home/student/aws-lab"
+              "path": "/home/student/vpc-lab"
             }
           },
           {
-            "id": "a-ls",
-            "prompt": "List the files there (`ls`).",
-            "expectCommand": "^ls(\\s.*)?$"
+            "id": "v-cat",
+            "prompt": "Print `vpc.yml`.",
+            "expectCommand": "^cat\\s+.*vpc\\.yml"
           },
           {
-            "id": "a-ls-l",
-            "prompt": "Long listing (`ls -l`).",
-            "expectCommand": "ls\\s+-l"
+            "id": "v-cidr",
+            "prompt": "Find every `CidrBlock:` declaration.",
+            "expectCommand": "grep\\s+.*CidrBlock:.*vpc\\.yml"
           },
           {
-            "id": "a-tree",
-            "prompt": "Show a tree view of the current directory.",
-            "expectCommand": "^tree(\\s.*)?$"
+            "id": "v-az",
+            "prompt": "Find every `AvailabilityZone:` placement.",
+            "expectCommand": "grep\\s+.*AvailabilityZone:.*vpc\\.yml"
           },
           {
-            "id": "a-stat",
-            "prompt": "Run `stat` on `cloudformation.yml`.",
-            "expectCommand": "stat\\s+.*cloudformation\\.yml"
+            "id": "v-public",
+            "prompt": "Find every public subnet (`MapPublicIpOnLaunch`).",
+            "expectCommand": "grep\\s+.*MapPublicIpOnLaunch.*vpc\\.yml"
           },
           {
-            "id": "a-file",
-            "prompt": "Identify the type of `cloudformation.yml` with `file`.",
-            "expectCommand": "^file\\s+.*cloudformation\\.yml"
+            "id": "v-igw",
+            "prompt": "Find the InternetGateway resource.",
+            "expectCommand": "grep\\s+.*InternetGateway.*vpc\\.yml"
+          },
+          {
+            "id": "v-nat",
+            "prompt": "Find the NatGateway resource.",
+            "expectCommand": "grep\\s+.*NatGateway.*vpc\\.yml"
+          },
+          {
+            "id": "v-count-subnets",
+            "prompt": "COUNT every `Subnet` resource.",
+            "expectCommand": "grep\\s+-c\\s+\\bSubnet\\b.*vpc\\.yml"
           }
         ]
       },
       {
-        "id": "core-files",
-        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
-        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "id": "security-groups",
+        "title": "\ud83d\udee1 Lab 2 \u00b7 Security groups",
+        "description": "## Goal\nGrep ingress/egress rules.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/vpc-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "vpc.yml": "Resources:\n  AppVPC:\n    Type: AWS::EC2::VPC\n    Properties:\n      CidrBlock: 10.0.0.0/16\n      EnableDnsSupport: true\n      EnableDnsHostnames: true\n  PublicSubnetA:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.1.0/24, AvailabilityZone: us-east-1a, MapPublicIpOnLaunch: true }\n  PrivateSubnetA:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.10.0/24, AvailabilityZone: us-east-1a }\n  PublicSubnetB:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.2.0/24, AvailabilityZone: us-east-1b, MapPublicIpOnLaunch: true }\n  IGW:\n    Type: AWS::EC2::InternetGateway\n  NATGW:\n    Type: AWS::EC2::NatGateway\n",
+            "security-groups.yml": "Resources:\n  WebSG:\n    Type: AWS::EC2::SecurityGroup\n    Properties:\n      GroupDescription: Allow HTTP/HTTPS from internet\n      SecurityGroupIngress:\n        - { IpProtocol: tcp, FromPort: 80,  ToPort: 80,  CidrIp: 0.0.0.0/0 }\n        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }\n      SecurityGroupEgress:\n        - { IpProtocol: -1, CidrIp: 0.0.0.0/0 }\n  DBSG:\n    Type: AWS::EC2::SecurityGroup\n    Properties:\n      GroupDescription: Allow Postgres from web SG only\n      SecurityGroupIngress:\n        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref WebSG }\n",
+            "route-tables.yml": "PublicRouteTable:\n  Routes:\n    - { DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref IGW }\nPrivateRouteTable:\n  Routes:\n    - { DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref NATGW }\n"
           }
         },
         "challenges": [
           {
-            "id": "b-mkdir",
-            "prompt": "Create a directory called `backup` inside `/home/student/aws-lab`.",
-            "expectFs": {
-              "kind": "dirExists",
-              "path": "/home/student/aws-lab/backup"
-            }
+            "id": "sg-cat",
+            "prompt": "Print `security-groups.yml`.",
+            "expectCommand": "^cat\\s+.*security-groups\\.yml"
           },
           {
-            "id": "b-touch",
-            "prompt": "Create an empty file `backup/log.yml`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/aws-lab/backup/log.yml"
-            }
+            "id": "sg-ingress",
+            "prompt": "Find every `SecurityGroupIngress` block.",
+            "expectCommand": "grep\\s+.*SecurityGroupIngress.*security-groups\\.yml"
           },
           {
-            "id": "b-cp",
-            "prompt": "Copy `cloudformation.yml` to `backup/cloudformation.yml.bak`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/aws-lab/backup/cloudformation.yml.bak"
-            }
+            "id": "sg-egress",
+            "prompt": "Find the `SecurityGroupEgress` block.",
+            "expectCommand": "grep\\s+.*SecurityGroupEgress.*security-groups\\.yml"
           },
           {
-            "id": "b-mv",
-            "prompt": "Rename `backup/log.yml` to `backup/old.log`.",
-            "expectFs": {
-              "kind": "and",
-              "checks": [
-                {
-                  "kind": "fileExists",
-                  "path": "/home/student/aws-lab/backup/old.log"
-                },
-                {
-                  "kind": "fileMissing",
-                  "path": "/home/student/aws-lab/backup/log.yml"
-                }
-              ]
-            }
+            "id": "sg-80",
+            "prompt": "Find the port-80 rule.",
+            "expectCommand": "grep\\s+.*FromPort:\\s*80.*security-groups\\.yml"
           },
           {
-            "id": "b-rm",
-            "prompt": "Delete `backup/old.log`.",
-            "expectFs": {
-              "kind": "fileMissing",
-              "path": "/home/student/aws-lab/backup/old.log"
-            }
+            "id": "sg-443",
+            "prompt": "Find the port-443 rule.",
+            "expectCommand": "grep\\s+.*FromPort:\\s*443.*security-groups\\.yml"
           },
           {
-            "id": "b-mkdir-p",
-            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
-            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+            "id": "sg-5432",
+            "prompt": "Find the port-5432 (Postgres) rule.",
+            "expectCommand": "grep\\s+.*5432.*security-groups\\.yml"
+          },
+          {
+            "id": "sg-source",
+            "prompt": "Find the `SourceSecurityGroupId` chained rule.",
+            "expectCommand": "grep\\s+.*SourceSecurityGroupId.*security-groups\\.yml"
           }
         ]
       },
       {
-        "id": "core-read",
-        "title": "\ud83d\udd0d Lab C \u00b7 Read & search AWS VPC & Networking notes",
-        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "id": "route-tables",
+        "title": "\ud83d\uddfa Lab 3 \u00b7 Route tables",
+        "description": "## Goal\nGrep public vs private routes.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/vpc-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "vpc.yml": "Resources:\n  AppVPC:\n    Type: AWS::EC2::VPC\n    Properties:\n      CidrBlock: 10.0.0.0/16\n      EnableDnsSupport: true\n      EnableDnsHostnames: true\n  PublicSubnetA:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.1.0/24, AvailabilityZone: us-east-1a, MapPublicIpOnLaunch: true }\n  PrivateSubnetA:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.10.0/24, AvailabilityZone: us-east-1a }\n  PublicSubnetB:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.2.0/24, AvailabilityZone: us-east-1b, MapPublicIpOnLaunch: true }\n  IGW:\n    Type: AWS::EC2::InternetGateway\n  NATGW:\n    Type: AWS::EC2::NatGateway\n",
+            "security-groups.yml": "Resources:\n  WebSG:\n    Type: AWS::EC2::SecurityGroup\n    Properties:\n      GroupDescription: Allow HTTP/HTTPS from internet\n      SecurityGroupIngress:\n        - { IpProtocol: tcp, FromPort: 80,  ToPort: 80,  CidrIp: 0.0.0.0/0 }\n        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }\n      SecurityGroupEgress:\n        - { IpProtocol: -1, CidrIp: 0.0.0.0/0 }\n  DBSG:\n    Type: AWS::EC2::SecurityGroup\n    Properties:\n      GroupDescription: Allow Postgres from web SG only\n      SecurityGroupIngress:\n        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref WebSG }\n",
+            "route-tables.yml": "PublicRouteTable:\n  Routes:\n    - { DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref IGW }\nPrivateRouteTable:\n  Routes:\n    - { DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref NATGW }\n"
           }
         },
         "challenges": [
           {
-            "id": "c-cat",
-            "prompt": "Print `cloudformation.yml` with `cat`.",
-            "expectCommand": "cat\\s+.*cloudformation\\.yml"
+            "id": "rt-cat",
+            "prompt": "Print `route-tables.yml`.",
+            "expectCommand": "^cat\\s+.*route-tables\\.yml"
           },
           {
-            "id": "c-cat-n",
-            "prompt": "Print `cloudformation.yml` WITH line numbers (`cat -n`).",
-            "expectCommand": "cat\\s+-n\\s+.*cloudformation\\.yml"
+            "id": "rt-public",
+            "prompt": "Find the public route table.",
+            "expectCommand": "grep\\s+.*PublicRouteTable.*route-tables\\.yml"
           },
           {
-            "id": "c-head",
-            "prompt": "First 3 lines of `cloudformation.yml` (`head -n 3`).",
-            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*cloudformation\\.yml"
+            "id": "rt-private",
+            "prompt": "Find the private route table.",
+            "expectCommand": "grep\\s+.*PrivateRouteTable.*route-tables\\.yml"
           },
           {
-            "id": "c-tail",
-            "prompt": "Last 2 lines of `cloudformation.yml` (`tail -n 2`).",
-            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*cloudformation\\.yml"
+            "id": "rt-igw",
+            "prompt": "Find the IGW route.",
+            "expectCommand": "grep\\s+.*GatewayId.*route-tables\\.yml"
           },
           {
-            "id": "c-wc",
-            "prompt": "Count lines of `cloudformation.yml` (`wc -l`).",
-            "expectCommand": "wc\\s+-l\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-grep",
-            "prompt": "Find lines containing `AWS` in `cloudformation.yml`.",
-            "expectCommand": "grep\\s+.*AWS.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-grep-i",
-            "prompt": "Case-insensitive search for `aws` recursively (`grep -ri`).",
-            "expectCommand": "grep\\s+-[ri]+\\s+"
-          },
-          {
-            "id": "c-grep-c",
-            "prompt": "Count matches of `AWS` in `cloudformation.yml` with `grep -c`.",
-            "expectCommand": "grep\\s+-c\\s+AWS"
+            "id": "rt-natgw",
+            "prompt": "Find the NAT route.",
+            "expectCommand": "grep\\s+.*NatGatewayId.*route-tables\\.yml"
           }
         ]
       },
       {
-        "id": "core-pipe",
-        "title": "\u26a1 Lab D \u00b7 Pipe & transform AWS VPC & Networking files",
-        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
+        "id": "add-subnet",
+        "title": "\u2795 Lab 4 \u00b7 Add a 3rd-AZ private subnet",
+        "description": "## Goal\nAppend a `PrivateSubnetB` to `vpc.yml`.\n\n**Commands:** `echo >>`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/vpc-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "vpc.yml": "Resources:\n  AppVPC:\n    Type: AWS::EC2::VPC\n    Properties:\n      CidrBlock: 10.0.0.0/16\n      EnableDnsSupport: true\n      EnableDnsHostnames: true\n  PublicSubnetA:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.1.0/24, AvailabilityZone: us-east-1a, MapPublicIpOnLaunch: true }\n  PrivateSubnetA:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.10.0/24, AvailabilityZone: us-east-1a }\n  PublicSubnetB:\n    Type: AWS::EC2::Subnet\n    Properties: { VpcId: !Ref AppVPC, CidrBlock: 10.0.2.0/24, AvailabilityZone: us-east-1b, MapPublicIpOnLaunch: true }\n  IGW:\n    Type: AWS::EC2::InternetGateway\n  NATGW:\n    Type: AWS::EC2::NatGateway\n",
+            "security-groups.yml": "Resources:\n  WebSG:\n    Type: AWS::EC2::SecurityGroup\n    Properties:\n      GroupDescription: Allow HTTP/HTTPS from internet\n      SecurityGroupIngress:\n        - { IpProtocol: tcp, FromPort: 80,  ToPort: 80,  CidrIp: 0.0.0.0/0 }\n        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }\n      SecurityGroupEgress:\n        - { IpProtocol: -1, CidrIp: 0.0.0.0/0 }\n  DBSG:\n    Type: AWS::EC2::SecurityGroup\n    Properties:\n      GroupDescription: Allow Postgres from web SG only\n      SecurityGroupIngress:\n        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref WebSG }\n",
+            "route-tables.yml": "PublicRouteTable:\n  Routes:\n    - { DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref IGW }\nPrivateRouteTable:\n  Routes:\n    - { DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref NATGW }\n"
           }
         },
         "challenges": [
           {
-            "id": "d-redirect",
-            "prompt": "Write \"AWS practice\" into `note.txt` in your scratch dir.",
+            "id": "nb-add",
+            "prompt": "Append a `PrivateSubnetB` resource with `CidrBlock: 10.0.11.0/24` in `us-east-1b`.",
             "expectFs": {
               "kind": "fileContent",
-              "path": "/home/student/aws-lab/note.txt",
-              "matches": "AWS"
+              "path": "/home/student/vpc-lab/vpc.yml",
+              "matches": "PrivateSubnetB[^\\n]*\\n[\\s\\S]*?CidrBlock:\\s*10\\.0\\.11\\.0/24",
+              "flags": "s"
             }
-          },
-          {
-            "id": "d-append",
-            "prompt": "Append a second line \"line two\" to that file (`>>`).",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/aws-lab/note.txt",
-              "matches": "line two"
-            }
-          },
-          {
-            "id": "d-pipe",
-            "prompt": "Pipe `cat cloudformation.yml` into `grep AWS`.",
-            "expectCommand": "cat\\s+.*cloudformation\\.yml\\s*\\|\\s*grep\\s+.*AWS"
-          },
-          {
-            "id": "d-sort",
-            "prompt": "Pipe `ls` through `sort -r`.",
-            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
-          },
-          {
-            "id": "d-uniq",
-            "prompt": "Pipe `cat cloudformation.yml | sort | uniq` to dedupe lines.",
-            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*sort.*\\|\\s*uniq"
-          },
-          {
-            "id": "d-cut",
-            "prompt": "Cut the first field of any file using `cut -d`.",
-            "expectCommand": "cut\\s+-d"
-          },
-          {
-            "id": "d-tr",
-            "prompt": "Pipe `cloudformation.yml` through `tr a-z A-Z` to uppercase it.",
-            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
-          },
-          {
-            "id": "d-sed",
-            "prompt": "Use `sed` to replace `AWS` with DONE in `cloudformation.yml`.",
-            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/AWS/DONE"
-          },
-          {
-            "id": "d-awk",
-            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
-            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
-          },
-          {
-            "id": "d-tee",
-            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
-            "expectCommand": "ls.*\\|\\s*tee\\s+"
-          }
-        ]
-      },
-      {
-        "id": "core-sys",
-        "title": "\ud83d\udda5 Lab E \u00b7 AWS VPC & Networking \u00b7 system & tooling tour",
-        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
-        "setup": {
-          "scratchDir": "/home/student/aws-lab",
-          "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "e-ps",
-            "prompt": "List processes with `ps`.",
-            "expectCommand": "^ps(\\s.*)?$"
-          },
-          {
-            "id": "e-df",
-            "prompt": "Disk usage with `df`.",
-            "expectCommand": "^df(\\s.*)?$"
-          },
-          {
-            "id": "e-du",
-            "prompt": "Disk usage of `/home/student/aws-lab` (`du`).",
-            "expectCommand": "du\\s+.*\\/home\\/student\\/aws-lab"
-          },
-          {
-            "id": "e-free",
-            "prompt": "Memory with `free`.",
-            "expectCommand": "^free(\\s.*)?$"
-          },
-          {
-            "id": "e-uptime",
-            "prompt": "Show uptime.",
-            "expectCommand": "^uptime$"
-          },
-          {
-            "id": "e-date",
-            "prompt": "Current date.",
-            "expectCommand": "^date$"
-          },
-          {
-            "id": "e-id",
-            "prompt": "Your user id (`id`).",
-            "expectCommand": "^id$"
-          },
-          {
-            "id": "e-uname",
-            "prompt": "Kernel info (`uname -a`).",
-            "expectCommand": "^uname\\s+-a"
-          },
-          {
-            "id": "e-chmod",
-            "prompt": "Chmod `cloudformation.yml` to 644.",
-            "expectCommand": "chmod\\s+644\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "e-tar",
-            "prompt": "Create a tar.gz of `/home/student/aws-lab` called `bundle.tgz`.",
-            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
-          },
-          {
-            "id": "e-curl",
-            "prompt": "Run `curl https://example.com`.",
-            "expectCommand": "^curl\\s+https?:"
-          },
-          {
-            "id": "e-ssh",
-            "prompt": "Run `ssh user@host` (simulated).",
-            "expectCommand": "^ssh\\s+\\S+@\\S+"
-          },
-          {
-            "id": "e-find",
-            "prompt": "Find files named `*.yml` under your scratch dir.",
-            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.yml"
-          },
-          {
-            "id": "e-history",
-            "prompt": "Show your command history.",
-            "expectCommand": "^history$"
-          },
-          {
-            "id": "e-which",
-            "prompt": "Find which `grep` you would run.",
-            "expectCommand": "^which\\s+grep"
-          },
-          {
-            "id": "e-man",
-            "prompt": "Open the manual for `find`.",
-            "expectCommand": "^man\\s+find"
-          },
-          {
-            "id": "e-export",
-            "prompt": "Export an env var (`export TOPIC=demo`).",
-            "expectCommand": "^export\\s+TOPIC=",
-            "expectFs": {
-              "kind": "envHas",
-              "name": "TOPIC"
-            }
-          },
-          {
-            "id": "e-echo-var",
-            "prompt": "Echo the TOPIC env var.",
-            "expectCommand": "^echo\\s+\\$TOPIC"
-          },
-          {
-            "id": "e-alias",
-            "prompt": "List aliases.",
-            "expectCommand": "^alias$"
           }
         ]
       }

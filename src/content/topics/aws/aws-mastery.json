@@ -477,369 +477,133 @@
     ]
   },
   "practice": {
-    "intro": "Practise the universal command-line skills with files themed for AWS. Your scratch directory is pre-seeded with AWS sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for AWS Mastery - Lambda and Beyond.  Type `help` in the terminal to list all ~80 commands.",
+    "intro": "AWS mastery: orchestration with Step Functions, event-driven via EventBridge, real-time with AppSync subscriptions.  Inspect three advanced patterns.",
     "labs": [
       {
-        "id": "core-nav",
-        "title": "\ud83e\udded Lab A \u00b7 Find your way around the AWS scratch dir",
-        "description": "## Goal\nLearn the core navigation commands while exploring the AWS scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "id": "step-functions",
+        "title": "\ud83d\udd00 Lab 1 \u00b7 Step Functions state machine",
+        "description": "## Goal\nWalk the state machine.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/aws-mastery",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "step-functions.json": "{\n  \"Comment\": \"Order processing\",\n  \"StartAt\": \"Validate\",\n  \"States\": {\n    \"Validate\": { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:ValidateOrder\", \"Next\": \"Charge\" },\n    \"Charge\":   { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:ChargeCard\",  \"Next\": \"Choice1\" },\n    \"Choice1\":  { \"Type\": \"Choice\", \"Choices\": [{ \"Variable\": \"$.success\", \"BooleanEquals\": true, \"Next\": \"Ship\" }], \"Default\": \"Refund\" },\n    \"Ship\":     { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:Ship\", \"End\": true },\n    \"Refund\":   { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:Refund\", \"End\": true }\n  }\n}\n",
+            "event-bridge.yml": "Rules:\n  OrderCreated:\n    EventPattern:\n      source: ['app.orders']\n      detail-type: ['OrderCreated']\n    Targets:\n      - Arn: !GetAtt ProcessOrderFn.Arn\n      - Arn: !GetAtt LogToS3Fn.Arn\n",
+            "appsync-schema.graphql": "type Query {\n  user(id: ID!): User\n  users: [User!]!\n}\ntype Mutation {\n  createUser(input: UserInput!): User!\n}\ntype Subscription {\n  onUserCreated: User\n  @aws_subscribe(mutations: [\"createUser\"])\n}\ntype User { id: ID!  name: String!  email: String }\n"
           }
         },
         "challenges": [
           {
-            "id": "a-pwd",
-            "prompt": "Print the current directory.",
-            "expectCommand": "^pwd$"
-          },
-          {
-            "id": "a-cd",
-            "prompt": "Go to your scratch dir `/home/student/aws-lab`.",
+            "id": "sf-cd",
+            "prompt": "Move into the AWS mastery lab at `/home/student/aws-mastery`.",
             "expectFs": {
               "kind": "cwd",
-              "path": "/home/student/aws-lab"
+              "path": "/home/student/aws-mastery"
             }
           },
           {
-            "id": "a-ls",
-            "prompt": "List the files there (`ls`).",
-            "expectCommand": "^ls(\\s.*)?$"
+            "id": "sf-cat",
+            "prompt": "Print `step-functions.json`.",
+            "expectCommand": "^cat\\s+.*step-functions\\.json"
           },
           {
-            "id": "a-ls-l",
-            "prompt": "Long listing (`ls -l`).",
-            "expectCommand": "ls\\s+-l"
+            "id": "sf-states",
+            "prompt": "Find every `\"Type\":` line.",
+            "expectCommand": "grep\\s+.*\\\"Type\\\".*step-functions\\.json"
           },
           {
-            "id": "a-tree",
-            "prompt": "Show a tree view of the current directory.",
-            "expectCommand": "^tree(\\s.*)?$"
+            "id": "sf-tasks",
+            "prompt": "Find every Task state.",
+            "expectCommand": "grep\\s+.*\\\"Task\\\".*step-functions\\.json"
           },
           {
-            "id": "a-stat",
-            "prompt": "Run `stat` on `cloudformation.yml`.",
-            "expectCommand": "stat\\s+.*cloudformation\\.yml"
+            "id": "sf-choice",
+            "prompt": "Find the Choice state.",
+            "expectCommand": "grep\\s+.*\\\"Choice\\\".*step-functions\\.json"
           },
           {
-            "id": "a-file",
-            "prompt": "Identify the type of `cloudformation.yml` with `file`.",
-            "expectCommand": "^file\\s+.*cloudformation\\.yml"
+            "id": "sf-start",
+            "prompt": "Find the StartAt entry.",
+            "expectCommand": "grep\\s+.*StartAt.*step-functions\\.json"
+          },
+          {
+            "id": "sf-end",
+            "prompt": "Find every `\"End\": true` terminal state.",
+            "expectCommand": "grep\\s+.*\\\"End\\\".*step-functions\\.json"
           }
         ]
       },
       {
-        "id": "core-files",
-        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
-        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "id": "event-bridge",
+        "title": "\ud83d\udce1 Lab 2 \u00b7 EventBridge rules",
+        "description": "## Goal\nGrep event patterns + targets.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/aws-mastery",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "step-functions.json": "{\n  \"Comment\": \"Order processing\",\n  \"StartAt\": \"Validate\",\n  \"States\": {\n    \"Validate\": { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:ValidateOrder\", \"Next\": \"Charge\" },\n    \"Charge\":   { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:ChargeCard\",  \"Next\": \"Choice1\" },\n    \"Choice1\":  { \"Type\": \"Choice\", \"Choices\": [{ \"Variable\": \"$.success\", \"BooleanEquals\": true, \"Next\": \"Ship\" }], \"Default\": \"Refund\" },\n    \"Ship\":     { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:Ship\", \"End\": true },\n    \"Refund\":   { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:Refund\", \"End\": true }\n  }\n}\n",
+            "event-bridge.yml": "Rules:\n  OrderCreated:\n    EventPattern:\n      source: ['app.orders']\n      detail-type: ['OrderCreated']\n    Targets:\n      - Arn: !GetAtt ProcessOrderFn.Arn\n      - Arn: !GetAtt LogToS3Fn.Arn\n",
+            "appsync-schema.graphql": "type Query {\n  user(id: ID!): User\n  users: [User!]!\n}\ntype Mutation {\n  createUser(input: UserInput!): User!\n}\ntype Subscription {\n  onUserCreated: User\n  @aws_subscribe(mutations: [\"createUser\"])\n}\ntype User { id: ID!  name: String!  email: String }\n"
           }
         },
         "challenges": [
           {
-            "id": "b-mkdir",
-            "prompt": "Create a directory called `backup` inside `/home/student/aws-lab`.",
-            "expectFs": {
-              "kind": "dirExists",
-              "path": "/home/student/aws-lab/backup"
-            }
+            "id": "eb-cat",
+            "prompt": "Print `event-bridge.yml`.",
+            "expectCommand": "^cat\\s+.*event-bridge\\.yml"
           },
           {
-            "id": "b-touch",
-            "prompt": "Create an empty file `backup/log.yml`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/aws-lab/backup/log.yml"
-            }
+            "id": "eb-pattern",
+            "prompt": "Find the `EventPattern:` block.",
+            "expectCommand": "grep\\s+.*EventPattern:.*event-bridge\\.yml"
           },
           {
-            "id": "b-cp",
-            "prompt": "Copy `cloudformation.yml` to `backup/cloudformation.yml.bak`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/aws-lab/backup/cloudformation.yml.bak"
-            }
+            "id": "eb-source",
+            "prompt": "Find the `source:` filter.",
+            "expectCommand": "grep\\s+.*\\bsource:.*event-bridge\\.yml"
           },
           {
-            "id": "b-mv",
-            "prompt": "Rename `backup/log.yml` to `backup/old.log`.",
-            "expectFs": {
-              "kind": "and",
-              "checks": [
-                {
-                  "kind": "fileExists",
-                  "path": "/home/student/aws-lab/backup/old.log"
-                },
-                {
-                  "kind": "fileMissing",
-                  "path": "/home/student/aws-lab/backup/log.yml"
-                }
-              ]
-            }
+            "id": "eb-targets",
+            "prompt": "Find the `Targets:` block.",
+            "expectCommand": "grep\\s+.*Targets:.*event-bridge\\.yml"
           },
           {
-            "id": "b-rm",
-            "prompt": "Delete `backup/old.log`.",
-            "expectFs": {
-              "kind": "fileMissing",
-              "path": "/home/student/aws-lab/backup/old.log"
-            }
-          },
-          {
-            "id": "b-mkdir-p",
-            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
-            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+            "id": "eb-count",
+            "prompt": "COUNT every `Arn:` target line.",
+            "expectCommand": "grep\\s+-c\\s+\\bArn:.*event-bridge\\.yml"
           }
         ]
       },
       {
-        "id": "core-read",
-        "title": "\ud83d\udd0d Lab C \u00b7 Read & search AWS Mastery - Lambda and Beyond notes",
-        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "id": "appsync",
+        "title": "\ud83d\udcc8 Lab 3 \u00b7 AppSync GraphQL",
+        "description": "## Goal\nGrep types + subscriptions.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/aws-mastery",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "step-functions.json": "{\n  \"Comment\": \"Order processing\",\n  \"StartAt\": \"Validate\",\n  \"States\": {\n    \"Validate\": { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:ValidateOrder\", \"Next\": \"Charge\" },\n    \"Charge\":   { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:ChargeCard\",  \"Next\": \"Choice1\" },\n    \"Choice1\":  { \"Type\": \"Choice\", \"Choices\": [{ \"Variable\": \"$.success\", \"BooleanEquals\": true, \"Next\": \"Ship\" }], \"Default\": \"Refund\" },\n    \"Ship\":     { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:Ship\", \"End\": true },\n    \"Refund\":   { \"Type\": \"Task\", \"Resource\": \"arn:aws:lambda:::function:Refund\", \"End\": true }\n  }\n}\n",
+            "event-bridge.yml": "Rules:\n  OrderCreated:\n    EventPattern:\n      source: ['app.orders']\n      detail-type: ['OrderCreated']\n    Targets:\n      - Arn: !GetAtt ProcessOrderFn.Arn\n      - Arn: !GetAtt LogToS3Fn.Arn\n",
+            "appsync-schema.graphql": "type Query {\n  user(id: ID!): User\n  users: [User!]!\n}\ntype Mutation {\n  createUser(input: UserInput!): User!\n}\ntype Subscription {\n  onUserCreated: User\n  @aws_subscribe(mutations: [\"createUser\"])\n}\ntype User { id: ID!  name: String!  email: String }\n"
           }
         },
         "challenges": [
           {
-            "id": "c-cat",
-            "prompt": "Print `cloudformation.yml` with `cat`.",
-            "expectCommand": "cat\\s+.*cloudformation\\.yml"
+            "id": "as-cat",
+            "prompt": "Print `appsync-schema.graphql`.",
+            "expectCommand": "^cat\\s+.*appsync-schema\\.graphql"
           },
           {
-            "id": "c-cat-n",
-            "prompt": "Print `cloudformation.yml` WITH line numbers (`cat -n`).",
-            "expectCommand": "cat\\s+-n\\s+.*cloudformation\\.yml"
+            "id": "as-query",
+            "prompt": "Find every Query field.",
+            "expectCommand": "grep\\s+.*\\btype\\s+Query.*appsync-schema\\.graphql"
           },
           {
-            "id": "c-head",
-            "prompt": "First 3 lines of `cloudformation.yml` (`head -n 3`).",
-            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*cloudformation\\.yml"
+            "id": "as-mutation",
+            "prompt": "Find the Mutation type.",
+            "expectCommand": "grep\\s+.*\\btype\\s+Mutation.*appsync-schema\\.graphql"
           },
           {
-            "id": "c-tail",
-            "prompt": "Last 2 lines of `cloudformation.yml` (`tail -n 2`).",
-            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-wc",
-            "prompt": "Count lines of `cloudformation.yml` (`wc -l`).",
-            "expectCommand": "wc\\s+-l\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-grep",
-            "prompt": "Find lines containing `AWS` in `cloudformation.yml`.",
-            "expectCommand": "grep\\s+.*AWS.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-grep-i",
-            "prompt": "Case-insensitive search for `aws` recursively (`grep -ri`).",
-            "expectCommand": "grep\\s+-[ri]+\\s+"
-          },
-          {
-            "id": "c-grep-c",
-            "prompt": "Count matches of `AWS` in `cloudformation.yml` with `grep -c`.",
-            "expectCommand": "grep\\s+-c\\s+AWS"
-          }
-        ]
-      },
-      {
-        "id": "core-pipe",
-        "title": "\u26a1 Lab D \u00b7 Pipe & transform AWS Mastery - Lambda and Beyond files",
-        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
-        "setup": {
-          "scratchDir": "/home/student/aws-lab",
-          "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "d-redirect",
-            "prompt": "Write \"AWS practice\" into `note.txt` in your scratch dir.",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/aws-lab/note.txt",
-              "matches": "AWS"
-            }
-          },
-          {
-            "id": "d-append",
-            "prompt": "Append a second line \"line two\" to that file (`>>`).",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/aws-lab/note.txt",
-              "matches": "line two"
-            }
-          },
-          {
-            "id": "d-pipe",
-            "prompt": "Pipe `cat cloudformation.yml` into `grep AWS`.",
-            "expectCommand": "cat\\s+.*cloudformation\\.yml\\s*\\|\\s*grep\\s+.*AWS"
-          },
-          {
-            "id": "d-sort",
-            "prompt": "Pipe `ls` through `sort -r`.",
-            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
-          },
-          {
-            "id": "d-uniq",
-            "prompt": "Pipe `cat cloudformation.yml | sort | uniq` to dedupe lines.",
-            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*sort.*\\|\\s*uniq"
-          },
-          {
-            "id": "d-cut",
-            "prompt": "Cut the first field of any file using `cut -d`.",
-            "expectCommand": "cut\\s+-d"
-          },
-          {
-            "id": "d-tr",
-            "prompt": "Pipe `cloudformation.yml` through `tr a-z A-Z` to uppercase it.",
-            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
-          },
-          {
-            "id": "d-sed",
-            "prompt": "Use `sed` to replace `AWS` with DONE in `cloudformation.yml`.",
-            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/AWS/DONE"
-          },
-          {
-            "id": "d-awk",
-            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
-            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
-          },
-          {
-            "id": "d-tee",
-            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
-            "expectCommand": "ls.*\\|\\s*tee\\s+"
-          }
-        ]
-      },
-      {
-        "id": "core-sys",
-        "title": "\ud83d\udda5 Lab E \u00b7 AWS Mastery - Lambda and Beyond \u00b7 system & tooling tour",
-        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
-        "setup": {
-          "scratchDir": "/home/student/aws-lab",
-          "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "e-ps",
-            "prompt": "List processes with `ps`.",
-            "expectCommand": "^ps(\\s.*)?$"
-          },
-          {
-            "id": "e-df",
-            "prompt": "Disk usage with `df`.",
-            "expectCommand": "^df(\\s.*)?$"
-          },
-          {
-            "id": "e-du",
-            "prompt": "Disk usage of `/home/student/aws-lab` (`du`).",
-            "expectCommand": "du\\s+.*\\/home\\/student\\/aws-lab"
-          },
-          {
-            "id": "e-free",
-            "prompt": "Memory with `free`.",
-            "expectCommand": "^free(\\s.*)?$"
-          },
-          {
-            "id": "e-uptime",
-            "prompt": "Show uptime.",
-            "expectCommand": "^uptime$"
-          },
-          {
-            "id": "e-date",
-            "prompt": "Current date.",
-            "expectCommand": "^date$"
-          },
-          {
-            "id": "e-id",
-            "prompt": "Your user id (`id`).",
-            "expectCommand": "^id$"
-          },
-          {
-            "id": "e-uname",
-            "prompt": "Kernel info (`uname -a`).",
-            "expectCommand": "^uname\\s+-a"
-          },
-          {
-            "id": "e-chmod",
-            "prompt": "Chmod `cloudformation.yml` to 644.",
-            "expectCommand": "chmod\\s+644\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "e-tar",
-            "prompt": "Create a tar.gz of `/home/student/aws-lab` called `bundle.tgz`.",
-            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
-          },
-          {
-            "id": "e-curl",
-            "prompt": "Run `curl https://example.com`.",
-            "expectCommand": "^curl\\s+https?:"
-          },
-          {
-            "id": "e-ssh",
-            "prompt": "Run `ssh user@host` (simulated).",
-            "expectCommand": "^ssh\\s+\\S+@\\S+"
-          },
-          {
-            "id": "e-find",
-            "prompt": "Find files named `*.yml` under your scratch dir.",
-            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.yml"
-          },
-          {
-            "id": "e-history",
-            "prompt": "Show your command history.",
-            "expectCommand": "^history$"
-          },
-          {
-            "id": "e-which",
-            "prompt": "Find which `grep` you would run.",
-            "expectCommand": "^which\\s+grep"
-          },
-          {
-            "id": "e-man",
-            "prompt": "Open the manual for `find`.",
-            "expectCommand": "^man\\s+find"
-          },
-          {
-            "id": "e-export",
-            "prompt": "Export an env var (`export TOPIC=demo`).",
-            "expectCommand": "^export\\s+TOPIC=",
-            "expectFs": {
-              "kind": "envHas",
-              "name": "TOPIC"
-            }
-          },
-          {
-            "id": "e-echo-var",
-            "prompt": "Echo the TOPIC env var.",
-            "expectCommand": "^echo\\s+\\$TOPIC"
-          },
-          {
-            "id": "e-alias",
-            "prompt": "List aliases.",
-            "expectCommand": "^alias$"
+            "id": "as-sub",
+            "prompt": "Find the @aws_subscribe directive.",
+            "expectCommand": "grep\\s+.*@aws_subscribe.*appsync-schema\\.graphql"
           }
         ]
       }

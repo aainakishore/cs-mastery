@@ -107,14 +107,33 @@ Each phase regenerates one folder, runs the audit, runs the build, and commits +
 - `serverless-patterns` — **1 lab / 8 challenges** (`serverless.yml` S3 + httpApi triggers, `handler.py` resize/thumbnail).
 - Audit: 123 / 123 healthy. Build clean.
 
-### Phase 9 — `aws/` (7 topics)
-- Each AWS topic gets domain configs (CloudFormation/SAM/IAM JSON, VPC YAML, SQS queue config) to inspect and tweak.
+### Phase 9 — `aws/` (7 topics) ✅ DONE
+- `aws-practitioner` — **4 labs / 21 challenges** (service taxonomy md, IAM JSON policy with Allow+Deny, pricing CSV, shared-responsibility md).
+- `aws-lambda-deep-dive` — **5 labs / 27 challenges** (handler anatomy with context+env+boto3, SAM template with runtime/memory/timeout/policies, cold-start log analysis, async destinations with DLQ/retries, tighten via sed + tags).
+- `aws-mastery` — **3 labs / 16 challenges** (Step Functions state machine with Task/Choice/End, EventBridge rules + targets, AppSync GraphQL with subscriptions).
+- `aws-vpc-networking` — **4 labs / 21 challenges** (VPC + 4 subnets + IGW + NAT in 2 AZs, security groups with chained SourceSecurityGroupId, route tables, add 3rd-AZ private subnet).
+- `aws-rds-advanced` — **3 labs / 17 challenges** (Postgres Multi-AZ + read replica + Aurora Serverless v2, slow-query log analysis, parameter-group tunables + autovacuum).
+- `aws-ecs-fargate` — **3 labs / 19 challenges** (task definition with logs/healthCheck/IAM roles, service with rolling deploys, CPU target-tracking autoscaling).
+- `aws-sqs` — **3 labs / 18 challenges** (standard + FIFO + DLQ with maxReceiveCount, consumer with long-poll/visibility/delete, producer with MessageAttributes).
+- Audit: 123 / 123 healthy. Build clean.
 
-### Phase 10 — `ai/` (15 topics)
-- `prompting-fundamentals`, `prompt-engineering-advanced` — edit `prompt.txt`, check for system/user roles, persona, few-shot examples.
-- `llms`, `transformers`, `neural-nets`, `ml-basics` — read `train.py`, `config.yml`; grep for hyperparameters.
-- `rag`, `vector-databases` — inspect chunking config, embedding model name.
-- `agents`, `llm-ops`, `fine-tuning`, `multimodal-models`, `ai-safety-alignment`, `ai-image-generation`, `leverage-strategies` — each gets domain-specific file inspection.
+### Phase 10 — `ai/` (15 topics) ✅ DONE
+- `prompting-fundamentals` — **3 labs / 15 challenges** (system/user/assistant roles + Format requirement, few-shot EN/FR pairs + add new shot, anti-patterns audit + token-budget).
+- `prompt-engineering-advanced` — **3 labs / 12 challenges** (chain-of-thought "Let's think step by step", ReAct Thought/Action/Observation loop, self-consistency + add Tree-of-Thoughts).
+- `llms` — **3 labs / 15 challenges** (sampling params temperature/top_p/max_tokens/stop, tokens + context windows + cost, OpenAI chat.completions.create + sed to temperature=0).
+- `transformers` — **3 labs / 16 challenges** (scaled-dot attention impl with matmul/softmax/masked_fill/sqrt(d_k), block anatomy (attn/FFN/LayerNorm/cross-attn), config.json hyperparams).
+- `neural-nets` — **2 labs / 12 challenges** (PyTorch MLP with nn.Linear/ReLU/CrossEntropyLoss/Adam, training loop with loss.backward + opt.step, backprop notes + batch norm).
+- `ml-basics` — **2 labs / 11 challenges** (sklearn train_test_split/fit/predict, classification metrics precision/recall/F1 + add MSE).
+- `rag` — **3 labs / 17 challenges** (full pipeline embed+chroma+context-stuff, chunk_size/overlap/embedding_model/vector_dim, recall@k/groundedness/faithfulness + hallucination rate).
+- `vector-databases` — **2 labs / 11 challenges** (HNSW + IVF_PQ index params, hybrid search with BM25 + alpha mixing + rerank).
+- `fine-tuning` — **3 labs / 16 challenges** (JSONL dataset with SQL assistant, LoRA rank/alpha/target_modules/lr, eval split + BLEU).
+- `agents` — **3 labs / 17 challenges** (tool registry with search/get_weather/send_email, agent loop with tool_calls dispatch, guardrails + cost cap).
+- `llm-ops` — **3 labs / 14 challenges** (OpenTelemetry tracing with token/cost spans, eval harness with TEST_CASES, cost dashboard + LangSmith links).
+- `multimodal-models` — **2 labs / 10 challenges** (GPT-4o vision call with text+image_url blocks, CLIP zero-shot + LLaVA projection layer + audio extension).
+- `ai-safety-alignment` — **3 labs / 15 challenges** (RLHF SFT/RM/PPO + DPO alternative, prompt-injection corpus with [INJECTION] tags, policies.yml refuse/redact/warn).
+- `ai-image-generation` — **3 labs / 15 challenges** (DALL-E API call with prompt/size/quality, diffusion notes forward/reverse/guidance + ControlNet, prompt recipes style/lighting/negative).
+- `leverage-strategies` — **2 labs / 11 challenges** (where AI helps: scaffolds/review/debug/migration, draft→review→polish→ship workflow + secrets guardrail).
+- Audit: 123 / 123 healthy. Build clean.
 
 ### Phase 11 — `scaling/` (6 topics)
 - `caching` — inspect a `redis.conf` style file, find TTL/eviction policy.

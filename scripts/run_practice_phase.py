@@ -43,8 +43,10 @@ KNOWN_FOLDERS = [
     "dsa-java",
     "networking",
     "cloud-devops",
-    # phase 9+ will append: 'aws', 'ai', 'scaling', 'security',
-    # 'system-design', 'finance', 'advanced'.
+    "aws",
+    "ai",
+    # phase 11+ will append: 'scaling', 'security', 'system-design',
+    # 'finance', 'advanced'.
 ]
 
 

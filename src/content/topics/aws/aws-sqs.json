@@ -479,369 +479,143 @@
     ]
   },
   "practice": {
-    "intro": "Practise the universal command-line skills with files themed for AWS. Your scratch directory is pre-seeded with AWS sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for AWS SQS.  Type `help` in the terminal to list all ~80 commands.",
+    "intro": "SQS message queues: standard vs FIFO, visibility timeout, long polling, dead-letter queues, max-receive count.  Inspect a complete producer/consumer plus the queue infra.",
     "labs": [
       {
-        "id": "core-nav",
-        "title": "\ud83e\udded Lab A \u00b7 Find your way around the AWS scratch dir",
-        "description": "## Goal\nLearn the core navigation commands while exploring the AWS scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "id": "queue-config",
+        "title": "\ud83d\udcec Lab 1 \u00b7 Queue config & DLQ",
+        "description": "## Goal\nGrep queues, DLQ, FIFO, retention.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/sqs-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "queues.yml": "Resources:\n  OrdersQueue:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: orders-queue\n      VisibilityTimeout: 60\n      MessageRetentionPeriod: 345600   # 4 days\n      ReceiveMessageWaitTimeSeconds: 20  # long polling\n      RedrivePolicy:\n        deadLetterTargetArn: !GetAtt OrdersDLQ.Arn\n        maxReceiveCount: 3\n  OrdersDLQ:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: orders-dlq\n      MessageRetentionPeriod: 1209600  # 14 days\n  CriticalQueue:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: critical.fifo\n      FifoQueue: true\n      ContentBasedDeduplication: true\n",
+            "consumer.py": "import boto3\nsqs = boto3.client('sqs')\nQUEUE_URL = 'https://sqs.us-east-1.amazonaws.com/123/orders-queue'\n\nwhile True:\n    resp = sqs.receive_message(\n        QueueUrl=QUEUE_URL,\n        MaxNumberOfMessages=10,\n        WaitTimeSeconds=20,           # long poll\n        VisibilityTimeout=60,\n    )\n    for msg in resp.get('Messages', []):\n        try:\n            process(msg['Body'])\n            sqs.delete_message(QueueUrl=QUEUE_URL, ReceiptHandle=msg['ReceiptHandle'])\n        except Exception:\n            print('processing failed, message will return to queue')\n",
+            "producer.py": "import boto3, json\nsqs = boto3.client('sqs')\nsqs.send_message(\n    QueueUrl='https://sqs.us-east-1.amazonaws.com/123/orders-queue',\n    MessageBody=json.dumps({'id': 42, 'total': 100}),\n    MessageAttributes={'priority': {'StringValue': 'high', 'DataType': 'String'}},\n)\n"
           }
         },
         "challenges": [
           {
-            "id": "a-pwd",
-            "prompt": "Print the current directory.",
-            "expectCommand": "^pwd$"
-          },
-          {
-            "id": "a-cd",
-            "prompt": "Go to your scratch dir `/home/student/aws-lab`.",
+            "id": "q-cd",
+            "prompt": "Move into the SQS lab at `/home/student/sqs-lab`.",
             "expectFs": {
               "kind": "cwd",
-              "path": "/home/student/aws-lab"
+              "path": "/home/student/sqs-lab"
             }
           },
           {
-            "id": "a-ls",
-            "prompt": "List the files there (`ls`).",
-            "expectCommand": "^ls(\\s.*)?$"
+            "id": "q-cat",
+            "prompt": "Print `queues.yml`.",
+            "expectCommand": "^cat\\s+.*queues\\.yml"
           },
           {
-            "id": "a-ls-l",
-            "prompt": "Long listing (`ls -l`).",
-            "expectCommand": "ls\\s+-l"
+            "id": "q-name",
+            "prompt": "Find every `QueueName:` declaration.",
+            "expectCommand": "grep\\s+.*QueueName:.*queues\\.yml"
           },
           {
-            "id": "a-tree",
-            "prompt": "Show a tree view of the current directory.",
-            "expectCommand": "^tree(\\s.*)?$"
+            "id": "q-vis",
+            "prompt": "Find the `VisibilityTimeout:` setting.",
+            "expectCommand": "grep\\s+.*VisibilityTimeout.*queues\\.yml"
           },
           {
-            "id": "a-stat",
-            "prompt": "Run `stat` on `cloudformation.yml`.",
-            "expectCommand": "stat\\s+.*cloudformation\\.yml"
+            "id": "q-retention",
+            "prompt": "Find every `MessageRetentionPeriod:` setting.",
+            "expectCommand": "grep\\s+.*MessageRetentionPeriod.*queues\\.yml"
           },
           {
-            "id": "a-file",
-            "prompt": "Identify the type of `cloudformation.yml` with `file`.",
-            "expectCommand": "^file\\s+.*cloudformation\\.yml"
+            "id": "q-long",
+            "prompt": "Find the `ReceiveMessageWaitTimeSeconds:` (long polling).",
+            "expectCommand": "grep\\s+.*ReceiveMessageWaitTimeSeconds.*queues\\.yml"
+          },
+          {
+            "id": "q-redrive",
+            "prompt": "Find the `RedrivePolicy:` block.",
+            "expectCommand": "grep\\s+.*RedrivePolicy.*queues\\.yml"
+          },
+          {
+            "id": "q-fifo",
+            "prompt": "Find the FIFO queue settings (`FifoQueue: true`).",
+            "expectCommand": "grep\\s+.*FifoQueue.*queues\\.yml"
           }
         ]
       },
       {
-        "id": "core-files",
-        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
-        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "id": "consumer",
+        "title": "\ud83d\udee0 Lab 2 \u00b7 Consumer loop",
+        "description": "## Goal\nGrep receive/process/delete pattern.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/sqs-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "queues.yml": "Resources:\n  OrdersQueue:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: orders-queue\n      VisibilityTimeout: 60\n      MessageRetentionPeriod: 345600   # 4 days\n      ReceiveMessageWaitTimeSeconds: 20  # long polling\n      RedrivePolicy:\n        deadLetterTargetArn: !GetAtt OrdersDLQ.Arn\n        maxReceiveCount: 3\n  OrdersDLQ:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: orders-dlq\n      MessageRetentionPeriod: 1209600  # 14 days\n  CriticalQueue:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: critical.fifo\n      FifoQueue: true\n      ContentBasedDeduplication: true\n",
+            "consumer.py": "import boto3\nsqs = boto3.client('sqs')\nQUEUE_URL = 'https://sqs.us-east-1.amazonaws.com/123/orders-queue'\n\nwhile True:\n    resp = sqs.receive_message(\n        QueueUrl=QUEUE_URL,\n        MaxNumberOfMessages=10,\n        WaitTimeSeconds=20,           # long poll\n        VisibilityTimeout=60,\n    )\n    for msg in resp.get('Messages', []):\n        try:\n            process(msg['Body'])\n            sqs.delete_message(QueueUrl=QUEUE_URL, ReceiptHandle=msg['ReceiptHandle'])\n        except Exception:\n            print('processing failed, message will return to queue')\n",
+            "producer.py": "import boto3, json\nsqs = boto3.client('sqs')\nsqs.send_message(\n    QueueUrl='https://sqs.us-east-1.amazonaws.com/123/orders-queue',\n    MessageBody=json.dumps({'id': 42, 'total': 100}),\n    MessageAttributes={'priority': {'StringValue': 'high', 'DataType': 'String'}},\n)\n"
           }
         },
         "challenges": [
           {
-            "id": "b-mkdir",
-            "prompt": "Create a directory called `backup` inside `/home/student/aws-lab`.",
-            "expectFs": {
-              "kind": "dirExists",
-              "path": "/home/student/aws-lab/backup"
-            }
+            "id": "cn-cat",
+            "prompt": "Print `consumer.py`.",
+            "expectCommand": "^cat\\s+.*consumer\\.py"
           },
           {
-            "id": "b-touch",
-            "prompt": "Create an empty file `backup/log.yml`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/aws-lab/backup/log.yml"
-            }
+            "id": "cn-receive",
+            "prompt": "Find the `receive_message(` call.",
+            "expectCommand": "grep\\s+.*receive_message.*consumer\\.py"
           },
           {
-            "id": "b-cp",
-            "prompt": "Copy `cloudformation.yml` to `backup/cloudformation.yml.bak`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/aws-lab/backup/cloudformation.yml.bak"
-            }
+            "id": "cn-max",
+            "prompt": "Find the `MaxNumberOfMessages=` parameter.",
+            "expectCommand": "grep\\s+.*MaxNumberOfMessages.*consumer\\.py"
           },
           {
-            "id": "b-mv",
-            "prompt": "Rename `backup/log.yml` to `backup/old.log`.",
-            "expectFs": {
-              "kind": "and",
-              "checks": [
-                {
-                  "kind": "fileExists",
-                  "path": "/home/student/aws-lab/backup/old.log"
-                },
-                {
-                  "kind": "fileMissing",
-                  "path": "/home/student/aws-lab/backup/log.yml"
-                }
-              ]
-            }
+            "id": "cn-wait",
+            "prompt": "Find the `WaitTimeSeconds=` (long poll) parameter.",
+            "expectCommand": "grep\\s+.*WaitTimeSeconds.*consumer\\.py"
           },
           {
-            "id": "b-rm",
-            "prompt": "Delete `backup/old.log`.",
-            "expectFs": {
-              "kind": "fileMissing",
-              "path": "/home/student/aws-lab/backup/old.log"
-            }
+            "id": "cn-delete",
+            "prompt": "Find the `delete_message(` call.",
+            "expectCommand": "grep\\s+.*delete_message.*consumer\\.py"
           },
           {
-            "id": "b-mkdir-p",
-            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
-            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+            "id": "cn-receipt",
+            "prompt": "Find the `ReceiptHandle` usage.",
+            "expectCommand": "grep\\s+.*ReceiptHandle.*consumer\\.py"
           }
         ]
       },
       {
-        "id": "core-read",
-        "title": "\ud83d\udd0d Lab C \u00b7 Read & search AWS SQS notes",
-        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "id": "producer",
+        "title": "\ud83d\udce8 Lab 3 \u00b7 Producer",
+        "description": "## Goal\nGrep send_message + attributes.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/sqs-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "queues.yml": "Resources:\n  OrdersQueue:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: orders-queue\n      VisibilityTimeout: 60\n      MessageRetentionPeriod: 345600   # 4 days\n      ReceiveMessageWaitTimeSeconds: 20  # long polling\n      RedrivePolicy:\n        deadLetterTargetArn: !GetAtt OrdersDLQ.Arn\n        maxReceiveCount: 3\n  OrdersDLQ:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: orders-dlq\n      MessageRetentionPeriod: 1209600  # 14 days\n  CriticalQueue:\n    Type: AWS::SQS::Queue\n    Properties:\n      QueueName: critical.fifo\n      FifoQueue: true\n      ContentBasedDeduplication: true\n",
+            "consumer.py": "import boto3\nsqs = boto3.client('sqs')\nQUEUE_URL = 'https://sqs.us-east-1.amazonaws.com/123/orders-queue'\n\nwhile True:\n    resp = sqs.receive_message(\n        QueueUrl=QUEUE_URL,\n        MaxNumberOfMessages=10,\n        WaitTimeSeconds=20,           # long poll\n        VisibilityTimeout=60,\n    )\n    for msg in resp.get('Messages', []):\n        try:\n            process(msg['Body'])\n            sqs.delete_message(QueueUrl=QUEUE_URL, ReceiptHandle=msg['ReceiptHandle'])\n        except Exception:\n            print('processing failed, message will return to queue')\n",
+            "producer.py": "import boto3, json\nsqs = boto3.client('sqs')\nsqs.send_message(\n    QueueUrl='https://sqs.us-east-1.amazonaws.com/123/orders-queue',\n    MessageBody=json.dumps({'id': 42, 'total': 100}),\n    MessageAttributes={'priority': {'StringValue': 'high', 'DataType': 'String'}},\n)\n"
           }
         },
         "challenges": [
           {
-            "id": "c-cat",
-            "prompt": "Print `cloudformation.yml` with `cat`.",
-            "expectCommand": "cat\\s+.*cloudformation\\.yml"
+            "id": "p-cat",
+            "prompt": "Print `producer.py`.",
+            "expectCommand": "^cat\\s+.*producer\\.py"
           },
           {
-            "id": "c-cat-n",
-            "prompt": "Print `cloudformation.yml` WITH line numbers (`cat -n`).",
-            "expectCommand": "cat\\s+-n\\s+.*cloudformation\\.yml"
+            "id": "p-send",
+            "prompt": "Find the `send_message(` call.",
+            "expectCommand": "grep\\s+.*send_message.*producer\\.py"
           },
           {
-            "id": "c-head",
-            "prompt": "First 3 lines of `cloudformation.yml` (`head -n 3`).",
-            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*cloudformation\\.yml"
+            "id": "p-attrs",
+            "prompt": "Find the `MessageAttributes=` field.",
+            "expectCommand": "grep\\s+.*MessageAttributes.*producer\\.py"
           },
           {
-            "id": "c-tail",
-            "prompt": "Last 2 lines of `cloudformation.yml` (`tail -n 2`).",
-            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-wc",
-            "prompt": "Count lines of `cloudformation.yml` (`wc -l`).",
-            "expectCommand": "wc\\s+-l\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-grep",
-            "prompt": "Find lines containing `AWS` in `cloudformation.yml`.",
-            "expectCommand": "grep\\s+.*AWS.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-grep-i",
-            "prompt": "Case-insensitive search for `aws` recursively (`grep -ri`).",
-            "expectCommand": "grep\\s+-[ri]+\\s+"
-          },
-          {
-            "id": "c-grep-c",
-            "prompt": "Count matches of `AWS` in `cloudformation.yml` with `grep -c`.",
-            "expectCommand": "grep\\s+-c\\s+AWS"
-          }
-        ]
-      },
-      {
-        "id": "core-pipe",
-        "title": "\u26a1 Lab D \u00b7 Pipe & transform AWS SQS files",
-        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
-        "setup": {
-          "scratchDir": "/home/student/aws-lab",
-          "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "d-redirect",
-            "prompt": "Write \"AWS practice\" into `note.txt` in your scratch dir.",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/aws-lab/note.txt",
-              "matches": "AWS"
-            }
-          },
-          {
-            "id": "d-append",
-            "prompt": "Append a second line \"line two\" to that file (`>>`).",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/aws-lab/note.txt",
-              "matches": "line two"
-            }
-          },
-          {
-            "id": "d-pipe",
-            "prompt": "Pipe `cat cloudformation.yml` into `grep AWS`.",
-            "expectCommand": "cat\\s+.*cloudformation\\.yml\\s*\\|\\s*grep\\s+.*AWS"
-          },
-          {
-            "id": "d-sort",
-            "prompt": "Pipe `ls` through `sort -r`.",
-            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
-          },
-          {
-            "id": "d-uniq",
-            "prompt": "Pipe `cat cloudformation.yml | sort | uniq` to dedupe lines.",
-            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*sort.*\\|\\s*uniq"
-          },
-          {
-            "id": "d-cut",
-            "prompt": "Cut the first field of any file using `cut -d`.",
-            "expectCommand": "cut\\s+-d"
-          },
-          {
-            "id": "d-tr",
-            "prompt": "Pipe `cloudformation.yml` through `tr a-z A-Z` to uppercase it.",
-            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
-          },
-          {
-            "id": "d-sed",
-            "prompt": "Use `sed` to replace `AWS` with DONE in `cloudformation.yml`.",
-            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/AWS/DONE"
-          },
-          {
-            "id": "d-awk",
-            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
-            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
-          },
-          {
-            "id": "d-tee",
-            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
-            "expectCommand": "ls.*\\|\\s*tee\\s+"
-          }
-        ]
-      },
-      {
-        "id": "core-sys",
-        "title": "\ud83d\udda5 Lab E \u00b7 AWS SQS \u00b7 system & tooling tour",
-        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
-        "setup": {
-          "scratchDir": "/home/student/aws-lab",
-          "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "e-ps",
-            "prompt": "List processes with `ps`.",
-            "expectCommand": "^ps(\\s.*)?$"
-          },
-          {
-            "id": "e-df",
-            "prompt": "Disk usage with `df`.",
-            "expectCommand": "^df(\\s.*)?$"
-          },
-          {
-            "id": "e-du",
-            "prompt": "Disk usage of `/home/student/aws-lab` (`du`).",
-            "expectCommand": "du\\s+.*\\/home\\/student\\/aws-lab"
-          },
-          {
-            "id": "e-free",
-            "prompt": "Memory with `free`.",
-            "expectCommand": "^free(\\s.*)?$"
-          },
-          {
-            "id": "e-uptime",
-            "prompt": "Show uptime.",
-            "expectCommand": "^uptime$"
-          },
-          {
-            "id": "e-date",
-            "prompt": "Current date.",
-            "expectCommand": "^date$"
-          },
-          {
-            "id": "e-id",
-            "prompt": "Your user id (`id`).",
-            "expectCommand": "^id$"
-          },
-          {
-            "id": "e-uname",
-            "prompt": "Kernel info (`uname -a`).",
-            "expectCommand": "^uname\\s+-a"
-          },
-          {
-            "id": "e-chmod",
-            "prompt": "Chmod `cloudformation.yml` to 644.",
-            "expectCommand": "chmod\\s+644\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "e-tar",
-            "prompt": "Create a tar.gz of `/home/student/aws-lab` called `bundle.tgz`.",
-            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
-          },
-          {
-            "id": "e-curl",
-            "prompt": "Run `curl https://example.com`.",
-            "expectCommand": "^curl\\s+https?:"
-          },
-          {
-            "id": "e-ssh",
-            "prompt": "Run `ssh user@host` (simulated).",
-            "expectCommand": "^ssh\\s+\\S+@\\S+"
-          },
-          {
-            "id": "e-find",
-            "prompt": "Find files named `*.yml` under your scratch dir.",
-            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.yml"
-          },
-          {
-            "id": "e-history",
-            "prompt": "Show your command history.",
-            "expectCommand": "^history$"
-          },
-          {
-            "id": "e-which",
-            "prompt": "Find which `grep` you would run.",
-            "expectCommand": "^which\\s+grep"
-          },
-          {
-            "id": "e-man",
-            "prompt": "Open the manual for `find`.",
-            "expectCommand": "^man\\s+find"
-          },
-          {
-            "id": "e-export",
-            "prompt": "Export an env var (`export TOPIC=demo`).",
-            "expectCommand": "^export\\s+TOPIC=",
-            "expectFs": {
-              "kind": "envHas",
-              "name": "TOPIC"
-            }
-          },
-          {
-            "id": "e-echo-var",
-            "prompt": "Echo the TOPIC env var.",
-            "expectCommand": "^echo\\s+\\$TOPIC"
-          },
-          {
-            "id": "e-alias",
-            "prompt": "List aliases.",
-            "expectCommand": "^alias$"
+            "id": "p-body",
+            "prompt": "Find the `MessageBody=` field.",
+            "expectCommand": "grep\\s+.*MessageBody.*producer\\.py"
           }
         ]
       }

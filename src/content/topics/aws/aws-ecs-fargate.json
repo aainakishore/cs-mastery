@@ -453,369 +453,148 @@
     ]
   },
   "practice": {
-    "intro": "Practise the universal command-line skills with files themed for AWS. Your scratch directory is pre-seeded with AWS sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for AWS ECS & Fargate.  Type `help` in the terminal to list all ~80 commands.",
+    "intro": "ECS on Fargate: task definitions, services with rolling deploys, auto-scaling on CPU.  Inspect a complete container deployment.",
     "labs": [
       {
-        "id": "core-nav",
-        "title": "\ud83e\udded Lab A \u00b7 Find your way around the AWS scratch dir",
-        "description": "## Goal\nLearn the core navigation commands while exploring the AWS scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "id": "task-def",
+        "title": "\ud83d\udce6 Lab 1 \u00b7 Task definition",
+        "description": "## Goal\nGrep family, CPU, memory, container.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/ecs-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "task-definition.json": "{\n  \"family\": \"web-app\",\n  \"networkMode\": \"awsvpc\",\n  \"requiresCompatibilities\": [\"FARGATE\"],\n  \"cpu\": \"512\",\n  \"memory\": \"1024\",\n  \"executionRoleArn\": \"arn:aws:iam::123:role/ecsTaskExecRole\",\n  \"taskRoleArn\":      \"arn:aws:iam::123:role/AppTaskRole\",\n  \"containerDefinitions\": [{\n    \"name\": \"web\",\n    \"image\": \"123.dkr.ecr.us-east-1.amazonaws.com/web:1.0\",\n    \"essential\": true,\n    \"portMappings\": [{ \"containerPort\": 8080, \"protocol\": \"tcp\" }],\n    \"environment\": [{ \"name\": \"NODE_ENV\", \"value\": \"production\" }],\n    \"logConfiguration\": { \"logDriver\": \"awslogs\", \"options\": { \"awslogs-group\": \"/ecs/web-app\", \"awslogs-region\": \"us-east-1\", \"awslogs-stream-prefix\": \"web\" } },\n    \"healthCheck\": { \"command\": [\"CMD-SHELL\", \"curl -f http://localhost:8080/health || exit 1\"], \"interval\": 30, \"timeout\": 5, \"retries\": 3 }\n  }]\n}\n",
+            "service.yml": "Resources:\n  WebService:\n    Type: AWS::ECS::Service\n    Properties:\n      LaunchType: FARGATE\n      DesiredCount: 3\n      DeploymentConfiguration:\n        MinimumHealthyPercent: 100\n        MaximumPercent: 200\n      NetworkConfiguration:\n        AwsvpcConfiguration:\n          Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]\n          SecurityGroups: [!Ref WebSG]\n      LoadBalancers:\n        - TargetGroupArn: !Ref TG\n          ContainerName: web\n          ContainerPort: 8080\n",
+            "autoscaling.yml": "Resources:\n  CpuScaling:\n    Type: AWS::ApplicationAutoScaling::ScalingPolicy\n    Properties:\n      PolicyType: TargetTrackingScaling\n      TargetTrackingScalingPolicyConfiguration:\n        TargetValue: 70.0\n        PredefinedMetricSpecification:\n          PredefinedMetricType: ECSServiceAverageCPUUtilization\n"
           }
         },
         "challenges": [
           {
-            "id": "a-pwd",
-            "prompt": "Print the current directory.",
-            "expectCommand": "^pwd$"
-          },
-          {
-            "id": "a-cd",
-            "prompt": "Go to your scratch dir `/home/student/aws-lab`.",
+            "id": "td-cd",
+            "prompt": "Move into the ECS lab at `/home/student/ecs-lab`.",
             "expectFs": {
               "kind": "cwd",
-              "path": "/home/student/aws-lab"
+              "path": "/home/student/ecs-lab"
             }
           },
           {
-            "id": "a-ls",
-            "prompt": "List the files there (`ls`).",
-            "expectCommand": "^ls(\\s.*)?$"
+            "id": "td-cat",
+            "prompt": "Print `task-definition.json`.",
+            "expectCommand": "^cat\\s+.*task-definition\\.json"
           },
           {
-            "id": "a-ls-l",
-            "prompt": "Long listing (`ls -l`).",
-            "expectCommand": "ls\\s+-l"
+            "id": "td-family",
+            "prompt": "Find the `family` field.",
+            "expectCommand": "grep\\s+.*\\\"family\\\".*task-definition\\.json"
           },
           {
-            "id": "a-tree",
-            "prompt": "Show a tree view of the current directory.",
-            "expectCommand": "^tree(\\s.*)?$"
+            "id": "td-cpu",
+            "prompt": "Find the `cpu` field.",
+            "expectCommand": "grep\\s+.*\\\"cpu\\\".*task-definition\\.json"
           },
           {
-            "id": "a-stat",
-            "prompt": "Run `stat` on `cloudformation.yml`.",
-            "expectCommand": "stat\\s+.*cloudformation\\.yml"
+            "id": "td-memory",
+            "prompt": "Find the `memory` field.",
+            "expectCommand": "grep\\s+.*\\\"memory\\\".*task-definition\\.json"
           },
           {
-            "id": "a-file",
-            "prompt": "Identify the type of `cloudformation.yml` with `file`.",
-            "expectCommand": "^file\\s+.*cloudformation\\.yml"
+            "id": "td-image",
+            "prompt": "Find the container `image:` URI.",
+            "expectCommand": "grep\\s+.*\\\"image\\\".*task-definition\\.json"
+          },
+          {
+            "id": "td-roles",
+            "prompt": "Find every `Arn` IAM role reference.",
+            "expectCommand": "grep\\s+.*\\\"arn:aws:iam.*task-definition\\.json"
+          },
+          {
+            "id": "td-logs",
+            "prompt": "Find the `logConfiguration:` block.",
+            "expectCommand": "grep\\s+.*\\\"logConfiguration\\\".*task-definition\\.json"
+          },
+          {
+            "id": "td-health",
+            "prompt": "Find the `healthCheck:` block.",
+            "expectCommand": "grep\\s+.*\\\"healthCheck\\\".*task-definition\\.json"
           }
         ]
       },
       {
-        "id": "core-files",
-        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
-        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "id": "service",
+        "title": "\ud83d\ude80 Lab 2 \u00b7 ECS service & rolling deploys",
+        "description": "## Goal\nGrep desired count, deploy %, networking.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/ecs-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "task-definition.json": "{\n  \"family\": \"web-app\",\n  \"networkMode\": \"awsvpc\",\n  \"requiresCompatibilities\": [\"FARGATE\"],\n  \"cpu\": \"512\",\n  \"memory\": \"1024\",\n  \"executionRoleArn\": \"arn:aws:iam::123:role/ecsTaskExecRole\",\n  \"taskRoleArn\":      \"arn:aws:iam::123:role/AppTaskRole\",\n  \"containerDefinitions\": [{\n    \"name\": \"web\",\n    \"image\": \"123.dkr.ecr.us-east-1.amazonaws.com/web:1.0\",\n    \"essential\": true,\n    \"portMappings\": [{ \"containerPort\": 8080, \"protocol\": \"tcp\" }],\n    \"environment\": [{ \"name\": \"NODE_ENV\", \"value\": \"production\" }],\n    \"logConfiguration\": { \"logDriver\": \"awslogs\", \"options\": { \"awslogs-group\": \"/ecs/web-app\", \"awslogs-region\": \"us-east-1\", \"awslogs-stream-prefix\": \"web\" } },\n    \"healthCheck\": { \"command\": [\"CMD-SHELL\", \"curl -f http://localhost:8080/health || exit 1\"], \"interval\": 30, \"timeout\": 5, \"retries\": 3 }\n  }]\n}\n",
+            "service.yml": "Resources:\n  WebService:\n    Type: AWS::ECS::Service\n    Properties:\n      LaunchType: FARGATE\n      DesiredCount: 3\n      DeploymentConfiguration:\n        MinimumHealthyPercent: 100\n        MaximumPercent: 200\n      NetworkConfiguration:\n        AwsvpcConfiguration:\n          Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]\n          SecurityGroups: [!Ref WebSG]\n      LoadBalancers:\n        - TargetGroupArn: !Ref TG\n          ContainerName: web\n          ContainerPort: 8080\n",
+            "autoscaling.yml": "Resources:\n  CpuScaling:\n    Type: AWS::ApplicationAutoScaling::ScalingPolicy\n    Properties:\n      PolicyType: TargetTrackingScaling\n      TargetTrackingScalingPolicyConfiguration:\n        TargetValue: 70.0\n        PredefinedMetricSpecification:\n          PredefinedMetricType: ECSServiceAverageCPUUtilization\n"
           }
         },
         "challenges": [
           {
-            "id": "b-mkdir",
-            "prompt": "Create a directory called `backup` inside `/home/student/aws-lab`.",
-            "expectFs": {
-              "kind": "dirExists",
-              "path": "/home/student/aws-lab/backup"
-            }
+            "id": "sv-cat",
+            "prompt": "Print `service.yml`.",
+            "expectCommand": "^cat\\s+.*service\\.yml"
           },
           {
-            "id": "b-touch",
-            "prompt": "Create an empty file `backup/log.yml`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/aws-lab/backup/log.yml"
-            }
+            "id": "sv-launch",
+            "prompt": "Find `LaunchType: FARGATE`.",
+            "expectCommand": "grep\\s+.*LaunchType.*service\\.yml"
           },
           {
-            "id": "b-cp",
-            "prompt": "Copy `cloudformation.yml` to `backup/cloudformation.yml.bak`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/aws-lab/backup/cloudformation.yml.bak"
-            }
+            "id": "sv-desired",
+            "prompt": "Find `DesiredCount:`.",
+            "expectCommand": "grep\\s+.*DesiredCount.*service\\.yml"
           },
           {
-            "id": "b-mv",
-            "prompt": "Rename `backup/log.yml` to `backup/old.log`.",
-            "expectFs": {
-              "kind": "and",
-              "checks": [
-                {
-                  "kind": "fileExists",
-                  "path": "/home/student/aws-lab/backup/old.log"
-                },
-                {
-                  "kind": "fileMissing",
-                  "path": "/home/student/aws-lab/backup/log.yml"
-                }
-              ]
-            }
+            "id": "sv-min",
+            "prompt": "Find `MinimumHealthyPercent`.",
+            "expectCommand": "grep\\s+.*MinimumHealthyPercent.*service\\.yml"
           },
           {
-            "id": "b-rm",
-            "prompt": "Delete `backup/old.log`.",
-            "expectFs": {
-              "kind": "fileMissing",
-              "path": "/home/student/aws-lab/backup/old.log"
-            }
+            "id": "sv-max",
+            "prompt": "Find `MaximumPercent`.",
+            "expectCommand": "grep\\s+.*MaximumPercent.*service\\.yml"
           },
           {
-            "id": "b-mkdir-p",
-            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
-            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+            "id": "sv-subnets",
+            "prompt": "Find the `Subnets:` array.",
+            "expectCommand": "grep\\s+.*Subnets:.*service\\.yml"
+          },
+          {
+            "id": "sv-lb",
+            "prompt": "Find the `LoadBalancers:` block.",
+            "expectCommand": "grep\\s+.*LoadBalancers:.*service\\.yml"
           }
         ]
       },
       {
-        "id": "core-read",
-        "title": "\ud83d\udd0d Lab C \u00b7 Read & search AWS ECS & Fargate notes",
-        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "id": "autoscaling",
+        "title": "\ud83d\udcc8 Lab 3 \u00b7 Auto-scaling",
+        "description": "## Goal\nGrep target tracking + CPU.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/ecs-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "task-definition.json": "{\n  \"family\": \"web-app\",\n  \"networkMode\": \"awsvpc\",\n  \"requiresCompatibilities\": [\"FARGATE\"],\n  \"cpu\": \"512\",\n  \"memory\": \"1024\",\n  \"executionRoleArn\": \"arn:aws:iam::123:role/ecsTaskExecRole\",\n  \"taskRoleArn\":      \"arn:aws:iam::123:role/AppTaskRole\",\n  \"containerDefinitions\": [{\n    \"name\": \"web\",\n    \"image\": \"123.dkr.ecr.us-east-1.amazonaws.com/web:1.0\",\n    \"essential\": true,\n    \"portMappings\": [{ \"containerPort\": 8080, \"protocol\": \"tcp\" }],\n    \"environment\": [{ \"name\": \"NODE_ENV\", \"value\": \"production\" }],\n    \"logConfiguration\": { \"logDriver\": \"awslogs\", \"options\": { \"awslogs-group\": \"/ecs/web-app\", \"awslogs-region\": \"us-east-1\", \"awslogs-stream-prefix\": \"web\" } },\n    \"healthCheck\": { \"command\": [\"CMD-SHELL\", \"curl -f http://localhost:8080/health || exit 1\"], \"interval\": 30, \"timeout\": 5, \"retries\": 3 }\n  }]\n}\n",
+            "service.yml": "Resources:\n  WebService:\n    Type: AWS::ECS::Service\n    Properties:\n      LaunchType: FARGATE\n      DesiredCount: 3\n      DeploymentConfiguration:\n        MinimumHealthyPercent: 100\n        MaximumPercent: 200\n      NetworkConfiguration:\n        AwsvpcConfiguration:\n          Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]\n          SecurityGroups: [!Ref WebSG]\n      LoadBalancers:\n        - TargetGroupArn: !Ref TG\n          ContainerName: web\n          ContainerPort: 8080\n",
+            "autoscaling.yml": "Resources:\n  CpuScaling:\n    Type: AWS::ApplicationAutoScaling::ScalingPolicy\n    Properties:\n      PolicyType: TargetTrackingScaling\n      TargetTrackingScalingPolicyConfiguration:\n        TargetValue: 70.0\n        PredefinedMetricSpecification:\n          PredefinedMetricType: ECSServiceAverageCPUUtilization\n"
           }
         },
         "challenges": [
           {
-            "id": "c-cat",
-            "prompt": "Print `cloudformation.yml` with `cat`.",
-            "expectCommand": "cat\\s+.*cloudformation\\.yml"
+            "id": "au-cat",
+            "prompt": "Print `autoscaling.yml`.",
+            "expectCommand": "^cat\\s+.*autoscaling\\.yml"
           },
           {
-            "id": "c-cat-n",
-            "prompt": "Print `cloudformation.yml` WITH line numbers (`cat -n`).",
-            "expectCommand": "cat\\s+-n\\s+.*cloudformation\\.yml"
+            "id": "au-target",
+            "prompt": "Find the `TargetValue:`.",
+            "expectCommand": "grep\\s+.*TargetValue.*autoscaling\\.yml"
           },
           {
-            "id": "c-head",
-            "prompt": "First 3 lines of `cloudformation.yml` (`head -n 3`).",
-            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-tail",
-            "prompt": "Last 2 lines of `cloudformation.yml` (`tail -n 2`).",
-            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-wc",
-            "prompt": "Count lines of `cloudformation.yml` (`wc -l`).",
-            "expectCommand": "wc\\s+-l\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-grep",
-            "prompt": "Find lines containing `AWS` in `cloudformation.yml`.",
-            "expectCommand": "grep\\s+.*AWS.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-grep-i",
-            "prompt": "Case-insensitive search for `aws` recursively (`grep -ri`).",
-            "expectCommand": "grep\\s+-[ri]+\\s+"
-          },
-          {
-            "id": "c-grep-c",
-            "prompt": "Count matches of `AWS` in `cloudformation.yml` with `grep -c`.",
-            "expectCommand": "grep\\s+-c\\s+AWS"
-          }
-        ]
-      },
-      {
-        "id": "core-pipe",
-        "title": "\u26a1 Lab D \u00b7 Pipe & transform AWS ECS & Fargate files",
-        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
-        "setup": {
-          "scratchDir": "/home/student/aws-lab",
-          "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "d-redirect",
-            "prompt": "Write \"AWS practice\" into `note.txt` in your scratch dir.",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/aws-lab/note.txt",
-              "matches": "AWS"
-            }
-          },
-          {
-            "id": "d-append",
-            "prompt": "Append a second line \"line two\" to that file (`>>`).",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/aws-lab/note.txt",
-              "matches": "line two"
-            }
-          },
-          {
-            "id": "d-pipe",
-            "prompt": "Pipe `cat cloudformation.yml` into `grep AWS`.",
-            "expectCommand": "cat\\s+.*cloudformation\\.yml\\s*\\|\\s*grep\\s+.*AWS"
-          },
-          {
-            "id": "d-sort",
-            "prompt": "Pipe `ls` through `sort -r`.",
-            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
-          },
-          {
-            "id": "d-uniq",
-            "prompt": "Pipe `cat cloudformation.yml | sort | uniq` to dedupe lines.",
-            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*sort.*\\|\\s*uniq"
-          },
-          {
-            "id": "d-cut",
-            "prompt": "Cut the first field of any file using `cut -d`.",
-            "expectCommand": "cut\\s+-d"
-          },
-          {
-            "id": "d-tr",
-            "prompt": "Pipe `cloudformation.yml` through `tr a-z A-Z` to uppercase it.",
-            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
-          },
-          {
-            "id": "d-sed",
-            "prompt": "Use `sed` to replace `AWS` with DONE in `cloudformation.yml`.",
-            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/AWS/DONE"
-          },
-          {
-            "id": "d-awk",
-            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
-            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
-          },
-          {
-            "id": "d-tee",
-            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
-            "expectCommand": "ls.*\\|\\s*tee\\s+"
-          }
-        ]
-      },
-      {
-        "id": "core-sys",
-        "title": "\ud83d\udda5 Lab E \u00b7 AWS ECS & Fargate \u00b7 system & tooling tour",
-        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
-        "setup": {
-          "scratchDir": "/home/student/aws-lab",
-          "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "e-ps",
-            "prompt": "List processes with `ps`.",
-            "expectCommand": "^ps(\\s.*)?$"
-          },
-          {
-            "id": "e-df",
-            "prompt": "Disk usage with `df`.",
-            "expectCommand": "^df(\\s.*)?$"
-          },
-          {
-            "id": "e-du",
-            "prompt": "Disk usage of `/home/student/aws-lab` (`du`).",
-            "expectCommand": "du\\s+.*\\/home\\/student\\/aws-lab"
-          },
-          {
-            "id": "e-free",
-            "prompt": "Memory with `free`.",
-            "expectCommand": "^free(\\s.*)?$"
-          },
-          {
-            "id": "e-uptime",
-            "prompt": "Show uptime.",
-            "expectCommand": "^uptime$"
-          },
-          {
-            "id": "e-date",
-            "prompt": "Current date.",
-            "expectCommand": "^date$"
-          },
-          {
-            "id": "e-id",
-            "prompt": "Your user id (`id`).",
-            "expectCommand": "^id$"
-          },
-          {
-            "id": "e-uname",
-            "prompt": "Kernel info (`uname -a`).",
-            "expectCommand": "^uname\\s+-a"
-          },
-          {
-            "id": "e-chmod",
-            "prompt": "Chmod `cloudformation.yml` to 644.",
-            "expectCommand": "chmod\\s+644\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "e-tar",
-            "prompt": "Create a tar.gz of `/home/student/aws-lab` called `bundle.tgz`.",
-            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
-          },
-          {
-            "id": "e-curl",
-            "prompt": "Run `curl https://example.com`.",
-            "expectCommand": "^curl\\s+https?:"
-          },
-          {
-            "id": "e-ssh",
-            "prompt": "Run `ssh user@host` (simulated).",
-            "expectCommand": "^ssh\\s+\\S+@\\S+"
-          },
-          {
-            "id": "e-find",
-            "prompt": "Find files named `*.yml` under your scratch dir.",
-            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.yml"
-          },
-          {
-            "id": "e-history",
-            "prompt": "Show your command history.",
-            "expectCommand": "^history$"
-          },
-          {
-            "id": "e-which",
-            "prompt": "Find which `grep` you would run.",
-            "expectCommand": "^which\\s+grep"
-          },
-          {
-            "id": "e-man",
-            "prompt": "Open the manual for `find`.",
-            "expectCommand": "^man\\s+find"
-          },
-          {
-            "id": "e-export",
-            "prompt": "Export an env var (`export TOPIC=demo`).",
-            "expectCommand": "^export\\s+TOPIC=",
-            "expectFs": {
-              "kind": "envHas",
-              "name": "TOPIC"
-            }
-          },
-          {
-            "id": "e-echo-var",
-            "prompt": "Echo the TOPIC env var.",
-            "expectCommand": "^echo\\s+\\$TOPIC"
-          },
-          {
-            "id": "e-alias",
-            "prompt": "List aliases.",
-            "expectCommand": "^alias$"
+            "id": "au-cpu",
+            "prompt": "Find the CPU metric type.",
+            "expectCommand": "grep\\s+.*CPUUtilization.*autoscaling\\.yml"
           }
         ]
       }

@@ -460,369 +460,142 @@
     ]
   },
   "practice": {
-    "intro": "Practise the universal command-line skills with files themed for AWS. Your scratch directory is pre-seeded with AWS sample files so every `grep`, `sed`, `awk`, `find`, and pipe you run hits realistic content for AWS RDS Advanced.  Type `help` in the terminal to list all ~80 commands.",
+    "intro": "Advanced RDS: Multi-AZ, read replicas, Aurora Serverless v2, performance insights, slow-query logs, parameter groups.  Inspect a production-grade Postgres stack.",
     "labs": [
       {
-        "id": "core-nav",
-        "title": "\ud83e\udded Lab A \u00b7 Find your way around the AWS scratch dir",
-        "description": "## Goal\nLearn the core navigation commands while exploring the AWS scratch dir.\n\n**Commands:** `pwd`, `ls`, `cd`, `tree`, `stat`, `file`",
+        "id": "rds-config",
+        "title": "\ud83d\udcbe Lab 1 \u00b7 RDS instance config",
+        "description": "## Goal\nGrep engine, class, HA, backups, encryption.\n\n**Commands:** `cat`, `grep`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/rds-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "rds.yml": "Resources:\n  PrimaryDB:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      Engine: postgres\n      EngineVersion: '16.2'\n      DBInstanceClass: db.r6g.large\n      AllocatedStorage: 200\n      MultiAZ: true\n      BackupRetentionPeriod: 14\n      DeletionProtection: true\n      StorageEncrypted: true\n      KmsKeyId: !Ref DBKey\n      EnablePerformanceInsights: true\n      MonitoringInterval: 60\n  ReadReplica:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      SourceDBInstanceIdentifier: !Ref PrimaryDB\n      DBInstanceClass: db.r6g.large\n  AuroraCluster:\n    Type: AWS::RDS::DBCluster\n    Properties:\n      Engine: aurora-postgresql\n      ServerlessV2ScalingConfiguration: { MinCapacity: 0.5, MaxCapacity: 8 }\n",
+            "slow-queries.log": "duration=5240ms query='SELECT * FROM orders WHERE customer_id=$1'\nduration=12ms   query='SELECT COUNT(*) FROM users WHERE id=$1'\nduration=8800ms query='SELECT * FROM orders o JOIN users u ON ...' rows=2000000\nduration=3ms    query='SELECT id FROM users WHERE email=$1' index=idx_email\n",
+            "parameter-group.txt": "shared_buffers = 8GB\nmax_connections = 200\nwork_mem = 16MB\neffective_cache_size = 24GB\nlog_min_duration_statement = 1000   # log queries > 1s\n# TODO: tune autovacuum\n"
           }
         },
         "challenges": [
           {
-            "id": "a-pwd",
-            "prompt": "Print the current directory.",
-            "expectCommand": "^pwd$"
-          },
-          {
-            "id": "a-cd",
-            "prompt": "Go to your scratch dir `/home/student/aws-lab`.",
+            "id": "rd-cd",
+            "prompt": "Move into the RDS lab at `/home/student/rds-lab`.",
             "expectFs": {
               "kind": "cwd",
-              "path": "/home/student/aws-lab"
+              "path": "/home/student/rds-lab"
             }
           },
           {
-            "id": "a-ls",
-            "prompt": "List the files there (`ls`).",
-            "expectCommand": "^ls(\\s.*)?$"
+            "id": "rd-cat",
+            "prompt": "Print `rds.yml`.",
+            "expectCommand": "^cat\\s+.*rds\\.yml"
           },
           {
-            "id": "a-ls-l",
-            "prompt": "Long listing (`ls -l`).",
-            "expectCommand": "ls\\s+-l"
+            "id": "rd-engine",
+            "prompt": "Find every `Engine:` declaration.",
+            "expectCommand": "grep\\s+.*Engine:.*rds\\.yml"
           },
           {
-            "id": "a-tree",
-            "prompt": "Show a tree view of the current directory.",
-            "expectCommand": "^tree(\\s.*)?$"
+            "id": "rd-multi",
+            "prompt": "Find the `MultiAZ:` setting.",
+            "expectCommand": "grep\\s+.*MultiAZ:.*rds\\.yml"
           },
           {
-            "id": "a-stat",
-            "prompt": "Run `stat` on `cloudformation.yml`.",
-            "expectCommand": "stat\\s+.*cloudformation\\.yml"
+            "id": "rd-backup",
+            "prompt": "Find the `BackupRetentionPeriod:` setting.",
+            "expectCommand": "grep\\s+.*BackupRetentionPeriod.*rds\\.yml"
           },
           {
-            "id": "a-file",
-            "prompt": "Identify the type of `cloudformation.yml` with `file`.",
-            "expectCommand": "^file\\s+.*cloudformation\\.yml"
+            "id": "rd-encrypt",
+            "prompt": "Find the `StorageEncrypted:` setting.",
+            "expectCommand": "grep\\s+.*StorageEncrypted.*rds\\.yml"
+          },
+          {
+            "id": "rd-pi",
+            "prompt": "Find the `EnablePerformanceInsights:` setting.",
+            "expectCommand": "grep\\s+.*PerformanceInsights.*rds\\.yml"
+          },
+          {
+            "id": "rd-replica",
+            "prompt": "Find the read replica's `SourceDBInstanceIdentifier:`.",
+            "expectCommand": "grep\\s+.*SourceDBInstanceIdentifier.*rds\\.yml"
+          },
+          {
+            "id": "rd-aurora",
+            "prompt": "Find the Aurora Serverless v2 scaling block.",
+            "expectCommand": "grep\\s+.*ServerlessV2ScalingConfiguration.*rds\\.yml"
           }
         ]
       },
       {
-        "id": "core-files",
-        "title": "\ud83d\udcc1 Lab B \u00b7 Create, copy, move, delete",
-        "description": "## Goal\nManage files & folders in your scratch dir.\n\n**Commands:** `mkdir`, `touch`, `cp`, `mv`, `rm`, `mkdir -p`",
+        "id": "slow-queries",
+        "title": "\ud83d\udc0c Lab 2 \u00b7 Slow-query investigation",
+        "description": "## Goal\nGrep queries by duration.\n\n**Commands:** `cat`, `grep`, `awk`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/rds-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "rds.yml": "Resources:\n  PrimaryDB:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      Engine: postgres\n      EngineVersion: '16.2'\n      DBInstanceClass: db.r6g.large\n      AllocatedStorage: 200\n      MultiAZ: true\n      BackupRetentionPeriod: 14\n      DeletionProtection: true\n      StorageEncrypted: true\n      KmsKeyId: !Ref DBKey\n      EnablePerformanceInsights: true\n      MonitoringInterval: 60\n  ReadReplica:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      SourceDBInstanceIdentifier: !Ref PrimaryDB\n      DBInstanceClass: db.r6g.large\n  AuroraCluster:\n    Type: AWS::RDS::DBCluster\n    Properties:\n      Engine: aurora-postgresql\n      ServerlessV2ScalingConfiguration: { MinCapacity: 0.5, MaxCapacity: 8 }\n",
+            "slow-queries.log": "duration=5240ms query='SELECT * FROM orders WHERE customer_id=$1'\nduration=12ms   query='SELECT COUNT(*) FROM users WHERE id=$1'\nduration=8800ms query='SELECT * FROM orders o JOIN users u ON ...' rows=2000000\nduration=3ms    query='SELECT id FROM users WHERE email=$1' index=idx_email\n",
+            "parameter-group.txt": "shared_buffers = 8GB\nmax_connections = 200\nwork_mem = 16MB\neffective_cache_size = 24GB\nlog_min_duration_statement = 1000   # log queries > 1s\n# TODO: tune autovacuum\n"
           }
         },
         "challenges": [
           {
-            "id": "b-mkdir",
-            "prompt": "Create a directory called `backup` inside `/home/student/aws-lab`.",
-            "expectFs": {
-              "kind": "dirExists",
-              "path": "/home/student/aws-lab/backup"
-            }
+            "id": "sq-cat",
+            "prompt": "Print `slow-queries.log`.",
+            "expectCommand": "^cat\\s+.*slow-queries\\.log"
           },
           {
-            "id": "b-touch",
-            "prompt": "Create an empty file `backup/log.yml`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/aws-lab/backup/log.yml"
-            }
+            "id": "sq-grep",
+            "prompt": "Find every query with > 1000ms duration (grep `duration=[0-9]+ms`).",
+            "expectCommand": "grep\\s+-E\\s+.*duration=[0-9]+ms.*slow-queries\\.log|grep\\s+.*duration=.*slow-queries\\.log"
           },
           {
-            "id": "b-cp",
-            "prompt": "Copy `cloudformation.yml` to `backup/cloudformation.yml.bak`.",
-            "expectFs": {
-              "kind": "fileExists",
-              "path": "/home/student/aws-lab/backup/cloudformation.yml.bak"
-            }
+            "id": "sq-join",
+            "prompt": "Find the JOIN query.",
+            "expectCommand": "grep\\s+.*\\bJOIN\\b.*slow-queries\\.log"
           },
           {
-            "id": "b-mv",
-            "prompt": "Rename `backup/log.yml` to `backup/old.log`.",
-            "expectFs": {
-              "kind": "and",
-              "checks": [
-                {
-                  "kind": "fileExists",
-                  "path": "/home/student/aws-lab/backup/old.log"
-                },
-                {
-                  "kind": "fileMissing",
-                  "path": "/home/student/aws-lab/backup/log.yml"
-                }
-              ]
-            }
-          },
-          {
-            "id": "b-rm",
-            "prompt": "Delete `backup/old.log`.",
-            "expectFs": {
-              "kind": "fileMissing",
-              "path": "/home/student/aws-lab/backup/old.log"
-            }
-          },
-          {
-            "id": "b-mkdir-p",
-            "prompt": "Use `mkdir -p` to create nested `backup/2026/may`.",
-            "expectCommand": "mkdir\\s+-p\\s+.*backup\\/2026\\/may"
+            "id": "sq-index",
+            "prompt": "Find the query that already uses an index.",
+            "expectCommand": "grep\\s+.*\\bindex=.*slow-queries\\.log"
           }
         ]
       },
       {
-        "id": "core-read",
-        "title": "\ud83d\udd0d Lab C \u00b7 Read & search AWS RDS Advanced notes",
-        "description": "## Goal\nView contents and `grep` inside them.\n\n**Commands:** `cat`, `head`, `tail`, `wc`, `grep -i/-n/-c/-r`",
+        "id": "parameter-group",
+        "title": "\u2699\ufe0f Lab 3 \u00b7 Parameter group",
+        "description": "## Goal\nGrep Postgres tunables.\n\n**Commands:** `cat`, `grep`, `echo >>`",
         "setup": {
-          "scratchDir": "/home/student/aws-lab",
+          "scratchDir": "/home/student/rds-lab",
           "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
+            "rds.yml": "Resources:\n  PrimaryDB:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      Engine: postgres\n      EngineVersion: '16.2'\n      DBInstanceClass: db.r6g.large\n      AllocatedStorage: 200\n      MultiAZ: true\n      BackupRetentionPeriod: 14\n      DeletionProtection: true\n      StorageEncrypted: true\n      KmsKeyId: !Ref DBKey\n      EnablePerformanceInsights: true\n      MonitoringInterval: 60\n  ReadReplica:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      SourceDBInstanceIdentifier: !Ref PrimaryDB\n      DBInstanceClass: db.r6g.large\n  AuroraCluster:\n    Type: AWS::RDS::DBCluster\n    Properties:\n      Engine: aurora-postgresql\n      ServerlessV2ScalingConfiguration: { MinCapacity: 0.5, MaxCapacity: 8 }\n",
+            "slow-queries.log": "duration=5240ms query='SELECT * FROM orders WHERE customer_id=$1'\nduration=12ms   query='SELECT COUNT(*) FROM users WHERE id=$1'\nduration=8800ms query='SELECT * FROM orders o JOIN users u ON ...' rows=2000000\nduration=3ms    query='SELECT id FROM users WHERE email=$1' index=idx_email\n",
+            "parameter-group.txt": "shared_buffers = 8GB\nmax_connections = 200\nwork_mem = 16MB\neffective_cache_size = 24GB\nlog_min_duration_statement = 1000   # log queries > 1s\n# TODO: tune autovacuum\n"
           }
         },
         "challenges": [
           {
-            "id": "c-cat",
-            "prompt": "Print `cloudformation.yml` with `cat`.",
-            "expectCommand": "cat\\s+.*cloudformation\\.yml"
+            "id": "pg-cat",
+            "prompt": "Print `parameter-group.txt`.",
+            "expectCommand": "^cat\\s+.*parameter-group\\.txt"
           },
           {
-            "id": "c-cat-n",
-            "prompt": "Print `cloudformation.yml` WITH line numbers (`cat -n`).",
-            "expectCommand": "cat\\s+-n\\s+.*cloudformation\\.yml"
+            "id": "pg-buffers",
+            "prompt": "Find the `shared_buffers` setting.",
+            "expectCommand": "grep\\s+.*shared_buffers.*parameter-group\\.txt"
           },
           {
-            "id": "c-head",
-            "prompt": "First 3 lines of `cloudformation.yml` (`head -n 3`).",
-            "expectCommand": "head\\s+(-n\\s+)?-?3\\s+.*cloudformation\\.yml"
+            "id": "pg-conn",
+            "prompt": "Find the `max_connections` setting.",
+            "expectCommand": "grep\\s+.*max_connections.*parameter-group\\.txt"
           },
           {
-            "id": "c-tail",
-            "prompt": "Last 2 lines of `cloudformation.yml` (`tail -n 2`).",
-            "expectCommand": "tail\\s+(-n\\s+)?-?2\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-wc",
-            "prompt": "Count lines of `cloudformation.yml` (`wc -l`).",
-            "expectCommand": "wc\\s+-l\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-grep",
-            "prompt": "Find lines containing `AWS` in `cloudformation.yml`.",
-            "expectCommand": "grep\\s+.*AWS.*cloudformation\\.yml"
-          },
-          {
-            "id": "c-grep-i",
-            "prompt": "Case-insensitive search for `aws` recursively (`grep -ri`).",
-            "expectCommand": "grep\\s+-[ri]+\\s+"
-          },
-          {
-            "id": "c-grep-c",
-            "prompt": "Count matches of `AWS` in `cloudformation.yml` with `grep -c`.",
-            "expectCommand": "grep\\s+-c\\s+AWS"
-          }
-        ]
-      },
-      {
-        "id": "core-pipe",
-        "title": "\u26a1 Lab D \u00b7 Pipe & transform AWS RDS Advanced files",
-        "description": "## Goal\nChain commands together.\n\n**Operators:** `|`, `>`, `>>`     **Commands:** `sort`, `uniq`, `cut`, `tr`, `sed`, `awk`, `tee`",
-        "setup": {
-          "scratchDir": "/home/student/aws-lab",
-          "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "d-redirect",
-            "prompt": "Write \"AWS practice\" into `note.txt` in your scratch dir.",
+            "id": "pg-add-vac",
+            "prompt": "Append `autovacuum_naptime = 30s` to `parameter-group.txt`.",
             "expectFs": {
               "kind": "fileContent",
-              "path": "/home/student/aws-lab/note.txt",
-              "matches": "AWS"
+              "path": "/home/student/rds-lab/parameter-group.txt",
+              "matches": "autovacuum_naptime\\s*=\\s*30s"
             }
-          },
-          {
-            "id": "d-append",
-            "prompt": "Append a second line \"line two\" to that file (`>>`).",
-            "expectFs": {
-              "kind": "fileContent",
-              "path": "/home/student/aws-lab/note.txt",
-              "matches": "line two"
-            }
-          },
-          {
-            "id": "d-pipe",
-            "prompt": "Pipe `cat cloudformation.yml` into `grep AWS`.",
-            "expectCommand": "cat\\s+.*cloudformation\\.yml\\s*\\|\\s*grep\\s+.*AWS"
-          },
-          {
-            "id": "d-sort",
-            "prompt": "Pipe `ls` through `sort -r`.",
-            "expectCommand": "ls(\\s+.*)?\\s*\\|\\s*sort\\s+-r"
-          },
-          {
-            "id": "d-uniq",
-            "prompt": "Pipe `cat cloudformation.yml | sort | uniq` to dedupe lines.",
-            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*sort.*\\|\\s*uniq"
-          },
-          {
-            "id": "d-cut",
-            "prompt": "Cut the first field of any file using `cut -d`.",
-            "expectCommand": "cut\\s+-d"
-          },
-          {
-            "id": "d-tr",
-            "prompt": "Pipe `cloudformation.yml` through `tr a-z A-Z` to uppercase it.",
-            "expectCommand": "cat.*cloudformation\\.yml.*\\|\\s*tr\\s+[a-zA-Z\\-]+"
-          },
-          {
-            "id": "d-sed",
-            "prompt": "Use `sed` to replace `AWS` with DONE in `cloudformation.yml`.",
-            "expectCommand": "sed\\s+(-e\\s+)?[\"']?s/AWS/DONE"
-          },
-          {
-            "id": "d-awk",
-            "prompt": "Use `awk` to print the first column of any file (`awk {print $1}`).",
-            "expectCommand": "awk\\s+[\"\\']?\\{print\\s+\\$1\\}"
-          },
-          {
-            "id": "d-tee",
-            "prompt": "Pipe `ls` through `tee files.txt` so it both prints AND saves.",
-            "expectCommand": "ls.*\\|\\s*tee\\s+"
-          }
-        ]
-      },
-      {
-        "id": "core-sys",
-        "title": "\ud83d\udda5 Lab E \u00b7 AWS RDS Advanced \u00b7 system & tooling tour",
-        "description": "## Goal\nWalk through every other command family.\n\n**Commands:** `ps`, `df`, `du`, `free`, `uptime`, `date`, `id`, `uname`, `chmod`, `tar`, `curl`, `ssh`, `find`, `history`, `which`, `man`, `echo $VAR`, `export`, `alias`",
-        "setup": {
-          "scratchDir": "/home/student/aws-lab",
-          "files": {
-            "cloudformation.yml": "AWSTemplateFormatVersion: \"2010-09-09\"\nResources:\n  Bucket:\n    Type: AWS::S3::Bucket\n# TODO: add lambda\n",
-            "lambda.py": "def handler(event, context):\n    return { \"statusCode\": 200, \"body\": \"hello from lambda\" }\n",
-            "s3-policy.json": "{ \"Version\": \"2012-10-17\", \"Statement\": [{ \"Effect\": \"Allow\", \"Action\": \"s3:*\", \"Resource\": \"*\" }] }\n"
-          }
-        },
-        "challenges": [
-          {
-            "id": "e-ps",
-            "prompt": "List processes with `ps`.",
-            "expectCommand": "^ps(\\s.*)?$"
-          },
-          {
-            "id": "e-df",
-            "prompt": "Disk usage with `df`.",
-            "expectCommand": "^df(\\s.*)?$"
-          },
-          {
-            "id": "e-du",
-            "prompt": "Disk usage of `/home/student/aws-lab` (`du`).",
-            "expectCommand": "du\\s+.*\\/home\\/student\\/aws-lab"
-          },
-          {
-            "id": "e-free",
-            "prompt": "Memory with `free`.",
-            "expectCommand": "^free(\\s.*)?$"
-          },
-          {
-            "id": "e-uptime",
-            "prompt": "Show uptime.",
-            "expectCommand": "^uptime$"
-          },
-          {
-            "id": "e-date",
-            "prompt": "Current date.",
-            "expectCommand": "^date$"
-          },
-          {
-            "id": "e-id",
-            "prompt": "Your user id (`id`).",
-            "expectCommand": "^id$"
-          },
-          {
-            "id": "e-uname",
-            "prompt": "Kernel info (`uname -a`).",
-            "expectCommand": "^uname\\s+-a"
-          },
-          {
-            "id": "e-chmod",
-            "prompt": "Chmod `cloudformation.yml` to 644.",
-            "expectCommand": "chmod\\s+644\\s+.*cloudformation\\.yml"
-          },
-          {
-            "id": "e-tar",
-            "prompt": "Create a tar.gz of `/home/student/aws-lab` called `bundle.tgz`.",
-            "expectCommand": "tar\\s+-c[vz]*f\\s+bundle\\.tgz"
-          },
-          {
-            "id": "e-curl",
-            "prompt": "Run `curl https://example.com`.",
-            "expectCommand": "^curl\\s+https?:"
-          },
-          {
-            "id": "e-ssh",
-            "prompt": "Run `ssh user@host` (simulated).",
-            "expectCommand": "^ssh\\s+\\S+@\\S+"
-          },
-          {
-            "id": "e-find",
-            "prompt": "Find files named `*.yml` under your scratch dir.",
-            "expectCommand": "find\\s+.*-name\\s+[\"\\']?\\*\\.yml"
-          },
-          {
-            "id": "e-history",
-            "prompt": "Show your command history.",
-            "expectCommand": "^history$"
-          },
-          {
-            "id": "e-which",
-            "prompt": "Find which `grep` you would run.",
-            "expectCommand": "^which\\s+grep"
-          },
-          {
-            "id": "e-man",
-            "prompt": "Open the manual for `find`.",
-            "expectCommand": "^man\\s+find"
-          },
-          {
-            "id": "e-export",
-            "prompt": "Export an env var (`export TOPIC=demo`).",
-            "expectCommand": "^export\\s+TOPIC=",
-            "expectFs": {
-              "kind": "envHas",
-              "name": "TOPIC"
-            }
-          },
-          {
-            "id": "e-echo-var",
-            "prompt": "Echo the TOPIC env var.",
-            "expectCommand": "^echo\\s+\\$TOPIC"
-          },
-          {
-            "id": "e-alias",
-            "prompt": "List aliases.",
-            "expectCommand": "^alias$"
           }
         ]
       }
