@@ -1,0 +1,117 @@
+# PRACTICE_ROADMAP — domain-specific labs for every topic
+
+## Goal
+Replace the lazy auto-generated 5-lab "nav / files / read / pipe / sys" curriculum (same for every topic) with **domain-specific** practice that actually teaches the topic. A Python topic should ask the learner to read Python files and grep for `def`, write a tiny `app.py`, etc. A Git topic should ask for `git init → add → commit → log`. An AWS topic should ask the learner to inspect a `cloudformation.yml` and grep for resources. **No more "press pwd to pass Python OOP".**
+
+## Schema (unchanged)
+We reuse the existing `PracticeJson` shape compiled by `src/content/practice.ts` (regex strings + `FsCheck` DSL). **No code changes.** Only the generator script changes — the runtime is happy because the JSON shape is identical.
+
+## Constraints
+- The browser terminal simulator only supports ~80 unix commands (no real `python`, `git`, `npm`, etc. execution). So domain labs check `expectCommand` for the **shape** of the right command (e.g. `^git\s+add\s+.*README`) and `expectFs` for the resulting files. This is exactly what `linux-essentials.json` already does.
+- Each topic gets a domain-themed `scratchDir` seeded with `setup.files` relevant to the topic.
+- Each topic gets **3–5 labs** of **5–10 challenges**. Hand-rolled where useful, generated from a topic-aware template otherwise.
+
+## Phased execution
+Each phase regenerates one folder, runs the audit, runs the build, and commits + pushes (so failures are bisectable). The shared infrastructure phase comes first.
+
+---
+
+### Phase 0 — Infrastructure
+- [x] Existing `PracticeJson` schema + runtime compiler in `practice.ts`. No changes.
+- [x] **Per-folder generator infrastructure** under `scripts/practice_gen/`:
+  - `scripts/practice_gen/__init__.py` — tiny helpers (`challenge(...)`, `lab(...)`, `practice(...)`, `cwd(...)`, `file_exists(...)`, `file_content(...)`, etc.) that construct the JSON shape compiled by `src/content/practice.ts`.
+  - `scripts/practice_gen/<folder>.py` — one Python file per folder, exporting `TOPIC_GENERATORS = { topic_id: () -> PracticeJson }`. Each function is hand-written and domain-aware (no shared "5 generic labs" template).
+  - `scripts/run_practice_phase.py <folder>` — driver that walks the folder, looks up each topic id in `TOPIC_GENERATORS`, replaces the topic's `practice` block, validates the JSON before writing, prints a table. Topics without a generator are left untouched, so phases are incremental and safe.
+- [x] Audit verified after each phase with `scripts/audit_practice.py`.
+
+### Phase 1 — `foundations/` (9 topics) ✅ DONE
+- `linux-essentials` — kept hand-written (10 labs / 87 challenges) — driver auto-skips topics with no generator.
+- `git-fundamentals` — **4 labs / 26 challenges** covering init/add/commit, branching/merging, remotes/push/pull, fix/rewind (diff/restore/reset/amend/stash).
+- `relational-databases` + `relational-databases-sql` — **3 labs / 13 challenges each** (explore schema, write JOIN/aggregation queries, fix schema with index + foreign key).
+- `embedded-databases` — **2 labs / 8 challenges** (explore SQLite migrations, add `tags` column migration).
+- `memory-stack-heap` — **2 labs / 9 challenges** (find stack vs heap allocations in a crash log, spot OOM + StackOverflowError).
+- `pointers-references` — **2 labs / 8 challenges** (grep `*ptr` / `&var` / `NULL` in C source, fix null-pointer deref with `sed`).
+- `recursion-mental-model` — **2 labs / 9 challenges** (trace call stack in `trace.log`, find base vs recursive case in `fact.py`).
+- `time-space-complexity` — **2 labs / 8 challenges** (read benchmark `bench.txt`, count nested loops in `nested.py`).
+- Audit: 123 / 123 healthy. Build clean.
+
+### Phase 2 — `python/` (5 topics)
+- `python-fundamentals` — list/dict/string operations in `app.py`, run `wc -l` on Python files, count `def` definitions.
+- `python-oop` — count classes, find `__init__`/`@property` decorators, refactor checks.
+- `python-functional` — find `lambda` / `map` / `filter` / `reduce` usages.
+- `python-error-handling` — grep for `try`/`except`/`finally`/`raise`, examine traceback files.
+- `python-type-hints` — find `: int` / `-> str` / `Optional[...]` annotations; check `mypy.ini`.
+
+### Phase 3 — `typescript/` (8 topics)
+- `ts-fundamentals` — read `.ts` files, find type annotations, count exports.
+- `ts-interfaces-types` — grep for `interface` / `type`, count members.
+- `ts-generics` — find `<T>` / `<K, V>` patterns.
+- `ts-utility-types` / `ts-advanced-types` — find `Partial<...>`, `Pick<...>`, `Record<...>`, conditional types.
+- `ts-decorators` — find `@Component` / `@Injectable` / custom decorators.
+- `ts-modules` — grep `import` / `export default`; inspect a `package.json`.
+- `ts-tsconfig` — read `tsconfig.json`, find `strict` / `target` / `paths`.
+
+### Phase 4 — `react/` (9 topics)
+- `react-fundamentals` — find JSX, `useState`/`useEffect` calls, count components.
+- `react-hooks` — grep for `useMemo` / `useCallback` / custom `use*`.
+- `react-state-effects`, `react-rendering`, `react-context`, `react-forms`, `react-performance`, `react-router`, `react-server-components` — each has its own targeted grep + file-inspection lab set.
+
+### Phase 5 — `angular/` (9 topics)
+- Each Angular topic gets labs around its key APIs: directives, signals, RxJS operators, forms validators, DI tokens, routing configs, standalone bootstrap.
+
+### Phase 6 — `java/` (2) + `dsa-java/` (19)
+- `java-multithreading`, `java-concurrency-advanced` — find `synchronized` / `Lock` / `volatile` / `ExecutorService`.
+- DSA topics — read a `Solution.java`, check for sort/hash/two-pointer/sliding-window patterns; build tiny input files and `wc -l` them.
+
+### Phase 7 — `networking/` (9 topics)
+- `firewalls` — grep `nft` / `iptables` rules; check `firewall.rules`.
+- `load-balancing` — inspect `haproxy.cfg` / `nginx.conf` upstream blocks.
+- `proxies`, `rate-limiting`, `rpc`, `websockets`, `long-polling`, `qps-capacity`, `ftp` — each topic gets file inspection + config-tweak labs.
+
+### Phase 8 — `cloud-devops/` (7 topics)
+- `docker`, `kubernetes`, `cicd-pipelines` — already hand-written domain practice (Dockerfile / compose / k8s manifest / pipeline.yml).
+- `pycharm` — file navigation & shortcuts via terminal proxies (cat / find / grep).
+- `serverless-patterns` — `lambda.py` + `serverless.yml` inspection.
+- `cloud-fundamentals`, `error-logging` — config + log file labs.
+
+### Phase 9 — `aws/` (7 topics)
+- Each AWS topic gets domain configs (CloudFormation/SAM/IAM JSON, VPC YAML, SQS queue config) to inspect and tweak.
+
+### Phase 10 — `ai/` (15 topics)
+- `prompting-fundamentals`, `prompt-engineering-advanced` — edit `prompt.txt`, check for system/user roles, persona, few-shot examples.
+- `llms`, `transformers`, `neural-nets`, `ml-basics` — read `train.py`, `config.yml`; grep for hyperparameters.
+- `rag`, `vector-databases` — inspect chunking config, embedding model name.
+- `agents`, `llm-ops`, `fine-tuning`, `multimodal-models`, `ai-safety-alignment`, `ai-image-generation`, `leverage-strategies` — each gets domain-specific file inspection.
+
+### Phase 11 — `scaling/` (6 topics)
+- `caching` — inspect a `redis.conf` style file, find TTL/eviction policy.
+- `kafka`, `rabbitmq` — inspect broker config / topic config.
+- `partitioning`, `sharding`, `embedded-databases` — schema files + partition keys.
+
+### Phase 12 — `security/` (1 topic) + `system-design/` (9 topics)
+- `security-fundamentals` — audit log inspection, find brute-force/IAM weaknesses, harden a `policy.yml`.
+- System design topics — inspect architecture YAML/JSON, find SLO/error-budget lines, count microservices.
+
+### Phase 13 — `finance/` (7 topics) + `advanced/` (2)
+- Finance — read `transactions.csv`, compute monthly spend via `awk`, find outliers via `grep`.
+- `git-advanced` — rebase/cherry-pick/bisect prompt shapes.
+- `sql-advanced` — window functions, CTEs, query plans.
+
+### Phase 14 — Audit + docs
+- Run `scripts/audit_practice.py` → 124 / 124 healthy.
+- Sample 10 topics manually: confirm Lab 1 prompt mentions the topic by name and the commands are domain-appropriate (not `pwd`/`cd`).
+- Update `EXPANSION_GUIDE.md` to describe the new per-folder generators.
+- Update `README.md` total challenge count.
+
+### Phase 15 — Commit + deploy
+- Single commit per phase OR one big commit at the end (we'll do one at the end since the script is idempotent and the audit is the safety net).
+- `git push origin main` → watch GitHub Actions → confirm Pages deploy is green.
+
+---
+
+## Done criteria
+- Every topic JSON's `practice` block has prompts that reference the topic's subject matter, not generic Linux commands.
+- Lab A of `python-oop` should NOT say "Print the current directory" — it should say something like "Find every class declaration in `solution.py`".
+- The runtime grader is unchanged; the JSON shape is unchanged.
+- All 124 topics audit healthy and the build is clean.
+
