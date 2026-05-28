@@ -7,7 +7,7 @@
   "prereqs": [
     "relational-databases"
   ],
-  "guide": "# Database Internals\n\n## Why Learn Database Internals?\n\nDevelopers who understand how their database actually works can:\n- Choose the right index type\n- Explain why a query suddenly got slow\n- Understand what VACUUM does and why you need it\n- Know when an ORM is hiding something dangerous\n\n```\nSurface level developer: 'Add an index, it will be faster'\nAfter this guide:        'Add a B-tree index on (status, created_at)\n                          using CONCURRENTLY so production isn't locked.\n                          Expect 20MB overhead. Run ANALYZE after.'\n```\n\n---\n\n## B-Tree \u2014 The Index Data Structure\n\n```\nA B-tree is a self-balancing tree that keeps data sorted,\nallowing searches, insertions, and deletions in O(log n).\n\nB-tree node (PostgreSQL default: 8KB pages):\n\n  Page 1 (root):        [30 | 70]\n                       /    |    \\\n  Page 2:           [5|15]  |  [50|60]  \u2190 branch pages\n                            |\n  Page 3:         \u2190 [30|35|40] \u2192       \u2190 leaf pages (actual data or pointers)\n\nLeaf pages contain: {key, heap_pointer}\n  key = the indexed column value\n  heap_pointer = {page_number, slot_number} pointing to actual row in table\n\nB-tree search (SELECT * FROM orders WHERE user_id = 42):\n  1. Read root page: 42 < 70? \u2192 go left\n  2. Read branch: 42 > 30? \u2192 go right subtree\n  3. Read leaf: find 42 \u2192 get heap pointer\n  4. Read heap page at {page:5, slot:7} \u2192 actual row\n  Total: 3-4 page reads vs potentially millions for Seq Scan\n\nB-tree height: log_100(rows) (branching factor ~100 per page)\n  1M rows: height = 3\n  1B rows: height = 5\n  \u2192 Very flat, very fast\n```\n\n---\n\n## Write-Ahead Log (WAL)\n\n```\nQUESTION: If PostgreSQL crashes mid-write, how does it not corrupt data?\n\nANSWER: Write-Ahead Log\n\nWAL Rule: Before changing any data page, write the INTENT to the WAL log first.\n          WAL is sequential I/O (append-only) \u2192 very fast even on HDD.\n\nFlow for UPDATE orders SET status='shipped' WHERE id=42:\n  1. Write WAL record: 'I am about to change page 47, slot 3, field status'\n  2. fsync WAL to disk (durable!)\n  3. Modify the in-memory page (buffer pool)\n  4. Page eventually flushed to disk (async, batched)\n\nCRASH RECOVERY:\n  PostgreSQL restarts \u2192 finds uncommitted WAL records \u2192 replays them\n  Or: finds committed WAL but flushed page is corrupted \u2192 replays from WAL\n  WAL guarantees durability: 'D' in ACID\n\nWAL also enables:\n  Streaming replication: send WAL records to standby replica in real-time\n  Point-in-time recovery: replay WAL from backup to any point in time\n  Logical replication: decode WAL changes to SQL events (CDC)\n```\n\n---\n\n## MVCC \u2014 Multi-Version Concurrency Control\n\n```\nPROBLEM: Transaction A is reading rows while Transaction B is updating them.\n  - Lock B until A finishes? \u2192 terrible for read performance\n  - Let A see partially updated data? \u2192 consistency violated\n\nMVCC SOLUTION: Keep multiple versions of each row.\n  Every row version has: xmin (transaction that created it)\n                         xmax (transaction that deleted/updated it)\n\n  Original row:  {xmin: 100, xmax: null, status: 'pending'}\n  After UPDATE by txn 200:\n    Old version: {xmin: 100, xmax: 200, status: 'pending'}  \u2190 now deleted\n    New version: {xmin: 200, xmax: null, status: 'shipped'} \u2190 current\n\nTransaction A (started at txid 150):\n  Reads row: which version is visible?\n  Rule: visible if xmin <= 150 AND (xmax is null OR xmax > 150)\n  Old version: xmin=100 \u2264 150, xmax=200 > 150 \u2192 VISIBLE to A\n  A sees 'pending' even though B already committed 'shipped'\n\nBenefits:\n  - Readers never block writers\n  - Writers never block readers\n  - Each transaction sees a consistent snapshot\n\nCost: dead tuples accumulate (old versions no longer needed by any transaction)\n      Enter: VACUUM\n```\n\n---\n\n## VACUUM \u2014 Dead Tuple Cleanup\n\n```\nDead tuples = row versions no longer visible to any transaction.\nThey take space, slow index scans, cause 'table bloat'.\n\nVACUUM reclaims dead tuple space:\n  Marks space as reusable (not returned to OS unless VACUUM FULL)\n  Updates visibility map (used for index-only scans)\n  Prevents transaction ID wraparound (fatal if not done!)\n\nAUTOVACUUM: PostgreSQL runs VACUUM automatically when tables change.\n  Tunable: autovacuum_vacuum_threshold = 50\n            autovacuum_vacuum_scale_factor = 0.2\n  Triggers when: 50 + 20% of table rows are dead\n\nVACUUM FULL: compacts table to minimum size, rewrites entire table.\n  Use case: after deleting 90% of rows.\n  Cost: takes exclusive lock on table! Use pg_repack instead for zero-downtime.\n\nANALYZE: updates table statistics (column histograms for query planner).\n  Run after large data loads: ANALYZE tablename;\n\nMonitor bloat:\n  SELECT relname, n_dead_tup, n_live_tup FROM pg_stat_user_tables\n  ORDER BY n_dead_tup DESC;\n```\n\n---\n\n## Index Types in PostgreSQL\n\n```\n+------------------+---------------------------+-------------------------------+\n| Index type       | Use case                  | Key feature                   |\n+------------------+---------------------------+-------------------------------+\n| B-tree (default) | =, <, >, BETWEEN, LIKE    | Equality + range queries      |\n| Hash             | = only                    | Faster equality, no range     |\n| GIN              | Array containment, JSONB  | Multiple values in one column |\n| GiST             | Geometric, full-text, IP  | Generalized search tree       |\n| BRIN             | Append-only (time-series) | Very small, block-range only  |\n+------------------+---------------------------+-------------------------------+\n\nGIN example (JSONB):\n  CREATE INDEX idx_meta ON events USING GIN(metadata);\n  SELECT * FROM events WHERE metadata @> '{\"type\": \"click\"}';\n\nBRIN example (time-series):\n  CREATE INDEX idx_ts ON metrics USING BRIN(created_at);\n  -- Stores only min/max per block range\n  -- 99% smaller than B-tree, perfect for append-only tables\n\nPartial index (smaller, faster for specific queries):\n  CREATE INDEX idx_active ON users(email) WHERE status = 'active';\n  -- Only indexes active users, ignores deleted. Smaller = faster.\n\nConcurrent index build (zero locks):\n  CREATE INDEX CONCURRENTLY idx_orders_user ON orders(user_id);\n  -- Takes longer but doesn't block read/write. Use in production.\n```\n\n---\n\n## Mind Map\n\n```\nDATABASE INTERNALS\n|\n+-- B-TREE\n|   +-- Balanced, sorted, O(log n)\n|   +-- Leaf pages \u2192 heap pointers\n|   +-- Height = 3-5 for any practical size\n|\n+-- WAL\n|   +-- Write intent BEFORE changing data\n|   +-- Enables: crash recovery, replication, PITR\n|   +-- Sequential append-only I/O\n|\n+-- MVCC\n|   +-- Multiple row versions (xmin, xmax)\n|   +-- Readers never block writers\n|   +-- Creates dead tuples \u2192 needs VACUUM\n|\n+-- VACUUM\n|   +-- Reclaims dead tuples\n|   +-- AUTOVACUUM runs automatically\n|   +-- VACUUM FULL locks table (avoid!)\n|\n+-- INDEX TYPES\n    +-- B-tree: default, =/</>\n    +-- GIN: JSONB, arrays\n    +-- BRIN: time-series\n    +-- Partial: WHERE condition\n    +-- CONCURRENTLY: no lock\n```\n\n---\n\n## References\n\n### Videos\n- **PostgreSQL Internals** by Hussein Nasser: https://www.youtube.com/watch?v=q8IEtTfwfVQ\n- **How Databases Work Internally** by CMU Database Group: https://www.youtube.com/playlist?list=PLSE8ODhjZXjbj8BMuIrRcacnQh20hmY9g\n\n### Books\n- **Database Internals** by Alex Petrov \u2014 excellent deep dive\n- **PostgreSQL 14 Internals** (free PDF): https://postgrespro.com/community/books/internals",
+  "guide": "# Database Internals\n\n## Why Learn Database Internals?\n\nDevelopers who understand how their database actually works can:\n- Choose the right index type\n- Explain why a query suddenly got slow\n- Understand what VACUUM does and why you need it\n- Know when an ORM is hiding something dangerous\n\n```\nSurface level developer: 'Add an index, it will be faster'\nAfter this guide:        'Add a B-tree index on (status, created_at)\n                          using CONCURRENTLY so production isn't locked.\n                          Expect 20MB overhead. Run ANALYZE after.'\n```\n\n---\n\n## B-Tree \u2014 The Index Data Structure\n\n```\nA B-tree is a self-balancing tree that keeps data sorted,\nallowing searches, insertions, and deletions in O(log n).\n\nB-tree node (PostgreSQL default: 8KB pages):\n\n  Page 1 (root):        [30 | 70]\n                       /    |    \\\n  Page 2:           [5|15]  |  [50|60]  \u2190 branch pages\n                            |\n  Page 3:         \u2190 [30|35|40] \u2192       \u2190 leaf pages (actual data or pointers)\n\nLeaf pages contain: {key, heap_pointer}\n  key = the indexed column value\n  heap_pointer = {page_number, slot_number} pointing to actual row in table\n\nB-tree search (SELECT * FROM orders WHERE user_id = 42):\n  1. Read root page: 42 < 70? \u2192 go left\n  2. Read branch: 42 > 30? \u2192 go right subtree\n  3. Read leaf: find 42 \u2192 get heap pointer\n  4. Read heap page at {page:5, slot:7} \u2192 actual row\n  Total: 3-4 page reads vs potentially millions for Seq Scan\n\nB-tree height: log_100(rows) (branching factor ~100 per page)\n  1M rows: height = 3\n  1B rows: height = 5\n  \u2192 Very flat, very fast\n```\n\n---\n\n## Write-Ahead Log (WAL)\n\n```\nQUESTION: If PostgreSQL crashes mid-write, how does it not corrupt data?\n\nANSWER: Write-Ahead Log\n\nWAL Rule: Before changing any data page, write the INTENT to the WAL log first.\n          WAL is sequential I/O (append-only) \u2192 very fast even on HDD.\n\nFlow for UPDATE orders SET status='shipped' WHERE id=42:\n  1. Write WAL record: 'I am about to change page 47, slot 3, field status'\n  2. fsync WAL to disk (durable!)\n  3. Modify the in-memory page (buffer pool)\n  4. Page eventually flushed to disk (async, batched)\n\nCRASH RECOVERY:\n  PostgreSQL restarts \u2192 finds uncommitted WAL records \u2192 replays them\n  Or: finds committed WAL but flushed page is corrupted \u2192 replays from WAL\n  WAL guarantees durability: 'D' in ACID\n\nWAL also enables:\n  Streaming replication: send WAL records to standby replica in real-time\n  Point-in-time recovery: replay WAL from backup to any point in time\n  Logical replication: decode WAL changes to SQL events (CDC)\n```\n\n---\n\n## MVCC \u2014 Multi-Version Concurrency Control\n\n```\nPROBLEM: Transaction A is reading rows while Transaction B is updating them.\n  - Lock B until A finishes? \u2192 terrible for read performance\n  - Let A see partially updated data? \u2192 consistency violated\n\nMVCC SOLUTION: Keep multiple versions of each row.\n  Every row version has: xmin (transaction that created it)\n                         xmax (transaction that deleted/updated it)\n\n  Original row:  {xmin: 100, xmax: null, status: 'pending'}\n  After UPDATE by txn 200:\n    Old version: {xmin: 100, xmax: 200, status: 'pending'}  \u2190 now deleted\n    New version: {xmin: 200, xmax: null, status: 'shipped'} \u2190 current\n\nTransaction A (started at txid 150):\n  Reads row: which version is visible?\n  Rule: visible if xmin <= 150 AND (xmax is null OR xmax > 150)\n  Old version: xmin=100 \u2264 150, xmax=200 > 150 \u2192 VISIBLE to A\n  A sees 'pending' even though B already committed 'shipped'\n\nBenefits:\n  - Readers never block writers\n  - Writers never block readers\n  - Each transaction sees a consistent snapshot\n\nCost: dead tuples accumulate (old versions no longer needed by any transaction)\n      Enter: VACUUM\n```\n\n---\n\n## VACUUM \u2014 Dead Tuple Cleanup\n\n```\nDead tuples = row versions no longer visible to any transaction.\nThey take space, slow index scans, cause 'table bloat'.\n\nVACUUM reclaims dead tuple space:\n  Marks space as reusable (not returned to OS unless VACUUM FULL)\n  Updates visibility map (used for index-only scans)\n  Prevents transaction ID wraparound (fatal if not done!)\n\nAUTOVACUUM: PostgreSQL runs VACUUM automatically when tables change.\n  Tunable: autovacuum_vacuum_threshold = 50\n            autovacuum_vacuum_scale_factor = 0.2\n  Triggers when: 50 + 20% of table rows are dead\n\nVACUUM FULL: compacts table to minimum size, rewrites entire table.\n  Use case: after deleting 90% of rows.\n  Cost: takes exclusive lock on table! Use pg_repack instead for zero-downtime.\n\nANALYZE: updates table statistics (column histograms for query planner).\n  Run after large data loads: ANALYZE tablename;\n\nMonitor bloat:\n  SELECT relname, n_dead_tup, n_live_tup FROM pg_stat_user_tables\n  ORDER BY n_dead_tup DESC;\n```\n\n---\n\n## Index Types in PostgreSQL\n\n```\n+------------------+---------------------------+-------------------------------+\n| Index type       | Use case                  | Key feature                   |\n+------------------+---------------------------+-------------------------------+\n| B-tree (default) | =, <, >, BETWEEN, LIKE    | Equality + range queries      |\n| Hash             | = only                    | Faster equality, no range     |\n| GIN              | Array containment, JSONB  | Multiple values in one column |\n| GiST             | Geometric, full-text, IP  | Generalized search tree       |\n| BRIN             | Append-only (time-series) | Very small, block-range only  |\n+------------------+---------------------------+-------------------------------+\n\nGIN example (JSONB):\n  CREATE INDEX idx_meta ON events USING GIN(metadata);\n  SELECT * FROM events WHERE metadata @> '{\"type\": \"click\"}';\n\nBRIN example (time-series):\n  CREATE INDEX idx_ts ON metrics USING BRIN(created_at);\n  -- Stores only min/max per block range\n  -- 99% smaller than B-tree, perfect for append-only tables\n\nPartial index (smaller, faster for specific queries):\n  CREATE INDEX idx_active ON users(email) WHERE status = 'active';\n  -- Only indexes active users, ignores deleted. Smaller = faster.\n\nConcurrent index build (zero locks):\n  CREATE INDEX CONCURRENTLY idx_orders_user ON orders(user_id);\n  -- Takes longer but doesn't block read/write. Use in production.\n```\n\n---\n\n## Mind Map\n\n```\nDATABASE INTERNALS\n|\n+-- B-TREE\n|   +-- Balanced, sorted, O(log n)\n|   +-- Leaf pages \u2192 heap pointers\n|   +-- Height = 3-5 for any practical size\n|\n+-- WAL\n|   +-- Write intent BEFORE changing data\n|   +-- Enables: crash recovery, replication, PITR\n|   +-- Sequential append-only I/O\n|\n+-- MVCC\n|   +-- Multiple row versions (xmin, xmax)\n|   +-- Readers never block writers\n|   +-- Creates dead tuples \u2192 needs VACUUM\n|\n+-- VACUUM\n|   +-- Reclaims dead tuples\n|   +-- AUTOVACUUM runs automatically\n|   +-- VACUUM FULL locks table (avoid!)\n|\n+-- INDEX TYPES\n    +-- B-tree: default, =/</>\n    +-- GIN: JSONB, arrays\n    +-- BRIN: time-series\n    +-- Partial: WHERE condition\n    +-- CONCURRENTLY: no lock\n```\n\n---\n\n## References\n\n### Videos\n- **PostgreSQL Internals** by Hussein Nasser: https://www.youtube.com/watch?v=q8IEtTfwfVQ\n- **How Databases Work Internally** by CMU Database Group: https://www.youtube.com/playlist?list=PLSE8ODhjZXjbj8BMuIrRcacnQh20hmY9g\n\n### Books\n- **Database Internals** by Alex Petrov \u2014 excellent deep dive\n- **PostgreSQL 14 Internals** (free PDF): https://postgrespro.com/community/books/internals\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Checkpoint** \u2014 A checkpoint in PostgreSQL/MySQL flushes dirty buffer pages from RAM to disk and records the position in the WAL so recovery can start from there.\n\n**Comparison** \u2014 B+ tree vs LSM tree: B+ tree has better random reads (O(log n)); LSM tree has better write throughput (sequential writes) at the cost of read amplification.\n\n**Complexity** \u2014 B+ tree operations: O(log n) search/insert/delete where n is the number of records; page size is tuned for disk block size (typically 4\u201316 KB).\n\n**Covering** \u2014 A covering index includes all columns needed by a query in the index itself; the engine never needs to touch the main table (index-only scan).\n\n**Include** \u2014 `CREATE INDEX idx ON t (a) INCLUDE (b, c)` adds b and c as non-key columns to make the index covering for queries that filter on a and select b, c.\n\n**Innodb** \u2014 InnoDB stores rows in a clustered B+ tree keyed by the primary key; all secondary indexes store the primary key value as a pointer to locate the full row.\n\n**Monitoring** \u2014 Monitor DB internals: track page hit ratio (buffer_pool / total_reads), long-running queries (`pg_stat_activity`), and lock waits (`pg_locks`).\n\n**Shared Buffers** \u2014 `shared_buffers` in PostgreSQL is the DB page cache size (default 128 MB, recommended 25% of RAM); increasing it reduces disk I/O for hot data.\n\n**Storage** \u2014 Storage engines differ on write path: InnoDB uses a redo log + buffer pool; RocksDB uses a memtable \u2192 SSTable \u2192 compaction pipeline.",
   "questions": [
     {
       "id": "dbi-q1",
@@ -280,93 +280,122 @@
       ]
     },
     {
-      "id": "dbi-q16",
-      "type": "mcq",
-      "prompt": "What does pg_stat_user_tables.n_dead_tup tell you?",
-      "choices": [
-        "Number of deleted users",
-        "Number of dead (obsolete MVCC) tuple versions in the table not yet claimed by VACUUM. High values indicate autovacuum is behind or disabled. Should trigger manual VACUUM if approaching significant % of live tuples.",
-        "Table size",
-        "Query count"
+      "id": "dbi-q21",
+      "type": "order",
+      "prompt": "Order the path of a write in a WAL-based database:",
+      "items": [
+        "Checkpoint flushes dirty pages to data file",
+        "Write the change to the WAL (sequential disk write)",
+        "Apply the change to the in-memory buffer pool",
+        "Client commits the transaction"
       ],
-      "answerIndex": 1,
-      "explanation": "n_dead_tup: current count of dead tuples awaiting VACUUM. Formula: if n_dead_tup > autovacuum_vacuum_threshold + autovacuum_vacuum_scale_factor * n_live_tup, autovacuum will trigger. Monitor this to catch tables autovacuum can't keep up with (high-write tables).",
+      "correctOrder": [
+        3,
+        1,
+        2,
+        0
+      ],
+      "explanation": "COMMIT \u2192 WAL write (durable) \u2192 buffer pool update (fast) \u2192 checkpoint (background flush to data file).",
       "tags": [
-        "vacuum",
-        "monitoring",
-        "postgresql"
+        "checkpoint",
+        "storage"
       ]
     },
     {
-      "id": "dbi-q17",
-      "type": "mcq",
-      "prompt": "What is the purpose of PostgreSQL's shared_buffers setting?",
-      "choices": [
-        "Total RAM on the server",
-        "Size of PostgreSQL's buffer pool \u2014 pages read from disk are cached here. Reads served from buffer pool: no disk I/O. Hit rate should be >99%. Rule of thumb: 25% of available RAM. Too small: thrashing. Too large: leaves no RAM for OS page cache.",
-        "Number of connections",
-        "WAL buffer size"
+      "id": "dbi-q22",
+      "type": "fillBlank",
+      "prompt": "The PostgreSQL config parameter that controls the shared page cache size (recommended to be 25% of RAM) is ___.",
+      "accepted": [
+        "shared_buffers",
+        "shared_buffers parameter"
       ],
-      "answerIndex": 1,
-      "explanation": "shared_buffers is PostgreSQL's main cache. 8KB pages cached in shared memory. SELECT reads page from disk into shared_buffers, serves from there on subsequent reads. Check hit rate: SELECT sum(heap_blks_hit)/(sum(heap_blks_hit)+sum(heap_blks_read)) FROM pg_statio_user_tables. Target: 0.99+.",
+      "explanation": "`shared_buffers` is the PostgreSQL shared memory area used to cache data pages; increasing it reduces disk I/O for hot data.",
       "tags": [
-        "postgresql",
         "shared-buffers",
-        "performance"
+        "monitoring"
       ]
     },
     {
-      "id": "dbi-q18",
-      "type": "mcq",
-      "prompt": "Logical replication vs WAL streaming replication \u2014 key difference?",
-      "choices": [
-        "No difference",
-        "WAL streaming: sends raw binary WAL records, must be same PostgreSQL major version, replicates everything. Logical: decodes WAL into SQL-level changes (INSERT/UPDATE/DELETE), can replicate subset of tables, works across versions and to other databases.",
-        "Logical is a backup strategy",
-        "WAL streaming is deprecated"
+      "id": "dbi-q23",
+      "type": "match",
+      "prompt": "Match each index type to its best use case:",
+      "left": [
+        "B-tree index",
+        "GIN index",
+        "BRIN index",
+        "Partial index"
       ],
-      "answerIndex": 1,
-      "explanation": "Streaming: binary WAL \u2192 standby must match primary's exact version and architecture. All or nothing. Logical: decoded as table row changes \u2192 can subscribe from different PG version, or stream to Kafka, Debezium CDC. Used for: blue-green upgrades, event streaming, selective table replication.",
+      "right": [
+        "Monotonically increasing time-series (e.g. timestamps, IDs)",
+        "Full-text search and JSONB operators",
+        "General-purpose equality, range, and order-by queries",
+        "Index only a subset of rows (e.g. WHERE status='active')"
+      ],
+      "pairs": [
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "explanation": "B-tree=general; GIN=inverted index for arrays/JSONB/FTS; BRIN=range summary for ordered data; Partial=filtered subset.",
       "tags": [
-        "replication",
-        "wal",
-        "logical-replication"
+        "covering",
+        "include",
+        "innodb"
       ]
     },
     {
-      "id": "dbi-q19",
-      "type": "mcq",
-      "prompt": "What problem does the 'table bloat' cause for query performance?",
+      "id": "dbi-q24",
+      "type": "multi",
+      "prompt": "Which PostgreSQL settings directly affect write durability? (Select all that apply)",
       "choices": [
-        "Queries fail",
-        "Sequential scan must read ALL pages including those with only dead tuples \u2014 larger physical table even if logically small. Index size also bloats. 100% live rows in 2x table size = 2x scan time.",
-        "Indexes stop working",
-        "Only affects backups"
+        "synchronous_commit",
+        "fsync",
+        "wal_level",
+        "shared_buffers",
+        "work_mem"
       ],
-      "answerIndex": 1,
-      "explanation": "Bloat: table's physical size > logical data size due to dead tuples. Seq scan: reads every page regardless of dead/live. 1M table with 50% dead = physical table of 2M dead rows. Reads 2x the data. VACUUM reclaims space (marks reusable). VACUUM FULL compacts physically.",
+      "answerIndexes": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "synchronous_commit controls whether WAL is flushed before ACK; fsync forces OS page cache to disk; wal_level affects what WAL records contain. shared_buffers and work_mem are memory settings, not durability settings.",
       "tags": [
-        "vacuum",
-        "bloat",
-        "performance"
+        "checkpoint",
+        "storage",
+        "monitoring"
       ]
     },
     {
-      "id": "dbi-q20",
-      "type": "mcq",
-      "prompt": "Index-only scan in PostgreSQL \u2014 when can it avoid touching the heap?",
+      "id": "dbi-q25",
+      "type": "codeOutput",
+      "prompt": "What does this EXPLAIN output tell you?",
+      "code": "Seq Scan on orders  (cost=0.00..18340.00 rows=1000000)\n  Filter: (status = 'pending')\n  Rows Removed by Filter: 999500",
       "choices": [
-        "Always",
-        "When all columns in the SELECT and WHERE are in the index (covering index) AND the visibility map marks the page as all-visible. PostgreSQL then skips the heap entirely \u2014 returns data from index pages only.",
-        "Only for B-tree indexes",
-        "Never actually avoids heap"
+        "The query used an index on status",
+        "The query scanned all 1M rows and discarded 999,500",
+        "The query ran in 18ms",
+        "The table has only 500 pending rows accessible via index"
       ],
       "answerIndex": 1,
-      "explanation": "Index-only scan: conditions: 1) All needed columns in index (INCLUDE or part of key). 2) Page's visibility map bit set to 'all-visible' (VACUUM sets this when page has no dead tuples). If VM bit not set: must visit heap to check row visibility. VACUUM keeps VM up-to-date, enabling index-only scans.",
+      "explanation": "Seq Scan means a full table scan (no index used); Rows Removed by Filter=999,500 means 99.95% of rows were discarded \u2014 a clear signal that an index on `status` would help.",
       "tags": [
-        "indexes",
-        "index-only-scan",
-        "visibility-map"
+        "monitoring",
+        "comparison",
+        "checkpoint"
       ]
     }
   ],

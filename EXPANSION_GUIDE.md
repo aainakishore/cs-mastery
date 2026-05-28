@@ -351,6 +351,21 @@ than 15 challenges. Treats `terminal`-kind topics as healthy (they use the
 legacy Linux sim, not `practicePlans.ts`). Current state: **123/123 topics
 healthy**.
 
+### `scripts/audit_untaught_topics.py`
+
+Companion coverage audit for guide quality. It scans topic JSONs and reports
+potential mismatches where lab commands or quiz tags are not taught in the
+guide text.
+
+```bash
+python3 scripts/audit_untaught_topics.py > docs_untaught_audit.txt
+```
+
+Use alongside `audit_practice.py`: one checks practice volume/shape, this one
+checks whether practiced/quizzed concepts are actually taught.
+
+See `CONTENT_ALIGNMENT_AUDIT.md` for the latest triage snapshot.
+
 ### Navigation UX (mobile-friendly)
 
 All four practice components (`ConceptDrillPractice`, `CodeRunnerPractice`,

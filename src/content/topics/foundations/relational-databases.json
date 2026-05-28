@@ -7,7 +7,7 @@
   "prereqs": [
     "linux-essentials"
   ],
-  "guide": "# Relational Databases & SQL\n\n## What Is a Relational Database?\n\nA relational database organises data into **tables** (rows and columns), enforces\nrelationships between tables, and uses SQL (Structured Query Language) to query it.\n\n**Why relational?** Because most real-world data IS relational:\n- A user HAS MANY orders\n- An order HAS MANY line items\n- A line item BELONGS TO a product\n\nThe \"relational\" part means these connections are formal, enforced, and queryable.\n\n```\nusers table:            orders table:         products table:\n+----+-------+          +----+---------+      +----+---------+-------+\n| id | name  |          | id | user_id |      | id | name    | price |\n+----+-------+          +----+---------+      +----+---------+-------+\n|  1 | Alice |          |  1 |       1 |      |  1 | Laptop  |  999  |\n|  2 | Bob   |          |  2 |       1 |      |  2 | Mouse   |   29  |\n+----+-------+          |  3 |       2 |      +----+---------+-------+\n                        +----+---------+\n\nJOIN: \"Show me Alice's orders with product names\"\nSELECT users.name, products.name, products.price\nFROM users\nJOIN orders ON users.id = orders.user_id\nJOIN order_items ON orders.id = order_items.order_id\nJOIN products ON order_items.product_id = products.id\nWHERE users.name = 'Alice';\n```\n\n---\n\n## ACID Properties \u2014 The Foundation of Reliability\n\nEvery relational database guarantees ACID properties. These are why banks, payment\nsystems, and any system where data integrity matters use relational databases.\n\n```\nATOMICITY:\n  A transaction is ALL or NOTHING.\n  Transfer $100 from Alice to Bob:\n    UPDATE accounts SET balance = balance - 100 WHERE user_id = 1  (Alice)\n    UPDATE accounts SET balance = balance + 100 WHERE user_id = 2  (Bob)\n  If the second UPDATE fails (crash, error), the FIRST is also undone.\n  You can never debit Alice without crediting Bob. Partial transactions don't exist.\n\nCONSISTENCY:\n  The database always moves from one VALID state to another VALID state.\n  Constraints (NOT NULL, UNIQUE, FOREIGN KEY, CHECK) are enforced.\n  No transaction can leave the database in an invalid state.\n  Constraint: balance >= 0. Withdrawing $200 from balance of $100 -> rejected.\n\nISOLATION:\n  Concurrent transactions don't interfere with each other.\n  Transaction 1 and Transaction 2 running simultaneously see a consistent view.\n  Isolation levels (READ COMMITTED, REPEATABLE READ, SERIALIZABLE) control this.\n  Default in PostgreSQL: READ COMMITTED (reads see other committed transactions).\n\nDURABILITY:\n  Once committed, data SURVIVES crashes.\n  After COMMIT, even if the server loses power 1ms later, your data is safe.\n  Achieved via: Write-Ahead Log (WAL) \u2014 changes written to log before the actual data file.\n  On restart: replay WAL to recover any committed but not yet written data.\n```\n\n---\n\n## SQL Fundamentals \u2014 The Language\n\n```sql\n-- DDL (Data Definition Language) \u2014 structure\nCREATE TABLE users (\n    id         SERIAL PRIMARY KEY,          -- auto-increment integer\n    email      TEXT NOT NULL UNIQUE,        -- NOT NULL + unique constraint\n    name       TEXT NOT NULL,\n    created_at TIMESTAMP DEFAULT NOW(),\n    age        INT CHECK (age >= 0 AND age <= 150)  -- check constraint\n);\n\nCREATE INDEX idx_users_email ON users(email);  -- speeds up WHERE email = ...\n\n-- DML (Data Manipulation Language) \u2014 data\nINSERT INTO users (email, name) VALUES ('alice@example.com', 'Alice');\n\nUPDATE users SET name = 'Alice Smith' WHERE id = 1;\n\nDELETE FROM users WHERE id = 1;\n\n-- DQL (Data Query Language) \u2014 reads\nSELECT id, name FROM users WHERE age > 18 ORDER BY name LIMIT 10;\n\n-- Aggregation\nSELECT country, COUNT(*) AS user_count, AVG(age) AS avg_age\nFROM users\nGROUP BY country\nHAVING COUNT(*) > 1000  -- HAVING filters AFTER GROUP BY (vs WHERE which filters before)\nORDER BY user_count DESC;\n\n-- JOIN types\nSELECT u.name, o.total\nFROM users u\nINNER JOIN orders o ON u.id = o.user_id;       -- only matching rows\n\nSELECT u.name, o.total\nFROM users u\nLEFT JOIN orders o ON u.id = o.user_id;        -- all users, NULL for no orders\n\nSELECT u.name, o.total\nFROM users u\nRIGHT JOIN orders o ON u.id = o.user_id;       -- all orders, NULL for no user\n\n-- Subquery\nSELECT name FROM users\nWHERE id IN (SELECT user_id FROM orders WHERE total > 1000);\n\n-- CTE (Common Table Expression \u2014 cleaner than subquery)\nWITH high_value_users AS (\n    SELECT user_id FROM orders GROUP BY user_id HAVING SUM(total) > 10000\n)\nSELECT u.name FROM users u\nJOIN high_value_users h ON u.id = h.user_id;\n```\n\n---\n\n## Indexes \u2014 Making Queries Fast\n\n```\nWithout index: SELECT * FROM users WHERE email = 'alice@example.com'\n  Full table scan: reads every row, checks every email\n  O(N) \u2014 slow on large tables\n\nWith index on email: same query\n  Index lookup: B-tree traversal to find the row\n  O(log N) \u2014 fast regardless of table size\n\nINDEX TYPES:\n  B-tree (default): balanced tree, good for =, <, >, BETWEEN, ORDER BY, LIKE 'prefix%'\n  Hash:         exact equality only (=), faster than B-tree for pure lookup\n  GIN:          for arrays, JSONB, full-text search (PostgreSQL)\n  GiST:         for geometric data, range types\n  Partial index: only index rows matching a condition (smaller, faster)\n                 CREATE INDEX ON users(email) WHERE active = true;\n\nCOMPOUND INDEX:\n  CREATE INDEX idx_orders_user_date ON orders(user_id, created_at);\n  Good for: WHERE user_id = ? AND created_at > ?\n  Index order matters: (user_id, created_at) cannot be used for WHERE created_at > ? alone\n  Use the leftmost column(s) prefix rule.\n\nWHEN TO ADD AN INDEX:\n  Slow query appears in EXPLAIN ANALYZE showing 'Seq Scan' on large table\n  Column appears in WHERE, JOIN ON, ORDER BY, GROUP BY\n  Column has high cardinality (many unique values)\n\nWHEN NOT TO ADD AN INDEX:\n  Write-heavy tables (every write must update all indexes)\n  Small tables (full scan faster than index for < 1000 rows)\n  Low cardinality (boolean column: index not selective enough)\n```\n\n---\n\n## Transactions and Isolation Levels\n\n```\nTransaction:\nBEGIN;\n  INSERT INTO orders (user_id, total) VALUES (1, 99.99);\n  UPDATE inventory SET quantity = quantity - 1 WHERE product_id = 42;\nCOMMIT;  -- both succeed atomically\n-- or ROLLBACK; to undo both\n\nISOLATION LEVELS (from weakest to strongest):\n\nREAD UNCOMMITTED: can see other transactions' UNCOMMITTED changes (dirty read)\n  Problem: dirty read (read data that gets rolled back = never existed)\n  Almost never used\n\nREAD COMMITTED (PostgreSQL default):\n  Only sees COMMITTED data from other transactions\n  Problem: non-repeatable read (read same row twice, different result if other txn committed between reads)\n\nREPEATABLE READ:\n  Reads within same transaction see a snapshot of data as of transaction start\n  Problem: phantom read (new rows inserted by other txn appear in range queries)\n\nSERIALIZABLE:\n  Transactions appear to execute one after another (no concurrency anomalies)\n  Most expensive: serialisation failures possible, must retry\n  Use for: complex transactions that must be correct (financial operations)\n\nPostgreSQL default: READ COMMITTED\n  Good enough for: most web application queries\n  Use REPEATABLE READ or SERIALIZABLE for: multi-step financial transactions\n```\n\n---\n\n## N+1 Query Problem \u2014 The Silent Performance Killer\n\n```\nTHE PROBLEM:\n  Fetch 100 users + their orders:\n\n  WRONG (N+1):\n    users = db.query(\"SELECT * FROM users LIMIT 100\")  -- 1 query\n    for user in users:\n        orders = db.query(\"SELECT * FROM orders WHERE user_id = ?\", user.id)  -- 100 queries\n    TOTAL: 101 queries! (1 + N where N=100)\n\n  RIGHT (1 query with JOIN):\n    db.query('SELECT u.*, o.* FROM users u LEFT JOIN orders o ON u.id = o.user_id LIMIT 100')  -- 1 query, same data\n\n  OR (2 queries with IN clause):\n    users = db.query(\"SELECT * FROM users LIMIT 100\")  -- 1 query\n    user_ids = [u.id for u in users]\n    orders = db.query(\"SELECT * FROM orders WHERE user_id = ANY(?)\", user_ids)  -- 1 query\n\n  N+1 is the #1 ORM performance issue. ORMs like Hibernate, SQLAlchemy\n  can generate N+1 if you don't use eager loading:\n    Java Hibernate: @OneToMany fetch = EAGER or JOIN FETCH\n    Python SQLAlchemy: joinedload() or selectinload()\n```\n\n---\n\n## EXPLAIN ANALYZE \u2014 Reading Query Plans\n\n```sql\nEXPLAIN ANALYZE\nSELECT * FROM orders WHERE user_id = 123 AND created_at > '2025-01-01';\n\n-- Example output:\n-- Bitmap Heap Scan on orders  (cost=93.45..5432.12 rows=1234 width=64)\n--   Recheck Cond: ((user_id = 123) AND (created_at > '2025-01-01'))\n--   -> Bitmap Index Scan on idx_orders_user_date  (cost=0.00..93.14 rows=1234)\n\nKEY THINGS TO LOOK FOR:\n  Seq Scan: full table scan \u2014 usually bad on large tables, means missing index\n  Index Scan: good \u2014 using an index\n  Index Only Scan: best \u2014 only reads index, not actual table rows\n  Nested Loop: joining two small tables, usually fine\n  Hash Join: joining larger tables, generally good\n  Merge Join: sorted data join, can be very efficient\n\ncost=START..TOTAL: planner's estimated cost (arbitrary units)\nrows=N: estimated row count\nactual time=X..Y ms: actual execution time (from ANALYZE)\nactual rows=N: actual rows returned\n```\n\n---\n\n## Normalisation and Denormalisation\n\n```\nNORMALISATION (reduce redundancy):\n  Split data into related tables, no duplicated data.\n  1NF: atomic values (no arrays in columns)\n  2NF: non-key attributes depend on whole key\n  3NF: no transitive dependencies\n\n  Orders: order_id, user_id, product_id, quantity\n  NOT: order_id, customer_name, customer_email, product_name, product_price\n  (name/email/price duplicated in every order row)\n\n  Benefits: no anomalies (update user email in ONE place, not every order row)\n  Costs: more JOINs required for queries\n\nDENORMALISATION (intentional redundancy for performance):\n  Store computed or related data together to avoid expensive JOINs.\n  orders table: also store user_email, product_name (duplicated intentionally)\n  Fast reads (no JOIN), fast for reporting.\n  Trade-off: must keep denormalised copies in sync on write.\n\nWHEN TO DENORMALISE:\n  Read-heavy reporting tables (data warehouse)\n  Caching computed results that are expensive to recalculate\n  NoSQL databases denormalise by default (document store puts everything together)\n```\n\n---\n\n## PostgreSQL vs MySQL \u2014 Key Differences\n\n```\n+------------------+------------------------+------------------------+\n| Feature          | PostgreSQL             | MySQL (InnoDB)         |\n+------------------+------------------------+------------------------+\n| ACID             | Full ACID              | Full ACID (InnoDB)     |\n| JSON support     | JSONB (indexed, fast)  | JSON (limited indexing)|\n| Full-text search | Built-in, powerful     | Basic                  |\n| Replication      | Streaming replication  | Binary log replication |\n| Extensions       | PostGIS, pg_vector, etc| Fewer                  |\n| Concurrency      | MVCC (excellent)       | MVCC (good)            |\n| Default auth     | Trust (local) / md5   | Password required      |\n| License          | PostgreSQL License     | GPL / Commercial       |\n| Cloud managed    | RDS, Aurora, Supabase  | RDS, Aurora            |\n+------------------+------------------------+------------------------+\n\nFor new projects: PostgreSQL is generally recommended.\nMySQL is fine if your team knows it or you're using pre-existing MySQL infrastructure.\n```\n\n---\n\n## Mind Map\n\n```\nRELATIONAL DATABASES\n|\n+-- ACID\n|   +-- Atomicity (all or nothing)\n|   +-- Consistency (constraints enforced)\n|   +-- Isolation (concurrent transaction safety)\n|   +-- Durability (committed data survives crash)\n|\n+-- SQL\n|   +-- DDL (CREATE TABLE, INDEX, ALTER)\n|   +-- DML (INSERT, UPDATE, DELETE)\n|   +-- DQL (SELECT, JOIN, GROUP BY, HAVING)\n|   +-- Transactions (BEGIN/COMMIT/ROLLBACK)\n|\n+-- INDEXES\n|   +-- B-tree (default \u2014 =, <, >, BETWEEN)\n|   +-- Hash (equality only)\n|   +-- Compound (leftmost prefix rule)\n|   +-- Partial (WHERE condition)\n|   +-- EXPLAIN ANALYZE to verify\n|\n+-- PERFORMANCE\n|   +-- N+1 query (use JOIN or selectinload)\n|   +-- Missing indexes (Seq Scan in EXPLAIN)\n|   +-- Normalise for integrity, denormalise for speed\n|\n+-- ISOLATION LEVELS\n    +-- Read Committed (default, most cases)\n    +-- Repeatable Read\n    +-- Serializable (financial, critical operations)\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **SQL Tutorial - Full Database Course for Beginners** by freeCodeCamp:\n  https://www.youtube.com/watch?v=HXV3zeQKqGY\n  - 4 hours. Complete beginner SQL course with PostgreSQL.\n- **Database Indexing Explained** by hussein nasser:\n  https://www.youtube.com/watch?v=-qNSXK7s7_w\n  - B-tree, hash, composite indexes with real query plan examples.\n\n### Free Books and Articles\n- **PostgreSQL official tutorial**: https://www.postgresql.org/docs/current/tutorial.html\n- **Use The Index, Luke** (free book on SQL indexing): https://use-the-index-luke.com/\n  - The best resource for understanding SQL indexes deeply.\n\n### Practice\n- **SQLZoo** (interactive SQL): https://sqlzoo.net/\n- **pgexercises** (PostgreSQL exercises): https://pgexercises.com/\n- **Explain.dalibo.com** (visualise PostgreSQL EXPLAIN plans): https://explain.dalibo.com/\n",
+  "guide": "# Relational Databases & SQL\n\n## What Is a Relational Database?\n\nA relational database organises data into **tables** (rows and columns), enforces\nrelationships between tables, and uses SQL (Structured Query Language) to query it.\n\n**Why relational?** Because most real-world data IS relational:\n- A user HAS MANY orders\n- An order HAS MANY line items\n- A line item BELONGS TO a product\n\nThe \"relational\" part means these connections are formal, enforced, and queryable.\n\n```\nusers table:            orders table:         products table:\n+----+-------+          +----+---------+      +----+---------+-------+\n| id | name  |          | id | user_id |      | id | name    | price |\n+----+-------+          +----+---------+      +----+---------+-------+\n|  1 | Alice |          |  1 |       1 |      |  1 | Laptop  |  999  |\n|  2 | Bob   |          |  2 |       1 |      |  2 | Mouse   |   29  |\n+----+-------+          |  3 |       2 |      +----+---------+-------+\n                        +----+---------+\n\nJOIN: \"Show me Alice's orders with product names\"\nSELECT users.name, products.name, products.price\nFROM users\nJOIN orders ON users.id = orders.user_id\nJOIN order_items ON orders.id = order_items.order_id\nJOIN products ON order_items.product_id = products.id\nWHERE users.name = 'Alice';\n```\n\n---\n\n## ACID Properties \u2014 The Foundation of Reliability\n\nEvery relational database guarantees ACID properties. These are why banks, payment\nsystems, and any system where data integrity matters use relational databases.\n\n```\nATOMICITY:\n  A transaction is ALL or NOTHING.\n  Transfer $100 from Alice to Bob:\n    UPDATE accounts SET balance = balance - 100 WHERE user_id = 1  (Alice)\n    UPDATE accounts SET balance = balance + 100 WHERE user_id = 2  (Bob)\n  If the second UPDATE fails (crash, error), the FIRST is also undone.\n  You can never debit Alice without crediting Bob. Partial transactions don't exist.\n\nCONSISTENCY:\n  The database always moves from one VALID state to another VALID state.\n  Constraints (NOT NULL, UNIQUE, FOREIGN KEY, CHECK) are enforced.\n  No transaction can leave the database in an invalid state.\n  Constraint: balance >= 0. Withdrawing $200 from balance of $100 -> rejected.\n\nISOLATION:\n  Concurrent transactions don't interfere with each other.\n  Transaction 1 and Transaction 2 running simultaneously see a consistent view.\n  Isolation levels (READ COMMITTED, REPEATABLE READ, SERIALIZABLE) control this.\n  Default in PostgreSQL: READ COMMITTED (reads see other committed transactions).\n\nDURABILITY:\n  Once committed, data SURVIVES crashes.\n  After COMMIT, even if the server loses power 1ms later, your data is safe.\n  Achieved via: Write-Ahead Log (WAL) \u2014 changes written to log before the actual data file.\n  On restart: replay WAL to recover any committed but not yet written data.\n```\n\n---\n\n## SQL Fundamentals \u2014 The Language\n\n```sql\n-- DDL (Data Definition Language) \u2014 structure\nCREATE TABLE users (\n    id         SERIAL PRIMARY KEY,          -- auto-increment integer\n    email      TEXT NOT NULL UNIQUE,        -- NOT NULL + unique constraint\n    name       TEXT NOT NULL,\n    created_at TIMESTAMP DEFAULT NOW(),\n    age        INT CHECK (age >= 0 AND age <= 150)  -- check constraint\n);\n\nCREATE INDEX idx_users_email ON users(email);  -- speeds up WHERE email = ...\n\n-- DML (Data Manipulation Language) \u2014 data\nINSERT INTO users (email, name) VALUES ('alice@example.com', 'Alice');\n\nUPDATE users SET name = 'Alice Smith' WHERE id = 1;\n\nDELETE FROM users WHERE id = 1;\n\n-- DQL (Data Query Language) \u2014 reads\nSELECT id, name FROM users WHERE age > 18 ORDER BY name LIMIT 10;\n\n-- Aggregation\nSELECT country, COUNT(*) AS user_count, AVG(age) AS avg_age\nFROM users\nGROUP BY country\nHAVING COUNT(*) > 1000  -- HAVING filters AFTER GROUP BY (vs WHERE which filters before)\nORDER BY user_count DESC;\n\n-- JOIN types\nSELECT u.name, o.total\nFROM users u\nINNER JOIN orders o ON u.id = o.user_id;       -- only matching rows\n\nSELECT u.name, o.total\nFROM users u\nLEFT JOIN orders o ON u.id = o.user_id;        -- all users, NULL for no orders\n\nSELECT u.name, o.total\nFROM users u\nRIGHT JOIN orders o ON u.id = o.user_id;       -- all orders, NULL for no user\n\n-- Subquery\nSELECT name FROM users\nWHERE id IN (SELECT user_id FROM orders WHERE total > 1000);\n\n-- CTE (Common Table Expression \u2014 cleaner than subquery)\nWITH high_value_users AS (\n    SELECT user_id FROM orders GROUP BY user_id HAVING SUM(total) > 10000\n)\nSELECT u.name FROM users u\nJOIN high_value_users h ON u.id = h.user_id;\n```\n\n---\n\n## Indexes \u2014 Making Queries Fast\n\n```\nWithout index: SELECT * FROM users WHERE email = 'alice@example.com'\n  Full table scan: reads every row, checks every email\n  O(N) \u2014 slow on large tables\n\nWith index on email: same query\n  Index lookup: B-tree traversal to find the row\n  O(log N) \u2014 fast regardless of table size\n\nINDEX TYPES:\n  B-tree (default): balanced tree, good for =, <, >, BETWEEN, ORDER BY, LIKE 'prefix%'\n  Hash:         exact equality only (=), faster than B-tree for pure lookup\n  GIN:          for arrays, JSONB, full-text search (PostgreSQL)\n  GiST:         for geometric data, range types\n  Partial index: only index rows matching a condition (smaller, faster)\n                 CREATE INDEX ON users(email) WHERE active = true;\n\nCOMPOUND INDEX:\n  CREATE INDEX idx_orders_user_date ON orders(user_id, created_at);\n  Good for: WHERE user_id = ? AND created_at > ?\n  Index order matters: (user_id, created_at) cannot be used for WHERE created_at > ? alone\n  Use the leftmost column(s) prefix rule.\n\nWHEN TO ADD AN INDEX:\n  Slow query appears in EXPLAIN ANALYZE showing 'Seq Scan' on large table\n  Column appears in WHERE, JOIN ON, ORDER BY, GROUP BY\n  Column has high cardinality (many unique values)\n\nWHEN NOT TO ADD AN INDEX:\n  Write-heavy tables (every write must update all indexes)\n  Small tables (full scan faster than index for < 1000 rows)\n  Low cardinality (boolean column: index not selective enough)\n```\n\n---\n\n## Transactions and Isolation Levels\n\n```\nTransaction:\nBEGIN;\n  INSERT INTO orders (user_id, total) VALUES (1, 99.99);\n  UPDATE inventory SET quantity = quantity - 1 WHERE product_id = 42;\nCOMMIT;  -- both succeed atomically\n-- or ROLLBACK; to undo both\n\nISOLATION LEVELS (from weakest to strongest):\n\nREAD UNCOMMITTED: can see other transactions' UNCOMMITTED changes (dirty read)\n  Problem: dirty read (read data that gets rolled back = never existed)\n  Almost never used\n\nREAD COMMITTED (PostgreSQL default):\n  Only sees COMMITTED data from other transactions\n  Problem: non-repeatable read (read same row twice, different result if other txn committed between reads)\n\nREPEATABLE READ:\n  Reads within same transaction see a snapshot of data as of transaction start\n  Problem: phantom read (new rows inserted by other txn appear in range queries)\n\nSERIALIZABLE:\n  Transactions appear to execute one after another (no concurrency anomalies)\n  Most expensive: serialisation failures possible, must retry\n  Use for: complex transactions that must be correct (financial operations)\n\nPostgreSQL default: READ COMMITTED\n  Good enough for: most web application queries\n  Use REPEATABLE READ or SERIALIZABLE for: multi-step financial transactions\n```\n\n---\n\n## N+1 Query Problem \u2014 The Silent Performance Killer\n\n```\nTHE PROBLEM:\n  Fetch 100 users + their orders:\n\n  WRONG (N+1):\n    users = db.query(\"SELECT * FROM users LIMIT 100\")  -- 1 query\n    for user in users:\n        orders = db.query(\"SELECT * FROM orders WHERE user_id = ?\", user.id)  -- 100 queries\n    TOTAL: 101 queries! (1 + N where N=100)\n\n  RIGHT (1 query with JOIN):\n    db.query('SELECT u.*, o.* FROM users u LEFT JOIN orders o ON u.id = o.user_id LIMIT 100')  -- 1 query, same data\n\n  OR (2 queries with IN clause):\n    users = db.query(\"SELECT * FROM users LIMIT 100\")  -- 1 query\n    user_ids = [u.id for u in users]\n    orders = db.query(\"SELECT * FROM orders WHERE user_id = ANY(?)\", user_ids)  -- 1 query\n\n  N+1 is the #1 ORM performance issue. ORMs like Hibernate, SQLAlchemy\n  can generate N+1 if you don't use eager loading:\n    Java Hibernate: @OneToMany fetch = EAGER or JOIN FETCH\n    Python SQLAlchemy: joinedload() or selectinload()\n```\n\n---\n\n## EXPLAIN ANALYZE \u2014 Reading Query Plans\n\n```sql\nEXPLAIN ANALYZE\nSELECT * FROM orders WHERE user_id = 123 AND created_at > '2025-01-01';\n\n-- Example output:\n-- Bitmap Heap Scan on orders  (cost=93.45..5432.12 rows=1234 width=64)\n--   Recheck Cond: ((user_id = 123) AND (created_at > '2025-01-01'))\n--   -> Bitmap Index Scan on idx_orders_user_date  (cost=0.00..93.14 rows=1234)\n\nKEY THINGS TO LOOK FOR:\n  Seq Scan: full table scan \u2014 usually bad on large tables, means missing index\n  Index Scan: good \u2014 using an index\n  Index Only Scan: best \u2014 only reads index, not actual table rows\n  Nested Loop: joining two small tables, usually fine\n  Hash Join: joining larger tables, generally good\n  Merge Join: sorted data join, can be very efficient\n\ncost=START..TOTAL: planner's estimated cost (arbitrary units)\nrows=N: estimated row count\nactual time=X..Y ms: actual execution time (from ANALYZE)\nactual rows=N: actual rows returned\n```\n\n---\n\n## Normalisation and Denormalisation\n\n```\nNORMALISATION (reduce redundancy):\n  Split data into related tables, no duplicated data.\n  1NF: atomic values (no arrays in columns)\n  2NF: non-key attributes depend on whole key\n  3NF: no transitive dependencies\n\n  Orders: order_id, user_id, product_id, quantity\n  NOT: order_id, customer_name, customer_email, product_name, product_price\n  (name/email/price duplicated in every order row)\n\n  Benefits: no anomalies (update user email in ONE place, not every order row)\n  Costs: more JOINs required for queries\n\nDENORMALISATION (intentional redundancy for performance):\n  Store computed or related data together to avoid expensive JOINs.\n  orders table: also store user_email, product_name (duplicated intentionally)\n  Fast reads (no JOIN), fast for reporting.\n  Trade-off: must keep denormalised copies in sync on write.\n\nWHEN TO DENORMALISE:\n  Read-heavy reporting tables (data warehouse)\n  Caching computed results that are expensive to recalculate\n  NoSQL databases denormalise by default (document store puts everything together)\n```\n\n---\n\n## PostgreSQL vs MySQL \u2014 Key Differences\n\n```\n+------------------+------------------------+------------------------+\n| Feature          | PostgreSQL             | MySQL (InnoDB)         |\n+------------------+------------------------+------------------------+\n| ACID             | Full ACID              | Full ACID (InnoDB)     |\n| JSON support     | JSONB (indexed, fast)  | JSON (limited indexing)|\n| Full-text search | Built-in, powerful     | Basic                  |\n| Replication      | Streaming replication  | Binary log replication |\n| Extensions       | PostGIS, pg_vector, etc| Fewer                  |\n| Concurrency      | MVCC (excellent)       | MVCC (good)            |\n| Default auth     | Trust (local) / md5   | Password required      |\n| License          | PostgreSQL License     | GPL / Commercial       |\n| Cloud managed    | RDS, Aurora, Supabase  | RDS, Aurora            |\n+------------------+------------------------+------------------------+\n\nFor new projects: PostgreSQL is generally recommended.\nMySQL is fine if your team knows it or you're using pre-existing MySQL infrastructure.\n```\n\n---\n\n## Mind Map\n\n```\nRELATIONAL DATABASES\n|\n+-- ACID\n|   +-- Atomicity (all or nothing)\n|   +-- Consistency (constraints enforced)\n|   +-- Isolation (concurrent transaction safety)\n|   +-- Durability (committed data survives crash)\n|\n+-- SQL\n|   +-- DDL (CREATE TABLE, INDEX, ALTER)\n|   +-- DML (INSERT, UPDATE, DELETE)\n|   +-- DQL (SELECT, JOIN, GROUP BY, HAVING)\n|   +-- Transactions (BEGIN/COMMIT/ROLLBACK)\n|\n+-- INDEXES\n|   +-- B-tree (default \u2014 =, <, >, BETWEEN)\n|   +-- Hash (equality only)\n|   +-- Compound (leftmost prefix rule)\n|   +-- Partial (WHERE condition)\n|   +-- EXPLAIN ANALYZE to verify\n|\n+-- PERFORMANCE\n|   +-- N+1 query (use JOIN or selectinload)\n|   +-- Missing indexes (Seq Scan in EXPLAIN)\n|   +-- Normalise for integrity, denormalise for speed\n|\n+-- ISOLATION LEVELS\n    +-- Read Committed (default, most cases)\n    +-- Repeatable Read\n    +-- Serializable (financial, critical operations)\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **SQL Tutorial - Full Database Course for Beginners** by freeCodeCamp:\n  https://www.youtube.com/watch?v=HXV3zeQKqGY\n  - 4 hours. Complete beginner SQL course with PostgreSQL.\n- **Database Indexing Explained** by hussein nasser:\n  https://www.youtube.com/watch?v=-qNSXK7s7_w\n  - B-tree, hash, composite indexes with real query plan examples.\n\n### Free Books and Articles\n- **PostgreSQL official tutorial**: https://www.postgresql.org/docs/current/tutorial.html\n- **Use The Index, Luke** (free book on SQL indexing): https://use-the-index-luke.com/\n  - The best resource for understanding SQL indexes deeply.\n\n### Practice\n- **SQLZoo** (interactive SQL): https://sqlzoo.net/\n- **pgexercises** (PostgreSQL exercises): https://pgexercises.com/\n- **Explain.dalibo.com** (visualise PostgreSQL EXPLAIN plans): https://explain.dalibo.com/\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Basics** \u2014 A relational database stores data in tables of rows and columns; relations between tables are expressed via foreign keys and joined at query time.\n\n**Design** \u2014 Normalisation eliminates redundancy: 1NF (atomic values), 2NF (no partial key dependencies), 3NF (no transitive dependencies). Denormalise for read performance.\n\n**Readability** \u2014 Readable SQL: use meaningful aliases, align keywords, and break JOINs onto separate lines; consistent formatting helps reviews and maintenance.\n\n**Returning** \u2014 The `RETURNING` clause (PostgreSQL, SQLite) returns columns from the modified row after INSERT/UPDATE/DELETE without a separate SELECT round-trip.\n\n**Vacuum** \u2014 PostgreSQL VACUUM reclaims storage from dead row versions created by MVCC updates; AUTOVACUUM runs automatically, but manual VACUUM ANALYZE refreshes planner stats.",
   "questions": [
     {
       "id": "rdb-q1",
@@ -280,93 +280,117 @@
       ]
     },
     {
-      "id": "rdb-q16",
-      "type": "mcq",
-      "prompt": "What is the PostgreSQL JSONB type and when should you use it?",
-      "choices": [
-        "JSON stored as text with no indexing",
-        "Binary JSON that supports indexing (GIN index), efficient storage, and query operators \u2014 good for semi-structured data that varies per row",
-        "JSON only for legacy compatibility",
-        "JSONB is deprecated"
+      "id": "rdb-q21",
+      "type": "order",
+      "prompt": "Order these normalisation steps from 1NF to 3NF:",
+      "items": [
+        "Remove transitive dependencies (non-key \u2192 non-key)",
+        "Ensure atomic values in every column",
+        "Remove partial key dependencies in composite-key tables"
       ],
-      "answerIndex": 1,
-      "explanation": "JSONB: binary JSON stored efficiently. CREATE INDEX ON products USING GIN(attributes). Query: WHERE attributes @> '{\"color\": \"red\"}'. Use for: product attributes that vary by category, user preferences, metadata. Not a replacement for proper relational tables \u2014 use when schema genuinely varies per row.",
+      "correctOrder": [
+        1,
+        2,
+        0
+      ],
+      "explanation": "1NF = atomic values; 2NF = no partial key dependencies; 3NF = no transitive dependencies.",
       "tags": [
-        "postgresql",
-        "jsonb",
-        "semi-structured"
+        "design"
       ]
     },
     {
-      "id": "rdb-q17",
-      "type": "mcq",
-      "prompt": "What is MVCC (Multi-Version Concurrency Control)?",
-      "choices": [
-        "Multiple database versions",
-        "Readers never block writers, writers never block readers \u2014 each transaction sees a snapshot of the database at the time it started",
-        "Multi-core CPU optimisation",
-        "A replication protocol"
+      "id": "rdb-q22",
+      "type": "fillBlank",
+      "prompt": "The SQL clause that filters rows AFTER grouping (unlike WHERE which filters before) is ___.",
+      "accepted": [
+        "having",
+        "HAVING",
+        "HAVING clause"
       ],
-      "answerIndex": 1,
-      "explanation": "MVCC: instead of locking rows for reads, every transaction sees a 'snapshot' of the database. Writer creates new version, old version stays for ongoing readers. Result: Readers never block writers (no shared locks). High concurrency. PostgreSQL, MySQL InnoDB both use MVCC.",
+      "explanation": "HAVING filters aggregated results; WHERE filters individual rows before aggregation.",
       "tags": [
-        "postgresql",
-        "mvcc",
-        "concurrency"
+        "basics"
       ]
     },
     {
-      "id": "rdb-q18",
-      "type": "mcq",
-      "prompt": "What is the EXPLAIN ANALYZE 'Index Only Scan'?",
-      "choices": [
-        "Same as Index Scan",
-        "The most efficient scan \u2014 query answered entirely from the index without touching the table. Requires that all needed columns are in the index.",
-        "Full table scan using index",
-        "Deprecated feature"
+      "id": "rdb-q23",
+      "type": "match",
+      "prompt": "Match each SQL keyword to its function:",
+      "left": [
+        "INNER JOIN",
+        "LEFT JOIN",
+        "GROUP BY",
+        "ORDER BY"
       ],
-      "answerIndex": 1,
-      "explanation": "Index Only Scan: all required data is in the index itself. No table heap access. Fastest possible read. Example: SELECT user_id FROM orders WHERE user_id = 123 with index on user_id. The index contains the user_id value \u2014 no need to look up the actual row.",
+      "right": [
+        "Sort result rows by one or more columns",
+        "Return only rows with matches in both tables",
+        "Collapse rows into groups for aggregation",
+        "Return all left rows, nulls for missing right rows"
+      ],
+      "pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "explanation": "INNER JOIN=matching rows only; LEFT JOIN=all left + nulls; GROUP BY=aggregate groups; ORDER BY=sort.",
       "tags": [
-        "postgresql",
-        "explain",
-        "index-only-scan"
+        "basics",
+        "readability"
       ]
     },
     {
-      "id": "rdb-q19",
-      "type": "mcq",
-      "prompt": "When should you NOT add a database index?",
+      "id": "rdb-q24",
+      "type": "multi",
+      "prompt": "Which of these are symptoms of a missing index? (Select all that apply)",
       "choices": [
-        "Never \u2014 always add indexes",
-        "Small tables (<1000 rows), columns with very low cardinality (boolean), heavily write-dominated tables where index maintenance overhead exceeds read benefit",
-        "Tables with more than 10 columns",
-        "Never add indexes to foreign key columns"
+        "Sequential scan (Seq Scan) in EXPLAIN output",
+        "Query time increases linearly with row count",
+        "Low CPU utilisation during query",
+        "High disk I/O during query",
+        "Rows Removed by Filter is very high in EXPLAIN"
       ],
-      "answerIndex": 1,
-      "explanation": "Index overhead: every INSERT/UPDATE/DELETE must also update all indexes on that table. For write-heavy tables with millions of inserts/sec, too many indexes can SLOW DOWN writes more than they help reads. For small tables, full scan is faster than index. Balance read gain vs write cost.",
+      "answerIndexes": [
+        0,
+        1,
+        3,
+        4
+      ],
+      "explanation": "Missing indexes cause full table scans (Seq Scan), O(n) query time, high disk I/O, and filtering many rows. CPU is not the bottleneck in I/O-bound scans.",
       "tags": [
-        "sql",
-        "indexes",
-        "when-not-to-index"
+        "design",
+        "vacuum"
       ]
     },
     {
-      "id": "rdb-q20",
-      "type": "mcq",
-      "prompt": "What does RETURNING do in PostgreSQL INSERT/UPDATE?",
+      "id": "rdb-q25",
+      "type": "codeOutput",
+      "prompt": "What does RETURNING do in this query?",
+      "code": "INSERT INTO orders (user_id, total)\nVALUES (42, 99.99)\nRETURNING id, created_at;",
       "choices": [
-        "Returns the number of rows affected",
-        "Returns specified column values of the inserted/updated rows \u2014 avoids a second SELECT to get the generated ID",
-        "Returns an error code",
-        "Returns the query plan"
+        "Updates the row after inserting",
+        "Deletes the inserted row",
+        "Returns the generated id and created_at without a separate SELECT",
+        "Rolls back the transaction"
       ],
-      "answerIndex": 1,
-      "explanation": "INSERT INTO users (name) VALUES ('Alice') RETURNING id, created_at. Returns the auto-generated id and timestamp immediately without a second round-trip query. Very useful with ORM frameworks. Standard PostgreSQL extension (MySQL equivalent: LAST_INSERT_ID()).",
+      "answerIndex": 2,
+      "explanation": "RETURNING (PostgreSQL/SQLite) returns columns from the inserted row in the same round-trip, useful for capturing auto-generated IDs.",
       "tags": [
-        "postgresql",
         "returning",
-        "dml"
+        "basics"
       ]
     }
   ],

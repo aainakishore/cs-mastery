@@ -7,7 +7,7 @@
   "prereqs": [
     "long-polling"
   ],
-  "guide": "# Rate Limiting\n\n## What Is Rate Limiting and Why Does It Matter?\n\nImagine a coffee shop with one barista. If 1000 customers rush in at once,\nthe barista can't serve everyone \u2014 they'd be overwhelmed and serve nobody well.\nSo the shop has a rule: take orders from at most 100 customers per hour.\n\n**Rate limiting** enforces a maximum rate of requests a client can make to a service.\n\n```\nWITHOUT rate limiting:\n  One bad actor sends 1,000,000 requests -> server overloaded -> all users suffer\n  Scrapers download your entire data catalogue for free\n  Brute force attack: try 10 billion passwords until one works\n  DDoS: millions of bots overwhelm your API\n\nWITH rate limiting:\n  Each IP/API key limited to 1000 requests/minute\n  Bad actor hits limit -> 429 Too Many Requests\n  Normal users: unaffected\n  Server: protected from volumetric abuse\n```\n\nRate limiting protects for: security (brute force, DDoS), fair use (prevent one user\nhogging resources), cost control (API that charges per request).\n\n---\n\n## Algorithm 1: Fixed Window Counter\n\n```\nSimplest approach. Divide time into fixed windows (e.g., each minute).\nCount requests in the current window. Reject if over limit.\n\nTime: 14:00:00 - 14:00:59 = window 1\n      14:01:00 - 14:01:59 = window 2\n\nRule: max 10 requests per minute per IP.\n\nWindow 1:\n  14:00:01 IP=1.2.3.4 -> count=1 -> ALLOW\n  14:00:10 IP=1.2.3.4 -> count=2 -> ALLOW\n  ...\n  14:00:55 IP=1.2.3.4 -> count=10 -> ALLOW\n  14:00:59 IP=1.2.3.4 -> count=11 -> DENY (429)\n\nWindow 2:\n  14:01:00 IP=1.2.3.4 -> count=1 -> ALLOW (new window, counter reset!)\n\nTHE BURST PROBLEM:\n  Client sends 10 requests at 14:00:59 (end of window 1)\n  Counter resets at 14:01:00\n  Client sends 10 more requests at 14:01:00 (start of window 2)\n  In 2 seconds: 20 requests! (2x the intended limit)\n  Window boundary = burst allowed.\n\n  14:00:59 \u2500\u2500[10 req]\u2500\u2500 | \u2500\u2500[10 req]\u2500\u2500 14:01:00\n                      window reset\n                      20 requests in 2 seconds!\n```\n\n---\n\n## Algorithm 2: Sliding Window Log\n\n```\nTrack exact timestamp of each request in a log.\nOn each request: remove entries older than window, count remaining.\n\nRule: 10 requests per minute.\n1.2.3.4 log: [14:00:01, 14:00:05, 14:00:10, ..., 14:00:55]\n\nRequest at 14:01:05:\n  Remove entries before 14:00:05 (1 minute ago)\n  Count remaining entries: 9\n  9 < 10 -> ALLOW. Add 14:01:05 to log.\n\nMore accurate than fixed window (no burst at boundary).\nCon: stores every request timestamp. High memory for high-volume APIs.\nBetter: sliding window COUNTER (hybrid approach, approximates sliding window).\n```\n\n---\n\n## Algorithm 3: Token Bucket\n\n```\nImagine a bucket that holds tokens.\nTokens are added to the bucket at a fixed rate (e.g., 10 tokens/sec).\nEach request consumes 1 token.\nIf bucket is empty: request denied (429).\nIf tokens available: allow request.\n\nVISUAL:\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502 \u25cf \u25cf \u25cf \u25cf \u25cf   \u2502  bucket (max 10 tokens)\n  \u2502 \u25cf \u25cf \u25cf \u25cf \u25cf   \u2502\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n       \u2502\n       \u2502 refill rate: +10 tokens/sec (max 10)\n       \u2502\n\n  Request comes in -> remove 1 token -> ALLOW\n  Bucket empty -> DENY until tokens refill\n\n  token_count = min(max_tokens, current_tokens + elapsed_time * refill_rate)\n\nBURSTING ALLOWED:\n  Bucket is FULL at start -> 10 requests can burst immediately.\n  Then limited to refill rate.\n  This is intentional: token bucket allows SHORT bursts above steady-state rate.\n\nUSAGE:\n  AWS API Gateway uses token bucket.\n  Most practical rate limiting starts with token bucket.\n\nPARAMETERS:\n  bucket_size: max burst size\n  refill_rate: sustained request rate\n  Set bucket_size = 2x refill_rate for typical burst tolerance.\n```\n\n---\n\n## Algorithm 4: Leaky Bucket\n\n```\nRequests go INTO a bucket (queue).\nBucket LEAKS at a fixed rate (processes one request per N ms).\nIf bucket is full: new requests are dropped.\n\nVISUAL:\n  Requests \u2500\u2500\u25ba \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n               \u2502 queued   \u2502\n               \u2502 requests \u2502 \u2500\u2500\u25ba processed at fixed rate (leak)\n               \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\n  If queue full: request DROPPED immediately.\n\nKEY DIFFERENCE FROM TOKEN BUCKET:\n  Token bucket: request processed immediately if token available, bursts OK.\n  Leaky bucket: request added to queue, processed at CONSTANT rate. No bursts.\n  Leaky = smoothed output. Token = burst-allowed output.\n\nUSE: network traffic shaping where smooth output rate is required.\n     Less common in API rate limiting (token bucket preferred).\n```\n\n---\n\n## Implementation: Redis-Based Sliding Window\n\n```python\nimport redis\nimport time\n\nr = redis.Redis()\n\ndef is_rate_limited(user_id: str, limit: int, window_seconds: int) -> bool:\n    key = f\"rate_limit:{user_id}\"\n    now = time.time()\n    window_start = now - window_seconds\n\n    pipe = r.pipeline()\n    # Remove requests outside the window\n    pipe.zremrangebyscore(key, 0, window_start)\n    # Count requests in current window\n    pipe.zcard(key)\n    # Add current request\n    pipe.zadd(key, {str(now): now})\n    # Set key expiry\n    pipe.expire(key, window_seconds * 2)\n    results = pipe.execute()\n\n    count = results[1]\n    return count >= limit  # True = rate limited, return 429\n\n# Usage:\nif is_rate_limited(user_id=\"user:123\", limit=100, window_seconds=60):\n    return HTTP_429_TOO_MANY_REQUESTS\n```\n\n---\n\n## Rate Limit Response \u2014 What to Return\n\n```\nHTTP 429 Too Many Requests\n\nHeaders:\n  X-RateLimit-Limit:     100    # max requests per window\n  X-RateLimit-Remaining:  0     # how many requests left\n  X-RateLimit-Reset:  1714320000  # Unix timestamp when limit resets\n  Retry-After:           30     # seconds until client can retry\n\nBody:\n  {\n    \"error\": \"rate_limit_exceeded\",\n    \"message\": \"You have exceeded 100 requests per minute\",\n    \"retry_after\": 30\n  }\n\nClient responsibility:\n  On 429: wait Retry-After seconds before retrying.\n  Implement exponential backoff with jitter if many retries needed.\n  Cache responses where possible to reduce request rate.\n```\n\n---\n\n## Rate Limiting Granularity \u2014 What to Limit By\n\n```\nBY IP ADDRESS:\n  Simplest. But: shared IPs (office, university) unfair. VPNs bypass.\n  Good for: anonymous endpoints (login, signup).\n\nBY USER ID / API KEY:\n  More accurate. Authenticated users identified.\n  Good for: authenticated APIs.\n  Risk: one user signs up many accounts (\"account stuffing\").\n\nBY ENDPOINT:\n  Different limits per endpoint.\n  /api/send-email: 10/hour (expensive, abuse risk)\n  /api/products: 10000/minute (cheap, read-only)\n  Fine-grained but complex to configure.\n\nBY TIER/PLAN:\n  Free tier: 100 requests/day\n  Pro tier:  10,000 requests/day\n  Enterprise: unlimited\n  Stripe, SendGrid, GitHub all do this.\n\nBEST PRACTICE: combine multiple:\n  IP rate limit: 1000/min (blocks bots, DDoS)\n  User rate limit: 100/min (fair use)\n  Endpoint rate limit: expensive actions limited more\n```\n\n---\n\n## Where to Implement Rate Limiting\n\n```\nLAYER OPTIONS:\n  1. API Gateway (Kong, AWS API Gateway, nginx):\n     Single place, all APIs protected. Easy to configure, no code change.\n     Recommended for most cases.\n\n  2. Application code:\n     More fine-grained (per-user, per-plan, per-action).\n     Redis for distributed rate limit store.\n     Can make business logic decisions.\n\n  3. CDN / Edge (Cloudflare, AWS WAF):\n     Closest to attacker. Blocks before hitting your infrastructure.\n     IP-based limiting. Good for DDoS first line of defense.\n\n  4. Database:\n     Token bucket in DB. Simple but DB becomes bottleneck.\n     Don't do this for high-volume APIs.\n\nRECOMMENDED STACK:\n  Cloudflare/WAF: block known bad IPs, volumetric DDoS\n  API Gateway (nginx/Kong): IP rate limit, API key quota\n  Application (Redis): fine-grained user/plan limits\n  Three layers = defense in depth\n```\n\n---\n\n## Mind Map\n\n```\nRATE LIMITING\n|\n+-- ALGORITHMS\n|   +-- Fixed Window (simple, burst at boundary)\n|   +-- Sliding Window Log (accurate, high memory)\n|   +-- Token Bucket (burst allowed, practical)\n|   +-- Leaky Bucket (smooth output, no burst)\n|\n+-- GRANULARITY\n|   +-- By IP (anonymous endpoints)\n|   +-- By user/API key (authenticated)\n|   +-- By endpoint (different limits per action)\n|   +-- By tier/plan (free/pro/enterprise)\n|\n+-- RESPONSE\n|   +-- HTTP 429 Too Many Requests\n|   +-- Retry-After header\n|   +-- X-RateLimit-* headers\n|\n+-- IMPLEMENTATION\n    +-- API Gateway (recommended)\n    +-- Redis Sorted Set (sliding window)\n    +-- CDN/WAF (first line of defense)\n```\n\n---\n\n## References\n\n### Videos\n- **Rate Limiting System Design** by ByteByteGo:\n  https://www.youtube.com/watch?v=FU4WlwfS3G0\n  - All 4 algorithms visualised with system design context.\n- **Designing a Rate Limiter** by System Design Interview channel:\n  https://www.youtube.com/watch?v=mhUQe4BKZXs\n  - Full system design walkthrough.\n\n### Articles\n- **Redis rate limiting patterns**: https://redis.io/docs/manual/patterns/rate-limiting/\n- **Stripe rate limiting blog**: https://stripe.com/blog/rate-limiters\n",
+  "guide": "# Rate Limiting\n\n## What Is Rate Limiting and Why Does It Matter?\n\nImagine a coffee shop with one barista. If 1000 customers rush in at once,\nthe barista can't serve everyone \u2014 they'd be overwhelmed and serve nobody well.\nSo the shop has a rule: take orders from at most 100 customers per hour.\n\n**Rate limiting** enforces a maximum rate of requests a client can make to a service.\n\n```\nWITHOUT rate limiting:\n  One bad actor sends 1,000,000 requests -> server overloaded -> all users suffer\n  Scrapers download your entire data catalogue for free\n  Brute force attack: try 10 billion passwords until one works\n  DDoS: millions of bots overwhelm your API\n\nWITH rate limiting:\n  Each IP/API key limited to 1000 requests/minute\n  Bad actor hits limit -> 429 Too Many Requests\n  Normal users: unaffected\n  Server: protected from volumetric abuse\n```\n\nRate limiting protects for: security (brute force, DDoS), fair use (prevent one user\nhogging resources), cost control (API that charges per request).\n\n---\n\n## Algorithm 1: Fixed Window Counter\n\n```\nSimplest approach. Divide time into fixed windows (e.g., each minute).\nCount requests in the current window. Reject if over limit.\n\nTime: 14:00:00 - 14:00:59 = window 1\n      14:01:00 - 14:01:59 = window 2\n\nRule: max 10 requests per minute per IP.\n\nWindow 1:\n  14:00:01 IP=1.2.3.4 -> count=1 -> ALLOW\n  14:00:10 IP=1.2.3.4 -> count=2 -> ALLOW\n  ...\n  14:00:55 IP=1.2.3.4 -> count=10 -> ALLOW\n  14:00:59 IP=1.2.3.4 -> count=11 -> DENY (429)\n\nWindow 2:\n  14:01:00 IP=1.2.3.4 -> count=1 -> ALLOW (new window, counter reset!)\n\nTHE BURST PROBLEM:\n  Client sends 10 requests at 14:00:59 (end of window 1)\n  Counter resets at 14:01:00\n  Client sends 10 more requests at 14:01:00 (start of window 2)\n  In 2 seconds: 20 requests! (2x the intended limit)\n  Window boundary = burst allowed.\n\n  14:00:59 \u2500\u2500[10 req]\u2500\u2500 | \u2500\u2500[10 req]\u2500\u2500 14:01:00\n                      window reset\n                      20 requests in 2 seconds!\n```\n\n---\n\n## Algorithm 2: Sliding Window Log\n\n```\nTrack exact timestamp of each request in a log.\nOn each request: remove entries older than window, count remaining.\n\nRule: 10 requests per minute.\n1.2.3.4 log: [14:00:01, 14:00:05, 14:00:10, ..., 14:00:55]\n\nRequest at 14:01:05:\n  Remove entries before 14:00:05 (1 minute ago)\n  Count remaining entries: 9\n  9 < 10 -> ALLOW. Add 14:01:05 to log.\n\nMore accurate than fixed window (no burst at boundary).\nCon: stores every request timestamp. High memory for high-volume APIs.\nBetter: sliding window COUNTER (hybrid approach, approximates sliding window).\n```\n\n---\n\n## Algorithm 3: Token Bucket\n\n```\nImagine a bucket that holds tokens.\nTokens are added to the bucket at a fixed rate (e.g., 10 tokens/sec).\nEach request consumes 1 token.\nIf bucket is empty: request denied (429).\nIf tokens available: allow request.\n\nVISUAL:\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502 \u25cf \u25cf \u25cf \u25cf \u25cf   \u2502  bucket (max 10 tokens)\n  \u2502 \u25cf \u25cf \u25cf \u25cf \u25cf   \u2502\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n       \u2502\n       \u2502 refill rate: +10 tokens/sec (max 10)\n       \u2502\n\n  Request comes in -> remove 1 token -> ALLOW\n  Bucket empty -> DENY until tokens refill\n\n  token_count = min(max_tokens, current_tokens + elapsed_time * refill_rate)\n\nBURSTING ALLOWED:\n  Bucket is FULL at start -> 10 requests can burst immediately.\n  Then limited to refill rate.\n  This is intentional: token bucket allows SHORT bursts above steady-state rate.\n\nUSAGE:\n  AWS API Gateway uses token bucket.\n  Most practical rate limiting starts with token bucket.\n\nPARAMETERS:\n  bucket_size: max burst size\n  refill_rate: sustained request rate\n  Set bucket_size = 2x refill_rate for typical burst tolerance.\n```\n\n---\n\n## Algorithm 4: Leaky Bucket\n\n```\nRequests go INTO a bucket (queue).\nBucket LEAKS at a fixed rate (processes one request per N ms).\nIf bucket is full: new requests are dropped.\n\nVISUAL:\n  Requests \u2500\u2500\u25ba \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n               \u2502 queued   \u2502\n               \u2502 requests \u2502 \u2500\u2500\u25ba processed at fixed rate (leak)\n               \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\n  If queue full: request DROPPED immediately.\n\nKEY DIFFERENCE FROM TOKEN BUCKET:\n  Token bucket: request processed immediately if token available, bursts OK.\n  Leaky bucket: request added to queue, processed at CONSTANT rate. No bursts.\n  Leaky = smoothed output. Token = burst-allowed output.\n\nUSE: network traffic shaping where smooth output rate is required.\n     Less common in API rate limiting (token bucket preferred).\n```\n\n---\n\n## Implementation: Redis-Based Sliding Window\n\n```python\nimport redis\nimport time\n\nr = redis.Redis()\n\ndef is_rate_limited(user_id: str, limit: int, window_seconds: int) -> bool:\n    key = f\"rate_limit:{user_id}\"\n    now = time.time()\n    window_start = now - window_seconds\n\n    pipe = r.pipeline()\n    # Remove requests outside the window\n    pipe.zremrangebyscore(key, 0, window_start)\n    # Count requests in current window\n    pipe.zcard(key)\n    # Add current request\n    pipe.zadd(key, {str(now): now})\n    # Set key expiry\n    pipe.expire(key, window_seconds * 2)\n    results = pipe.execute()\n\n    count = results[1]\n    return count >= limit  # True = rate limited, return 429\n\n# Usage:\nif is_rate_limited(user_id=\"user:123\", limit=100, window_seconds=60):\n    return HTTP_429_TOO_MANY_REQUESTS\n```\n\n---\n\n## Rate Limit Response \u2014 What to Return\n\n```\nHTTP 429 Too Many Requests\n\nHeaders:\n  X-RateLimit-Limit:     100    # max requests per window\n  X-RateLimit-Remaining:  0     # how many requests left\n  X-RateLimit-Reset:  1714320000  # Unix timestamp when limit resets\n  Retry-After:           30     # seconds until client can retry\n\nBody:\n  {\n    \"error\": \"rate_limit_exceeded\",\n    \"message\": \"You have exceeded 100 requests per minute\",\n    \"retry_after\": 30\n  }\n\nClient responsibility:\n  On 429: wait Retry-After seconds before retrying.\n  Implement exponential backoff with jitter if many retries needed.\n  Cache responses where possible to reduce request rate.\n```\n\n---\n\n## Rate Limiting Granularity \u2014 What to Limit By\n\n```\nBY IP ADDRESS:\n  Simplest. But: shared IPs (office, university) unfair. VPNs bypass.\n  Good for: anonymous endpoints (login, signup).\n\nBY USER ID / API KEY:\n  More accurate. Authenticated users identified.\n  Good for: authenticated APIs.\n  Risk: one user signs up many accounts (\"account stuffing\").\n\nBY ENDPOINT:\n  Different limits per endpoint.\n  /api/send-email: 10/hour (expensive, abuse risk)\n  /api/products: 10000/minute (cheap, read-only)\n  Fine-grained but complex to configure.\n\nBY TIER/PLAN:\n  Free tier: 100 requests/day\n  Pro tier:  10,000 requests/day\n  Enterprise: unlimited\n  Stripe, SendGrid, GitHub all do this.\n\nBEST PRACTICE: combine multiple:\n  IP rate limit: 1000/min (blocks bots, DDoS)\n  User rate limit: 100/min (fair use)\n  Endpoint rate limit: expensive actions limited more\n```\n\n---\n\n## Where to Implement Rate Limiting\n\n```\nLAYER OPTIONS:\n  1. API Gateway (Kong, AWS API Gateway, nginx):\n     Single place, all APIs protected. Easy to configure, no code change.\n     Recommended for most cases.\n\n  2. Application code:\n     More fine-grained (per-user, per-plan, per-action).\n     Redis for distributed rate limit store.\n     Can make business logic decisions.\n\n  3. CDN / Edge (Cloudflare, AWS WAF):\n     Closest to attacker. Blocks before hitting your infrastructure.\n     IP-based limiting. Good for DDoS first line of defense.\n\n  4. Database:\n     Token bucket in DB. Simple but DB becomes bottleneck.\n     Don't do this for high-volume APIs.\n\nRECOMMENDED STACK:\n  Cloudflare/WAF: block known bad IPs, volumetric DDoS\n  API Gateway (nginx/Kong): IP rate limit, API key quota\n  Application (Redis): fine-grained user/plan limits\n  Three layers = defense in depth\n```\n\n---\n\n## Mind Map\n\n```\nRATE LIMITING\n|\n+-- ALGORITHMS\n|   +-- Fixed Window (simple, burst at boundary)\n|   +-- Sliding Window Log (accurate, high memory)\n|   +-- Token Bucket (burst allowed, practical)\n|   +-- Leaky Bucket (smooth output, no burst)\n|\n+-- GRANULARITY\n|   +-- By IP (anonymous endpoints)\n|   +-- By user/API key (authenticated)\n|   +-- By endpoint (different limits per action)\n|   +-- By tier/plan (free/pro/enterprise)\n|\n+-- RESPONSE\n|   +-- HTTP 429 Too Many Requests\n|   +-- Retry-After header\n|   +-- X-RateLimit-* headers\n|\n+-- IMPLEMENTATION\n    +-- API Gateway (recommended)\n    +-- Redis Sorted Set (sliding window)\n    +-- CDN/WAF (first line of defense)\n```\n\n---\n\n## References\n\n### Videos\n- **Rate Limiting System Design** by ByteByteGo:\n  https://www.youtube.com/watch?v=FU4WlwfS3G0\n  - All 4 algorithms visualised with system design context.\n- **Designing a Rate Limiter** by System Design Interview channel:\n  https://www.youtube.com/watch?v=mhUQe4BKZXs\n  - Full system design walkthrough.\n\n### Articles\n- **Redis rate limiting patterns**: https://redis.io/docs/manual/patterns/rate-limiting/\n- **Stripe rate limiting blog**: https://stripe.com/blog/rate-limiters\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Architecture** \u2014 Distributed rate limiting stores counters in Redis so all API instances share the same limits; local in-process counters only work for single-server deployments.\n\n**Commercial** \u2014 Commercial API gateways (Kong, AWS API Gateway, Apigee) include built-in rate limiting with configurable quotas, burst allowances, and API-key scoping.\n\n**Throttling** \u2014 Throttling is rate limiting enforced by the server: respond with HTTP 429 + `Retry-After` header; clients should back off exponentially and respect the header.\n\n**Limit Req (nginx)** \u2014 `limit_req zone=name burst=N nodelay;` in an nginx location block enforces the rate limit from the defined zone; `burst` allows a short request spike; `nodelay` rejects excess requests immediately with HTTP 429 instead of queuing them.",
   "questions": [
     {
       "id": "rl-q1",
@@ -274,93 +274,120 @@
       ]
     },
     {
-      "id": "rl-q16",
-      "type": "mcq",
-      "prompt": "What is a token bucket's `refill_rate` vs `bucket_size` parameter?",
-      "choices": [
-        "They are the same",
-        "Refill rate = sustained request rate (tokens added per second). Bucket size = max burst capacity (max tokens accumulated when idle). Bucket full from idle = burst of bucket_size requests allowed immediately.",
-        "Bucket size limits total requests",
-        "Refill rate is the maximum allowed"
+      "id": "rl-q21",
+      "type": "order",
+      "prompt": "Order the steps that happen when a rate-limited API receives a burst of requests:",
+      "items": [
+        "Excess requests receive HTTP 429 Too Many Requests",
+        "Requests fill the burst bucket",
+        "Request counter/token bucket is checked per client",
+        "Allowed requests are forwarded to the backend"
       ],
-      "answerIndex": 1,
-      "explanation": "Refill rate 10/sec, bucket_size 100: user can be idle 10 seconds -> accumulate 100 tokens -> burst 100 requests instantly -> then limited to 10/sec. Browser pre-loading scenario: valid burst. API key with high refill but small bucket: limits burst while allowing high sustained rate.",
+      "correctOrder": [
+        2,
+        1,
+        3,
+        0
+      ],
+      "explanation": "Check bucket \u2192 requests fill burst allowance \u2192 within-limit requests proceed \u2192 excess blocked with 429.",
       "tags": [
-        "rate-limiting",
-        "token-bucket",
-        "parameters"
+        "architecture",
+        "throttling"
       ]
     },
     {
-      "id": "rl-q17",
-      "type": "mcq",
-      "prompt": "What is distributed rate limiting and when is it needed?",
-      "choices": [
-        "Rate limiting across geographic regions only",
-        "When multiple server instances or replicas exist, rate limit state must be shared (Redis/Memcached) to enforce global limits regardless of which server a request hits",
-        "Single-server rate limiting",
-        "Kubernetes-only rate limiting"
+      "id": "rl-q22",
+      "type": "fillBlank",
+      "prompt": "The HTTP status code returned when a client is rate-limited is ___.",
+      "accepted": [
+        "429",
+        "429 Too Many Requests",
+        "HTTP 429"
       ],
-      "answerIndex": 1,
-      "explanation": "3 servers, each with in-memory limit 100/min: user hits all 3 servers = 300/min effective. Distributed rate limiting: all servers share Redis key per user. Request to any server increments same counter. True 100/min limit enforced globally. Required in any horizontally-scaled deployment.",
+      "explanation": "RFC 6585 defines HTTP 429 Too Many Requests; servers should also return a Retry-After header indicating when to retry.",
       "tags": [
-        "rate-limiting",
-        "distributed",
-        "redis"
+        "throttling",
+        "architecture"
       ]
     },
     {
-      "id": "rl-q18",
-      "type": "mcq",
-      "prompt": "What are the X-RateLimit-* headers and what values should they contain?",
-      "choices": [
-        "Internal headers not exposed to clients",
-        "X-RateLimit-Limit (max per window), X-RateLimit-Remaining (calls left in current window), X-RateLimit-Reset (Unix timestamp when window resets). Clients use these to self-throttle.",
-        "Required by HTTP standard",
-        "Performance metrics headers"
+      "id": "rl-q23",
+      "type": "match",
+      "prompt": "Match each rate-limiting algorithm to its behaviour:",
+      "left": [
+        "Token bucket",
+        "Fixed window counter",
+        "Sliding window log",
+        "Leaky bucket"
       ],
-      "answerIndex": 1,
-      "explanation": "X-RateLimit-Limit: 100. X-RateLimit-Remaining: 37. X-RateLimit-Reset: 1714320060. Client: if Remaining approaches 0, slow down proactively. Don't wait for 429. Proactive clients are more efficient and avoid disruption. GitHub, Stripe all return these.",
-      "tags": [
-        "rate-limiting",
-        "headers",
-        "http"
-      ]
-    },
-    {
-      "id": "rl-q19",
-      "type": "mcq",
-      "prompt": "Should you rate limit by user ID or by API key for a commercial API?",
-      "choices": [
-        "Always by IP",
-        "API key is better \u2014 it maps directly to a customer's plan/quota, is revocable, traceable, and allows per-customer monetization (free tier: 1000/day, pro: 100K/day)",
-        "User ID and API key are the same",
-        "Neither \u2014 just use IP"
+      "right": [
+        "Smooths output to a fixed rate; excess queued or dropped",
+        "Allows bursts up to bucket capacity; refills at a steady rate",
+        "Resets counter at fixed interval; allows bursts at window edges",
+        "Stores per-request timestamps; no edge-burst issue"
       ],
-      "answerIndex": 1,
-      "explanation": "API key: unique per developer/app. Compromised: revoke that key. Exceeded quota: upgrade plan. Usage analytics per customer. Maps to billing. IP-based: rotation possible, shared IPs problematic, no billing tie-in. Commercial APIs (Stripe, Twilio, OpenAI, GitHub): all use API keys.",
+      "pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "explanation": "Token bucket=burstable; fixed window=simple but edge-burst; sliding-window log=precise; leaky bucket=smooth output.",
       "tags": [
-        "rate-limiting",
-        "api-key",
+        "architecture",
         "commercial"
       ]
     },
     {
-      "id": "rl-q20",
-      "type": "mcq",
-      "prompt": "What is 'cell-rate' or 'token bucket per cell' pattern?",
+      "id": "rl-q24",
+      "type": "multi",
+      "prompt": "Which are valid ways to implement distributed rate limiting? (Select all that apply)",
       "choices": [
-        "A hardware networking term",
-        "Different token buckets per action/endpoint \u2014 /api/email: 10/hour, /api/search: 1000/min, /api/export: 5/day. Each action has independent bucket matching its cost/risk.",
-        "A Kubernetes limit",
-        "Redis cluster partitioning"
+        "Redis INCR with TTL (sliding window counter)",
+        "Local in-process counter per instance",
+        "Lua script on Redis for atomic check-and-increment",
+        "API Gateway built-in rate limiting",
+        "Per-user file lock on a shared NFS mount"
+      ],
+      "answerIndexes": [
+        0,
+        2,
+        3
+      ],
+      "explanation": "Redis INCR+TTL, atomic Lua scripts, and API Gateway are correct distributed approaches. In-process counters only work for single-server setups; file locks are impractical and slow.",
+      "tags": [
+        "architecture",
+        "commercial"
+      ]
+    },
+    {
+      "id": "rl-q25",
+      "type": "codeOutput",
+      "prompt": "What does this nginx config enforce?",
+      "code": "limit_req_zone $binary_remote_addr zone=api:10m rate=100r/m;\n\nlocation /api/ {\n    limit_req zone=api burst=20 nodelay;\n}",
+      "choices": [
+        "100 requests per second with burst of 20",
+        "100 requests per minute per IP; burst of 20 allowed without delay; excess \u2192 429",
+        "20 requests per minute with no burst",
+        "Unlimited requests from the same IP"
       ],
       "answerIndex": 1,
-      "explanation": "Per-endpoint limits: search (cheap) gets 1000/min. Email send (expensive, abuse risk) gets 10/hour. Export (heavy server operation) gets 5/day. Matches limit to action cost and abuse potential. Much better than one global limit. AWS API Gateway, Kong, nginx rate limiting all support per-route limits.",
+      "explanation": "rate=100r/m = 100 requests/minute per IP; burst=20 allows up to 20 extras without queuing; nodelay rejects anything beyond that immediately with 429.",
       "tags": [
-        "rate-limiting",
-        "per-endpoint",
-        "granularity"
+        "architecture",
+        "throttling"
       ]
     }
   ],
@@ -441,9 +468,44 @@
     }
   ],
   "project": {
-    "brief": "TODO: author project brief for Rate Limiting",
-    "checklist": [],
-    "hints": []
+    "brief": "## Project: Design a Rate-Limiting System for a Public API\n\nYour startup's REST API is being hit by scrapers and abusive clients, causing service degradation for legitimate users. Design a production-grade rate-limiting strategy.\n\n**Your task:** Specify the full rate-limiting architecture. Consider: where to enforce limits, which algorithm to use, how to handle distributed deployments, and how to communicate limits to clients.",
+    "checklist": [
+      {
+        "id": "proj-rl-1",
+        "text": "Chose enforcement location (API gateway, reverse proxy, application layer) and justified the tradeoff",
+        "weight": 15
+      },
+      {
+        "id": "proj-rl-2",
+        "text": "Selected an algorithm (token bucket, sliding window, etc.) and explained why it fits the use case",
+        "weight": 20
+      },
+      {
+        "id": "proj-rl-3",
+        "text": "Designed distributed counter storage (Redis) to share limits across multiple instances",
+        "weight": 20
+      },
+      {
+        "id": "proj-rl-4",
+        "text": "Defined client-facing response: HTTP 429 + Retry-After header + meaningful error body",
+        "weight": 15
+      },
+      {
+        "id": "proj-rl-5",
+        "text": "Identified at least two limit tiers (e.g. free tier vs paid tier vs internal services)",
+        "weight": 15
+      },
+      {
+        "id": "proj-rl-6",
+        "text": "Described monitoring: what metrics to alert on and how to detect abuse vs legitimate traffic spikes",
+        "weight": 15
+      }
+    ],
+    "hints": [
+      "The right place to enforce depends on your stack: API Gateway for managed infra, Redis+Lua for custom control.",
+      "Token bucket allows bursts (good for APIs); leaky bucket enforces steady output (good for background jobs).",
+      "Always include Retry-After in the 429 response \u2014 clients that respect it automatically implement backoff."
+    ]
   },
   "practice": {
     "intro": "Rate limiting protects services from abuse and runaway clients.  Inspect an nginx token-bucket config and a Redis-backed sliding window, then find 429s in the access log.",

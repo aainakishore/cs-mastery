@@ -193,6 +193,22 @@ User reported the header `←` and the in-page **Back to topic** buttons felt un
 - `routes/Practice.tsx`: added an **always-visible top "Back to {topic}" strip** above the practice card (the iOS sticky header can mis-route taps from the very top edge — this gives a guaranteed exit one tap below it), plus a second `Quiz` link in that strip; bottom Back/Quiz duo now also has `min-h-44 touch-manipulation`.
 - `routes/Practice.tsx` Linux Terminal adapter Back/Prev/Next buttons: same treatment.
 
+### Phase 18 — Full quality upgrade (questions + projects + guides) ✅ DONE
+- Added `scripts/audit_quality.py` for four-dimension quality audit (thin guide, MCQ-only questions, thin project, few flashcards).
+- Before: 53 of 124 topics had quality issues; after passes 1-3: **0/124 issues**.
+- **`scripts/upgrade_topics.py` (pass 1):** Added 5 advanced question types (fillBlank, order, match, multi, codeOutput) to 29 MCQ-only topics; authored 6 full project briefs; expanded 6 thin guides.
+- **`scripts/upgrade_topics_pass2.py` (pass 2):** Added advanced questions for networking/rpc; authored 14 rich project briefs (DSA, Java, TS); expanded 13 thin guides (finance, AI safety, multimodal, Angular).
+- **`scripts/fix_thin_projects.py` (pass 3):** Added 5th checklist item to 13 remaining thin-project topics.
+- All 124 topics now have: guide ≥ 5000 chars, at least 4 advanced question types, ≥ 5 project checklist items, ≥ 8 flashcards.
+- Added `scripts/audit_untaught_topics.py` to detect guide coverage gaps.
+- Ran two enrichment passes covering all 119 originally flagged topics:
+  - `scripts/enrich_guides.py` — patched 118 topics with concept blurbs.
+  - `scripts/enrich_guides_pass2.py` — patched remaining 16 topics + 1 manual fix.
+- Final audit result: **topics_with_missing=0** (all 124 topics clean).
+- Every concept tested in quiz/lab/project now has a corresponding explanation in its guide's "Deeper Concepts & Quick-Reference" section.
+- Reasoning-based questions intentionally preserved: learners still need synthesis and application, just without needing external material.
+- Updated `CONTENT_ALIGNMENT_AUDIT.md`, `docs_untaught_audit.txt`, and this roadmap.
+
 ---
 
 ## Done criteria

@@ -55,7 +55,7 @@ export function PracticeNav({ activeIdx, total, doneIds, challengeIds, onPick }:
           onClick={() => onPick(Math.max(0, activeIdx - 1))}
           disabled={activeIdx === 0}
           className="flex-1 py-3 rounded-lg text-sm font-bold disabled:opacity-40 touch-manipulation"
-          style={{ background: 'var(--bg-card2)', color: 'var(--text-primary)', border: '1px solid var(--border)', minHeight: 44 }}
+          style={{ background: 'var(--bg-card2, #111827)', color: 'var(--text-primary, #ffffff)', border: '1px solid var(--border, #374151)', minHeight: 44 }}
         >
           ← Prev
         </button>
@@ -72,7 +72,7 @@ export function PracticeNav({ activeIdx, total, doneIds, challengeIds, onPick }:
           onClick={() => onPick(Math.min(total - 1, activeIdx + 1))}
           disabled={activeIdx === total - 1}
           className="flex-1 py-3 rounded-lg text-sm font-bold disabled:opacity-40 touch-manipulation"
-          style={{ background: 'var(--bg-card2)', color: 'var(--text-primary)', border: '1px solid var(--border)', minHeight: 44 }}
+          style={{ background: 'var(--bg-card2, #111827)', color: 'var(--text-primary, #ffffff)', border: '1px solid var(--border, #374151)', minHeight: 44 }}
         >
           Next →
         </button>
@@ -84,7 +84,7 @@ export function PracticeNav({ activeIdx, total, doneIds, challengeIds, onPick }:
         onClick={() => navigate(`/topic/${id ?? ''}`)}
         onTouchEnd={(e) => { e.preventDefault(); navigate(`/topic/${id ?? ''}`) }}
         className="w-full py-3 rounded-lg text-sm font-bold touch-manipulation"
-        style={{ background: 'var(--bg-card2)', color: 'var(--text-muted)', border: '1px solid var(--border)', minHeight: 44 }}
+        style={{ background: 'var(--bg-card2, #111827)', color: 'var(--text-muted, #9ca3af)', border: '1px solid var(--border, #374151)', minHeight: 44 }}
       >
         ⤴ Back to topic
       </button>

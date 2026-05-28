@@ -7,7 +7,7 @@
   "prereqs": [
     "relational-databases"
   ],
-  "guide": "# Embedded Databases (SQLite & RocksDB)\n\n## What Is an Embedded Database?\n\nA traditional database like PostgreSQL is a separate server process. Your app connects\nto it over a network socket, sends SQL, gets results. Two processes, network overhead,\nauthentication, connection pooling.\n\nAn **embedded database** runs INSIDE your application process. No server to start.\nNo network connection. No authentication. Just a library you link against.\nYour app reads and writes through function calls \u2014 microseconds, not milliseconds.\n\n```\nTraditional (Client-Server):         Embedded:\n  App Process                           App Process\n    |                                     +-- SQLite library\n    | TCP socket                          |     +-- Reads/writes file\n    v                                     |         directly\n  Postgres Process                        v\n    + data files on disk              data.db file on disk\n\n  Overhead: network + IPC               Overhead: function call only\n  Latency: 1-5ms                        Latency: <1\u00b5s (microseconds!)\n  Setup: install + config server        Setup: include one .c file\n```\n\nSQLite is the world's most deployed database \u2014 more instances than all other\ndatabases combined. Every Android phone, iPhone, macOS machine, Windows PC,\nweb browser, and millions of embedded devices run SQLite.\n\n---\n\n## SQLite \u2014 The Reliable Workhorse\n\nSQLite is a full SQL database engine in a single C source file (about 200KB).\n\n```\nWHAT SQLITE IS:\n  Full SQL support (SELECT, INSERT, UPDATE, DELETE, JOIN, triggers, views)\n  ACID transactions\n  Single file database (or :memory: for in-memory)\n  Zero configuration\n  Cross-platform (same .db file works on Mac, Windows, Linux, iOS, Android)\n  Thread-safe modes: serialised, multi-thread, single-thread\n\nWHAT SQLITE IS NOT:\n  NOT designed for multiple concurrent writers (serialised writes)\n  NOT for client-server deployments over a network\n  NOT for large write-heavy multi-user systems\n\nSQLITE SWEET SPOTS:\n  Mobile apps (iOS CoreData uses SQLite, Android Room uses SQLite)\n  Desktop apps (Firefox profile, Chrome history, Slack's local cache)\n  Embedded systems (IoT devices, routers)\n  Testing (use :memory: for blazing fast test suites)\n  Small to medium web apps (SQLite handles surprisingly high load for reads)\n  Config/state files that need querying (replacing CSV/JSON with SQL power)\n```\n\n---\n\n## SQLite in Practice\n\n```python\n# Python SQLite (built into stdlib, no pip install needed)\nimport sqlite3\n\n# Open database (creates file if not exists)\nconn = sqlite3.connect('myapp.db')\n\n# Or in-memory (for tests \u2014 much faster, no file I/O)\nconn = sqlite3.connect(':memory:')\n\n# Create table\nconn.execute('''\n    CREATE TABLE IF NOT EXISTS users (\n        id      INTEGER PRIMARY KEY AUTOINCREMENT,\n        name    TEXT NOT NULL,\n        email   TEXT UNIQUE NOT NULL,\n        created TIMESTAMP DEFAULT CURRENT_TIMESTAMP\n    )\n''')\n\n# Insert with parameterised query (prevents SQL injection)\nconn.execute(\n    'INSERT INTO users (name, email) VALUES (?, ?)',\n    ('Alice', 'alice@example.com')\n)\nconn.commit()  # Writes are only durable after commit\n\n# Query\ncursor = conn.execute('SELECT * FROM users WHERE email = ?', ('alice@example.com',))\nrow = cursor.fetchone()\nprint(row)  # (1, 'Alice', 'alice@example.com', '2026-04-28...')\n\n# Context manager (auto-commit or auto-rollback)\nwith conn:\n    conn.execute('UPDATE users SET name = ? WHERE id = ?', ('Bob', 1))\n    # Auto-commits on exit, auto-rollbacks on exception\n```\n\n---\n\n## SQLite WAL Mode \u2014 The Performance Unlock\n\n```\nDEFAULT JOURNAL MODE (DELETE):\n  Write: acquire EXCLUSIVE lock on entire database file\n  All readers BLOCKED during write\n  Write-heavy workloads: readers starve\n\nWAL (Write-Ahead Log) MODE:\n  Writers write to a separate WAL file\n  Readers read from the main database file concurrently\n  Readers never block writers, writers never block readers\n  Multiple concurrent READERS + 1 concurrent WRITER\n\nEnable:\n  PRAGMA journal_mode=WAL;  -- run once after opening connection\n\nPerformance impact:\n  Read throughput: 5-10x improvement for read-heavy workloads\n  Write throughput: similar or slightly better\n  Recovery: slightly more complex (WAL file must be checkpointed)\n\nAlways enable WAL mode for any SQLite app with concurrent access.\n```\n\n---\n\n## SQLite Limitations and When NOT to Use It\n\n```\nWRITE CONCURRENCY:\n  SQLite serialises writes \u2014 only ONE write at a time, even across threads.\n  If your app has high concurrent writes (>100/sec from multiple threads):\n  contention, lock timeouts, performance degrades.\n\nFILE LOCKING:\n  SQLite uses OS file locks. Network filesystems (NFS, CIFS) often have\n  buggy locking \u2014 corruption risk. Never put SQLite on NFS.\n\nMULTI-PROCESS WRITES:\n  Multiple processes writing the same SQLite file = serialised through file lock.\n  Works but slow for high-concurrency. Better: one process owns the DB.\n\nDATABASE SIZE:\n  SQLite handles up to 281 TB theoretically. Practical: works well up to\n  a few GB. Beyond 100GB: consider PostgreSQL.\n\nNO CLIENT-SERVER:\n  Can't do: my app on Server A talks to SQLite on Server B.\n  SQLite requires the app to run on the same machine as the file.\n  If you need network access: use PostgreSQL.\n```\n\n---\n\n## RocksDB \u2014 The High-Performance Key-Value Store\n\nRocksDB was developed at Facebook as a high-performance embedded key-value store.\nIt is an evolution of Google's LevelDB, optimised for SSDs and large datasets.\n\n```\nKEY DIFFERENCE FROM SQLITE:\n  SQLite: SQL queries, joins, tables, relational model\n  RocksDB: pure key-value store (get/put/delete by key)\n           No SQL, no joins, no tables\n           Just: store bytes by key, retrieve bytes by key\n\nWHAT ROCKSDB EXCELS AT:\n  Millions of writes per second (100-500K writes/sec on good SSD)\n  Billions of key-value pairs (tested at Facebook with PBs of data)\n  SSD-optimised (LSM tree structure minimises write amplification on SSD)\n  Embedded (runs in same process as app, no network)\n\nWHO USES ROCKSDB:\n  Facebook (MyRocks = MySQL + RocksDB storage engine)\n  Apache Kafka (log segment indexing)\n  CockroachDB (storage layer)\n  TiKV (Rust key-value store, used by TiDB)\n  LinkedIn, Uber, Airbnb\n```\n\n---\n\n## LSM Tree \u2014 How RocksDB Stores Data\n\n```\nLSM = Log-Structured Merge Tree\n\nWRITE PATH:\n  1. New writes go to in-memory MemTable (fast RAM writes)\n  2. When MemTable full, flushed to disk as immutable SSTable (Sorted String Table)\n  3. SSTables are periodically compacted (merged and re-sorted)\n\n  App writes ----> MemTable (RAM)\n                      |  (when full)\n                      v\n                  L0 SSTables (disk, may overlap)\n                      |  (compaction)\n                      v\n                  L1 SSTables (disk, non-overlapping, sorted)\n                      |  (compaction)\n                      v\n                  L2, L3... SSTables (larger, less frequent)\n\nWHY LSM BEATS B-TREE FOR SSD WRITES:\n  B-tree (used by PostgreSQL, MySQL): random WRITE to specific page on disk\n    \u2192 SSDs handle random writes poorly (slow, wears flash cells)\n  LSM: always append to sequential log + background compaction\n    \u2192 Sequential writes only \u2192 SSD-friendly \u2192 very fast writes\n\nREAD PATH:\n  1. Check MemTable\n  2. Check L0 SSTables (bloom filter helps)\n  3. Check L1, L2... by key range\n  * Bloom filter: probabilistic structure, quickly checks \"key probably not here\"\n```\n\n---\n\n## SQLite vs RocksDB vs PostgreSQL \u2014 Choosing\n\n```\n+------------------+-----------+-----------+---------------+\n| Factor           | SQLite    | RocksDB   | PostgreSQL    |\n+------------------+-----------+-----------+---------------+\n| SQL queries      | Full SQL  | None      | Full SQL      |\n| Write speed      | 100K/s    | 500K/s    | 10-50K TPS    |\n| Concurrency      | Low       | High      | High          |\n| Network access   | No        | No        | Yes           |\n| Setup complexity | Minimal   | Medium    | High          |\n| Use case         | Apps,     | Storage   | Production    |\n|                  | testing,  | engines,  | backends,     |\n|                  | mobile    | databases | services      |\n+------------------+-----------+-----------+---------------+\n\nCHOOSE SQLITE WHEN:\n  Mobile app local storage\n  Desktop app state\n  Test databases (speed + isolation)\n  Single-user apps\n  Config / history / local cache\n\nCHOOSE ROCKSDB WHEN:\n  Building a database or storage system\n  Need extreme write throughput\n  Key-value access pattern (no complex queries)\n  Large datasets on SSD\n\nCHOOSE POSTGRESQL WHEN:\n  Multi-user application\n  Network access from multiple services\n  Complex queries / joins\n  Production web backend\n```\n\n---\n\n## Mind Map\n\n```\nEMBEDDED DATABASES\n|\n+-- SQLITE\n|   +-- Full SQL in single file\n|   +-- Zero config, self-contained\n|   +-- ACID transactions\n|   +-- WAL mode (concurrent reads + 1 writer)\n|   +-- Use: mobile, desktop, testing, single-user\n|   +-- Limit: no concurrent writers, no network\n|\n+-- ROCKSDB\n|   +-- Key-value only (no SQL)\n|   +-- LSM tree (write-optimised for SSD)\n|   +-- 100-500K writes/sec\n|   +-- Used as storage engine in other databases\n|   +-- Use: building databases, extreme write throughput\n|\n+-- WHEN TO USE\n    +-- SQLite: app = one machine, needs SQL, low concurrency\n    +-- RocksDB: building a DB layer, need raw write speed\n    +-- PostgreSQL: multi-machine, multi-user, production\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **SQLite Is Not a Toy Database** by Ben Johnson (SQLite consultant):\n  https://www.youtube.com/watch?v=LHMrNvm88XQe\n  - SQLite performance, WAL mode, real production use cases.\n- **RocksDB Internals** by Facebook Engineering:\n  https://www.youtube.com/watch?v=jGCv4r8CJEI\n  - LSM tree, compaction, Facebook's use of RocksDB at scale.\n\n### Free Books and Articles\n- **SQLite documentation**: https://sqlite.org/docs.html\n- **Also SQLite** (SQLite for production article): https://fly.io/blog/all-in-on-sqlite-litestream/\n- **RocksDB Wiki**: https://github.com/facebook/rocksdb/wiki\n\n### Practice\n- **SQLite Browser** (GUI tool): https://sqlitebrowser.org/\n  - Visual tool to create and browse SQLite databases.\n- Use SQLite for your test database in any project \u2014 faster and simpler than Docker + Postgres.\n",
+  "guide": "# Embedded Databases (SQLite & RocksDB)\n\n## What Is an Embedded Database?\n\nA traditional database like PostgreSQL is a separate server process. Your app connects\nto it over a network socket, sends SQL, gets results. Two processes, network overhead,\nauthentication, connection pooling.\n\nAn **embedded database** runs INSIDE your application process. No server to start.\nNo network connection. No authentication. Just a library you link against.\nYour app reads and writes through function calls \u2014 microseconds, not milliseconds.\n\n```\nTraditional (Client-Server):         Embedded:\n  App Process                           App Process\n    |                                     +-- SQLite library\n    | TCP socket                          |     +-- Reads/writes file\n    v                                     |         directly\n  Postgres Process                        v\n    + data files on disk              data.db file on disk\n\n  Overhead: network + IPC               Overhead: function call only\n  Latency: 1-5ms                        Latency: <1\u00b5s (microseconds!)\n  Setup: install + config server        Setup: include one .c file\n```\n\nSQLite is the world's most deployed database \u2014 more instances than all other\ndatabases combined. Every Android phone, iPhone, macOS machine, Windows PC,\nweb browser, and millions of embedded devices run SQLite.\n\n---\n\n## SQLite \u2014 The Reliable Workhorse\n\nSQLite is a full SQL database engine in a single C source file (about 200KB).\n\n```\nWHAT SQLITE IS:\n  Full SQL support (SELECT, INSERT, UPDATE, DELETE, JOIN, triggers, views)\n  ACID transactions\n  Single file database (or :memory: for in-memory)\n  Zero configuration\n  Cross-platform (same .db file works on Mac, Windows, Linux, iOS, Android)\n  Thread-safe modes: serialised, multi-thread, single-thread\n\nWHAT SQLITE IS NOT:\n  NOT designed for multiple concurrent writers (serialised writes)\n  NOT for client-server deployments over a network\n  NOT for large write-heavy multi-user systems\n\nSQLITE SWEET SPOTS:\n  Mobile apps (iOS CoreData uses SQLite, Android Room uses SQLite)\n  Desktop apps (Firefox profile, Chrome history, Slack's local cache)\n  Embedded systems (IoT devices, routers)\n  Testing (use :memory: for blazing fast test suites)\n  Small to medium web apps (SQLite handles surprisingly high load for reads)\n  Config/state files that need querying (replacing CSV/JSON with SQL power)\n```\n\n---\n\n## SQLite in Practice\n\n```python\n# Python SQLite (built into stdlib, no pip install needed)\nimport sqlite3\n\n# Open database (creates file if not exists)\nconn = sqlite3.connect('myapp.db')\n\n# Or in-memory (for tests \u2014 much faster, no file I/O)\nconn = sqlite3.connect(':memory:')\n\n# Create table\nconn.execute('''\n    CREATE TABLE IF NOT EXISTS users (\n        id      INTEGER PRIMARY KEY AUTOINCREMENT,\n        name    TEXT NOT NULL,\n        email   TEXT UNIQUE NOT NULL,\n        created TIMESTAMP DEFAULT CURRENT_TIMESTAMP\n    )\n''')\n\n# Insert with parameterised query (prevents SQL injection)\nconn.execute(\n    'INSERT INTO users (name, email) VALUES (?, ?)',\n    ('Alice', 'alice@example.com')\n)\nconn.commit()  # Writes are only durable after commit\n\n# Query\ncursor = conn.execute('SELECT * FROM users WHERE email = ?', ('alice@example.com',))\nrow = cursor.fetchone()\nprint(row)  # (1, 'Alice', 'alice@example.com', '2026-04-28...')\n\n# Context manager (auto-commit or auto-rollback)\nwith conn:\n    conn.execute('UPDATE users SET name = ? WHERE id = ?', ('Bob', 1))\n    # Auto-commits on exit, auto-rollbacks on exception\n```\n\n---\n\n## SQLite WAL Mode \u2014 The Performance Unlock\n\n```\nDEFAULT JOURNAL MODE (DELETE):\n  Write: acquire EXCLUSIVE lock on entire database file\n  All readers BLOCKED during write\n  Write-heavy workloads: readers starve\n\nWAL (Write-Ahead Log) MODE:\n  Writers write to a separate WAL file\n  Readers read from the main database file concurrently\n  Readers never block writers, writers never block readers\n  Multiple concurrent READERS + 1 concurrent WRITER\n\nEnable:\n  PRAGMA journal_mode=WAL;  -- run once after opening connection\n\nPerformance impact:\n  Read throughput: 5-10x improvement for read-heavy workloads\n  Write throughput: similar or slightly better\n  Recovery: slightly more complex (WAL file must be checkpointed)\n\nAlways enable WAL mode for any SQLite app with concurrent access.\n```\n\n---\n\n## SQLite Limitations and When NOT to Use It\n\n```\nWRITE CONCURRENCY:\n  SQLite serialises writes \u2014 only ONE write at a time, even across threads.\n  If your app has high concurrent writes (>100/sec from multiple threads):\n  contention, lock timeouts, performance degrades.\n\nFILE LOCKING:\n  SQLite uses OS file locks. Network filesystems (NFS, CIFS) often have\n  buggy locking \u2014 corruption risk. Never put SQLite on NFS.\n\nMULTI-PROCESS WRITES:\n  Multiple processes writing the same SQLite file = serialised through file lock.\n  Works but slow for high-concurrency. Better: one process owns the DB.\n\nDATABASE SIZE:\n  SQLite handles up to 281 TB theoretically. Practical: works well up to\n  a few GB. Beyond 100GB: consider PostgreSQL.\n\nNO CLIENT-SERVER:\n  Can't do: my app on Server A talks to SQLite on Server B.\n  SQLite requires the app to run on the same machine as the file.\n  If you need network access: use PostgreSQL.\n```\n\n---\n\n## RocksDB \u2014 The High-Performance Key-Value Store\n\nRocksDB was developed at Facebook as a high-performance embedded key-value store.\nIt is an evolution of Google's LevelDB, optimised for SSDs and large datasets.\n\n```\nKEY DIFFERENCE FROM SQLITE:\n  SQLite: SQL queries, joins, tables, relational model\n  RocksDB: pure key-value store (get/put/delete by key)\n           No SQL, no joins, no tables\n           Just: store bytes by key, retrieve bytes by key\n\nWHAT ROCKSDB EXCELS AT:\n  Millions of writes per second (100-500K writes/sec on good SSD)\n  Billions of key-value pairs (tested at Facebook with PBs of data)\n  SSD-optimised (LSM tree structure minimises write amplification on SSD)\n  Embedded (runs in same process as app, no network)\n\nWHO USES ROCKSDB:\n  Facebook (MyRocks = MySQL + RocksDB storage engine)\n  Apache Kafka (log segment indexing)\n  CockroachDB (storage layer)\n  TiKV (Rust key-value store, used by TiDB)\n  LinkedIn, Uber, Airbnb\n```\n\n---\n\n## LSM Tree \u2014 How RocksDB Stores Data\n\n```\nLSM = Log-Structured Merge Tree\n\nWRITE PATH:\n  1. New writes go to in-memory MemTable (fast RAM writes)\n  2. When MemTable full, flushed to disk as immutable SSTable (Sorted String Table)\n  3. SSTables are periodically compacted (merged and re-sorted)\n\n  App writes ----> MemTable (RAM)\n                      |  (when full)\n                      v\n                  L0 SSTables (disk, may overlap)\n                      |  (compaction)\n                      v\n                  L1 SSTables (disk, non-overlapping, sorted)\n                      |  (compaction)\n                      v\n                  L2, L3... SSTables (larger, less frequent)\n\nWHY LSM BEATS B-TREE FOR SSD WRITES:\n  B-tree (used by PostgreSQL, MySQL): random WRITE to specific page on disk\n    \u2192 SSDs handle random writes poorly (slow, wears flash cells)\n  LSM: always append to sequential log + background compaction\n    \u2192 Sequential writes only \u2192 SSD-friendly \u2192 very fast writes\n\nREAD PATH:\n  1. Check MemTable\n  2. Check L0 SSTables (bloom filter helps)\n  3. Check L1, L2... by key range\n  * Bloom filter: probabilistic structure, quickly checks \"key probably not here\"\n```\n\n---\n\n## SQLite vs RocksDB vs PostgreSQL \u2014 Choosing\n\n```\n+------------------+-----------+-----------+---------------+\n| Factor           | SQLite    | RocksDB   | PostgreSQL    |\n+------------------+-----------+-----------+---------------+\n| SQL queries      | Full SQL  | None      | Full SQL      |\n| Write speed      | 100K/s    | 500K/s    | 10-50K TPS    |\n| Concurrency      | Low       | High      | High          |\n| Network access   | No        | No        | Yes           |\n| Setup complexity | Minimal   | Medium    | High          |\n| Use case         | Apps,     | Storage   | Production    |\n|                  | testing,  | engines,  | backends,     |\n|                  | mobile    | databases | services      |\n+------------------+-----------+-----------+---------------+\n\nCHOOSE SQLITE WHEN:\n  Mobile app local storage\n  Desktop app state\n  Test databases (speed + isolation)\n  Single-user apps\n  Config / history / local cache\n\nCHOOSE ROCKSDB WHEN:\n  Building a database or storage system\n  Need extreme write throughput\n  Key-value access pattern (no complex queries)\n  Large datasets on SSD\n\nCHOOSE POSTGRESQL WHEN:\n  Multi-user application\n  Network access from multiple services\n  Complex queries / joins\n  Production web backend\n```\n\n---\n\n## Mind Map\n\n```\nEMBEDDED DATABASES\n|\n+-- SQLITE\n|   +-- Full SQL in single file\n|   +-- Zero config, self-contained\n|   +-- ACID transactions\n|   +-- WAL mode (concurrent reads + 1 writer)\n|   +-- Use: mobile, desktop, testing, single-user\n|   +-- Limit: no concurrent writers, no network\n|\n+-- ROCKSDB\n|   +-- Key-value only (no SQL)\n|   +-- LSM tree (write-optimised for SSD)\n|   +-- 100-500K writes/sec\n|   +-- Used as storage engine in other databases\n|   +-- Use: building databases, extreme write throughput\n|\n+-- WHEN TO USE\n    +-- SQLite: app = one machine, needs SQL, low concurrency\n    +-- RocksDB: building a DB layer, need raw write speed\n    +-- PostgreSQL: multi-machine, multi-user, production\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **SQLite Is Not a Toy Database** by Ben Johnson (SQLite consultant):\n  https://www.youtube.com/watch?v=LHMrNvm88XQe\n  - SQLite performance, WAL mode, real production use cases.\n- **RocksDB Internals** by Facebook Engineering:\n  https://www.youtube.com/watch?v=jGCv4r8CJEI\n  - LSM tree, compaction, Facebook's use of RocksDB at scale.\n\n### Free Books and Articles\n- **SQLite documentation**: https://sqlite.org/docs.html\n- **Also SQLite** (SQLite for production article): https://fly.io/blog/all-in-on-sqlite-litestream/\n- **RocksDB Wiki**: https://github.com/facebook/rocksdb/wiki\n\n### Practice\n- **SQLite Browser** (GUI tool): https://sqlitebrowser.org/\n  - Visual tool to create and browse SQLite databases.\n- Use SQLite for your test database in any project \u2014 faster and simpler than Docker + Postgres.\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Architecture** \u2014 Embedded databases (SQLite, LevelDB, RocksDB) run in-process; the application links a library instead of connecting over a socket.\n\n**Basics** \u2014 SQLite stores an entire relational database in one cross-platform file; it is the most deployed database engine in the world (billions of devices).\n\n**Limits** \u2014 SQLite write throughput is limited by WAL flush: ~100\u20131000 TPS single-writer; not suitable for high-concurrency multi-writer web services.\n\n**Security** \u2014 SQLite file security: protect the file with OS permissions (600); use SQLCipher for AES-256 encryption of the entire file at rest.\n\n**Serverless** \u2014 SQLite suits serverless functions because there's no connection pool to manage; each invocation opens the file, reads/writes, and closes it.\n**Touch** \u2014 The `touch` command creates an empty file; in embedded-database labs it initialises an empty `.db` file before the SQLite library opens and populates it.",
   "questions": [
     {
       "id": "embd-q1",
@@ -277,93 +277,122 @@
       ]
     },
     {
-      "id": "embd-q16",
-      "type": "mcq",
-      "prompt": "What does SQLite's AUTOINCREMENT keyword do and when should you avoid it?",
-      "choices": [
-        "Creates a random UUID",
-        "Guarantees monotonically increasing integers that are never reused \u2014 slightly slower than INTEGER PRIMARY KEY alone (which reuses deleted IDs)",
-        "Required for all primary keys",
-        "Creates a sequence object like PostgreSQL"
+      "id": "edb-q21",
+      "type": "order",
+      "prompt": "Order these steps to perform a safe SQLite schema migration:",
+      "items": [
+        "Run the migration script and verify row counts",
+        "Backup the .db file",
+        "Write an ALTER TABLE or CREATE TABLE migration",
+        "Test the migration on a copy of production data"
       ],
-      "answerIndex": 1,
-      "explanation": "INTEGER PRIMARY KEY: SQLite auto-increments and may REUSE deleted IDs. AUTOINCREMENT: never reuses IDs but requires checking a separate table (slower, bigger DB). Use AUTOINCREMENT only if you genuinely cannot reuse IDs. For most apps, INTEGER PRIMARY KEY is fine.",
+      "correctOrder": [
+        1,
+        2,
+        3,
+        0
+      ],
+      "explanation": "Backup first, write the migration, test on a copy, then run in production.",
       "tags": [
-        "sqlite",
-        "primary-key",
-        "autoincrement"
+        "basics",
+        "limits"
       ]
     },
     {
-      "id": "embd-q17",
-      "type": "mcq",
-      "prompt": "What is RocksDB compaction and why is it necessary?",
-      "choices": [
-        "Compression of keys",
-        "Background process that merges SSTables (removing deleted keys, merging sorted files) \u2014 prevents read amplification from too many overlapping SSTables accumulating",
-        "Network data compression",
-        "Archiving old data"
+      "id": "edb-q22",
+      "type": "fillBlank",
+      "prompt": "In SQLite, the pragma that enables foreign-key enforcement is ___.",
+      "accepted": [
+        "PRAGMA foreign_keys = ON",
+        "PRAGMA foreign_keys=ON",
+        "foreign_keys = ON",
+        "foreign_keys=ON"
       ],
-      "answerIndex": 1,
-      "explanation": "Without compaction: many small SSTables accumulate at L0. Reading a key requires checking all of them. With compaction: SSTables merged, deleted/overwritten keys removed, sorted. Fewer files, faster reads, less storage. Trade-off: compaction uses CPU and I/O \u2014 tune for your workload.",
+      "explanation": "SQLite disables foreign keys by default for backward compatibility; `PRAGMA foreign_keys = ON` must be run after every connection open.",
       "tags": [
-        "rocksdb",
-        "compaction",
-        "lsm-tree"
+        "security",
+        "limits"
       ]
     },
     {
-      "id": "embd-q18",
-      "type": "mcq",
-      "prompt": "Which use case is ideal for SQLite in a web application?",
-      "choices": [
-        "High-traffic API with 10,000 concurrent users",
-        "Read-heavy single-server personal application, developer tool, or application with SQLite as local cache with Litestream for replication",
-        "Distributed microservices",
-        "Multi-region global app"
+      "id": "edb-q23",
+      "type": "match",
+      "prompt": "Match each embedded DB to its design focus:",
+      "left": [
+        "SQLite",
+        "LevelDB",
+        "BadgerDB",
+        "RocksDB"
       ],
-      "answerIndex": 1,
-      "explanation": "Modern SQLite use: personal web apps or small SaaS on a single server with WAL mode and Litestream (streaming replication to S3). Many successful small web apps run entirely on SQLite. The constraint is: single machine. Fly.io and others offer SQLite-first hosting.",
+      "right": [
+        "High-performance LSM-tree key-value for Go services",
+        "Relational SQL in a single cross-platform file",
+        "Facebook-maintained high-throughput LSM key-value",
+        "Google's simple byte-array key-value store"
+      ],
+      "pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          2
+        ]
+      ],
+      "explanation": "SQLite=relational file DB; LevelDB=Google key-value; BadgerDB=Go key-value; RocksDB=Facebook high-perf fork of LevelDB.",
       "tags": [
-        "sqlite",
-        "web",
-        "use-case"
+        "architecture",
+        "basics"
       ]
     },
     {
-      "id": "embd-q19",
-      "type": "mcq",
-      "prompt": "What is LevelDB and how does it relate to RocksDB?",
+      "id": "edb-q24",
+      "type": "multi",
+      "prompt": "Which are genuine advantages of embedded databases over client-server databases? (Select all that apply)",
       "choices": [
-        "LevelDB is newer than RocksDB",
-        "LevelDB is Google's embedded key-value store (2011). RocksDB (Facebook, 2012) is a fork of LevelDB optimised for production SSD workloads at scale.",
-        "They are identical",
-        "LevelDB uses B-tree, RocksDB uses LSM"
+        "Zero network overhead (same process)",
+        "No connection pool management",
+        "Easy to deploy (single file or dependency)",
+        "Supports unlimited concurrent writers",
+        "Automatic horizontal sharding"
       ],
-      "answerIndex": 1,
-      "explanation": "LevelDB: Google's LSM-based embedded KV store, used in Chrome (IndexedDB). RocksDB: Facebook's fork with additions: column families, compaction strategies optimised for large SSDs, better read/write performance at scale. RocksDB has largely superseded LevelDB for production use.",
-      "tags": [
-        "rocksdb",
-        "leveldb",
-        "history"
-      ]
-    },
-    {
-      "id": "embd-q20",
-      "type": "mcq",
-      "prompt": "What does it mean for SQLite to be 'serverless'?",
-      "choices": [
-        "It runs on AWS Lambda",
-        "There is no separate database server process to install, configure, or maintain \u2014 the database engine is a library linked directly into your application",
-        "It uses serverless pricing",
-        "It runs in a browser"
+      "answerIndexes": [
+        0,
+        1,
+        2
       ],
-      "answerIndex": 1,
-      "explanation": "SQLite 'serverless' = no server process. Contrast: PostgreSQL requires installing and running a postgres daemon. SQLite: include sqlite3.h, link the library, call sqlite3_open(). Zero admin: no config files, no users, no port, no service to start. 'Serverless' in the literal sense, before AWS Lambda popularised the term.",
+      "explanation": "Embedded DBs have no network, no connection pool, and simple deployment. They do NOT support multiple concurrent writers (SQLite single-writer WAL) or automatic sharding.",
       "tags": [
-        "sqlite",
+        "architecture",
         "serverless",
-        "architecture"
+        "limits"
+      ]
+    },
+    {
+      "id": "edb-q25",
+      "type": "codeOutput",
+      "prompt": "What does this SQLite pragma do?",
+      "code": "PRAGMA journal_mode = WAL;",
+      "choices": [
+        "Disables crash recovery",
+        "Switches to Write-Ahead Logging enabling concurrent readers alongside a writer",
+        "Encrypts the database file",
+        "Enables foreign key enforcement"
+      ],
+      "answerIndex": 1,
+      "explanation": "WAL (Write-Ahead Log) mode allows multiple readers and one writer simultaneously; the default journal mode blocks all readers during a write.",
+      "tags": [
+        "architecture",
+        "limits"
       ]
     }
   ],

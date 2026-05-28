@@ -103,7 +103,7 @@ export function Practice() {
             onClick={() => navigate(`/topic/${id}`)}
             onTouchEnd={(e) => { e.preventDefault(); navigate(`/topic/${id}`) }}
             className="w-full py-3 rounded-xl font-bold text-sm touch-manipulation"
-            style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)', minHeight: 44 }}
+            style={{ background: 'var(--bg-card, #1f2937)', border: '1px solid var(--border, #374151)', color: 'var(--text-primary, #ffffff)', minHeight: 44 }}
           >
             {'\u2190'} Back to topic
           </button>
@@ -284,7 +284,7 @@ function LinuxTerminalAdapter({ topicId }: { topicId: string }) {
           onClick={() => navigate(`/topic/${topicId}`)}
           onTouchEnd={(e) => { e.preventDefault(); navigate(`/topic/${topicId}`) }}
           className="text-sm px-3 py-2 rounded-lg font-semibold touch-manipulation"
-          style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)', minHeight: 44 }}
+          style={{ background: 'var(--bg-card, #1f2937)', border: '1px solid var(--border, #374151)', color: 'var(--text-primary, #ffffff)', minHeight: 44 }}
         >
           {'\u2190'} Back to topic
         </button>
@@ -294,7 +294,7 @@ function LinuxTerminalAdapter({ topicId }: { topicId: string }) {
             onClick={() => setActiveIdx(i => (i - 1 + totalLabs) % totalLabs)}
             disabled={totalLabs <= 1}
             className="text-sm px-3 py-2 rounded-lg font-semibold disabled:opacity-40 touch-manipulation"
-            style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-primary)', minHeight: 44 }}
+            style={{ background: 'var(--bg-card, #1f2937)', border: '1px solid var(--border, #374151)', color: 'var(--text-primary, #ffffff)', minHeight: 44 }}
           >
             {'\u2190'} Prev lab
           </button>

@@ -7,7 +7,7 @@
   "prereqs": [
     "load-balancing"
   ],
-  "guide": "# Caching\n\n## What Is Caching? (Start From Zero)\n\nImagine you work in a library. Every time someone asks for a book, you walk to the\nstoreroom in the basement, find the book, carry it back upstairs. That takes 10 minutes.\n\nOne day you realise: some books are requested 100 times a day. So you keep a small shelf\nat the front desk with the most popular books. Now when someone asks, you hand it over\nin 5 seconds \u2014 120x faster.\n\nThat small shelf IS a cache. A cache is a temporary, fast-access store for frequently\nrequested data so you don't have to fetch it from the slow original source every time.\n\n**Why caching matters:**\n```\nWithout cache:           With cache:\n  Request -> DB query      Request -> Cache hit -> Response\n  100ms per request        1ms per request\n  DB: 10,000 queries/sec   DB: 100 queries/sec (99% cache hit rate)\n  DB overwhelmed           DB relaxed, app 100x faster\n```\n\n---\n\n## The Caching Layers\n\nData can be cached at multiple levels \u2014 each faster and closer to the CPU:\n\n```\nLAYER 1: CPU Cache (L1/L2/L3)\n  Speed:    1-10 nanoseconds\n  Size:     KB to MB\n  Managed:  by hardware automatically\n  You don't code this \u2014 CPU does it for you\n\nLAYER 2: Application In-Process Memory\n  Speed:    ~100 nanoseconds (RAM access)\n  Size:     limited by JVM heap / process memory\n  Example:  Java HashMap, Guava LoadingCache, Caffeine\n  Use for:  small, rarely-changing data (config, lookup tables)\n            Only works for single-process apps (not horizontally scaled)\n\nLAYER 3: Distributed Cache (Redis, Memcached)\n  Speed:    ~1 millisecond (network + memory)\n  Size:     GBs to TBs across a cluster\n  Example:  Redis, Memcached, AWS ElastiCache\n  Use for:  shared cache across multiple app server instances\n            Session data, user profiles, rate limiting counters\n\nLAYER 4: Database Query Cache / Read Replicas\n  Speed:    10-100ms\n  Example:  MySQL query cache, PostgreSQL pg_bouncer, read replicas\n  Use for:  expensive aggregation queries, reporting\n\nLAYER 5: CDN (Content Delivery Network)\n  Speed:    5-50ms (geographically close edge server)\n  Example:  CloudFront, Cloudflare, Fastly\n  Use for:  static assets (images, CSS, JS), entire API responses\n            User in Tokyo gets content from Tokyo edge, not US server\n\nThe further right in the request path you can answer from cache,\nthe more work you save.\n```\n\n---\n\n## Cache Write Strategies \u2014 Write-Through vs Write-Back vs Write-Around\n\nWhen data is written, how does it get into the cache?\n\n```\nWRITE-THROUGH:\n  Application writes to CACHE first\n  Cache immediately writes to DATABASE\n  Both updated synchronously\n\n  App -> Cache -> DB (in same operation)\n\n  Pros:\n    Cache and DB always consistent\n    No data loss on cache crash (already in DB)\n  Cons:\n    Write latency = DB write latency (cache doesn't speed up writes)\n  Use for: financial data, anything where consistency > write speed\n\nWRITE-BACK (Write-Behind):\n  Application writes to CACHE only\n  Cache flushes to DATABASE asynchronously later (every N seconds or N writes)\n\n  App -> Cache   (fast!)\n         |  (later, async)\n         v\n         DB\n\n  Pros:\n    Very fast writes (cache speed, not DB speed)\n    Can batch multiple writes into one DB operation\n  Cons:\n    Risk of data loss if cache crashes before flush\n    Cache and DB temporarily inconsistent\n  Use for: high-write workloads, analytics counters, session activity\n\nWRITE-AROUND:\n  Application writes DIRECTLY to DATABASE, bypassing cache\n  Cache is populated on first read (cache miss -> load from DB -> store in cache)\n\n  App -> DB   (writes bypass cache)\n  App -> Cache (reads check cache first)\n\n  Pros:\n    Cache only stores data that's actually READ (no wasted cache space)\n  Cons:\n    First read after write always a cache miss (cold start per key)\n  Use for: write-once-read-many data, large datasets where most writes never read\n```\n\n---\n\n## Cache Eviction Policies \u2014 What Gets Removed When Cache Is Full\n\nCache has limited memory. When it fills up, something must be evicted.\n\n```\nLRU (Least Recently Used) \u2014 MOST COMMON:\n  Evict the item that hasn't been accessed for the longest time.\n  Assumption: if it hasn't been used recently, it probably won't be needed soon.\n\n  Access log: A B C D A B  (cache size=3)\n  Cache:      [D, A, B]   <- C was evicted (least recently used)\n\n  Redis default. Good for general-purpose caching.\n\nLFU (Least Frequently Used):\n  Evict the item with the lowest access count.\n  Assumption: popular items should stay, unpopular ones go.\n\n  Use when: some items are permanently popular (top 10 products), others are temporary bursts.\n  Problem: long-lived items accumulate high frequency and never evict even if stale.\n\nTTL (Time To Live):\n  Items automatically expire after a set time regardless of usage.\n  key: user_profile:123  TTL: 300 seconds (5 minutes)\n  After 5 minutes, next access = cache miss, fetch fresh from DB.\n\n  Best practice: combine LRU AND TTL.\n    LRU: evict when memory full\n    TTL: ensure stale data doesn't linger forever\n\nRANDOM:\n  Evict a random item. Simple, surprisingly effective for large caches.\n\nFIFO (First In First Out):\n  Evict the oldest inserted item regardless of usage. Rarely ideal.\n```\n\n---\n\n## Cache Invalidation \u2014 The Hard Problem\n\nPhil Karlton famously said: \"There are only two hard things in Computer Science:\ncache invalidation and naming things.\"\n\n```\nTHE PROBLEM:\n  You cache user profile for user_id=123.\n  User updates their email address.\n  DB is updated with new email.\n  Cache still has OLD email for 5 more minutes.\n  User sees stale data \u2014 confusing and buggy!\n\nINVALIDATION STRATEGIES:\n\n1. TTL-based (simplest):\n   Accept some staleness. TTL=60s means at most 60s of stale data.\n   \u2713 Simple to implement\n   \u2717 User may see stale data for up to TTL duration\n\n2. Explicit invalidation:\n   When data changes, DELETE the cache key immediately.\n   user.update(email=new_email) -> cache.delete(\"user_profile:123\")\n   \u2713 Instant consistency\n   \u2717 You must remember to invalidate everywhere data changes\n   \u2717 \"Cache stampede\" if many requests hit DB simultaneously after invalidation\n\n3. Cache-aside (lazy loading):\n   App checks cache first. Miss -> fetch from DB -> store in cache.\n   When data updates -> delete cache key (not invalidate -> repopulate).\n   Next read will repopulate. Simple and common.\n\n4. Write-through automatically invalidates:\n   Since every write goes through cache, cache is always current.\n   No separate invalidation logic needed.\n\nCACHE STAMPEDE (Thundering Herd):\n  Popular key expires at same time.\n  1000 concurrent requests all get cache miss simultaneously.\n  All 1000 hit the database at once -> DB overwhelmed.\n\n  Solutions:\n    - Probabilistic early expiration: randomly refresh before TTL expires\n    - Mutex lock: only one request rebuilds cache, others wait\n    - Background refresh: async refresh before TTL expires\n    - Stale-while-revalidate: serve stale data, refresh in background\n```\n\n---\n\n## Redis \u2014 The Most Popular Distributed Cache\n\nRedis is an in-memory data structure server. Way more than just a cache.\n\n```\nDATA STRUCTURES (not just strings!):\n  String:     GET/SET key value  (basic caching)\n  List:       LPUSH/RPOP         (queues, timelines)\n  Set:        SADD/SMEMBERS      (unique visitors, tags)\n  Sorted Set: ZADD/ZRANGE        (leaderboards, rate limiting)\n  Hash:       HSET/HGET          (user profiles as field->value)\n  Bitmap:     SETBIT/GETBIT      (feature flags, daily active users)\n  HyperLogLog: PFADD/PFCOUNT     (approximate unique count)\n\nKEY PATTERNS:\n  user:123:profile     -> Hash of user fields\n  session:abc123       -> String (serialised session JSON)\n  rate_limit:user:123  -> Integer counter + TTL\n  leaderboard:weekly   -> Sorted Set (score -> userId)\n  cache:product:456    -> String (serialised JSON) + TTL\n\nPERSISTENCE:\n  RDB: periodic snapshots to disk (data safe across restarts)\n  AOF: append-only log of every write command (more durable)\n  Both: for production; just RDB for cache-only use\n\nREDIS CLUSTER:\n  Horizontal sharding across multiple Redis nodes.\n  16384 hash slots distributed across N masters.\n  Each key -> hash slot -> shard node.\n  Automatic resharding when nodes added/removed.\n```\n\n---\n\n## CDN Caching \u2014 The Outermost Layer\n\n```\nCDN = Content Delivery Network\n  Geographically distributed servers that cache your content at the edge.\n  User request goes to nearest edge (50ms) not origin server (200ms).\n\nSTATIC ASSETS (always cache):\n  Images, CSS, JavaScript, fonts\n  Cache-Control: max-age=31536000, immutable (1 year, never revalidate)\n  Use content-hashed filenames: main.a3f8c.js (hash changes when content changes)\n\nAPI RESPONSES (sometimes cache):\n  GET /api/products/featured -> same for all users -> cache at CDN edge\n  GET /api/users/me -> personalised -> DO NOT cache at CDN (or vary by cookie)\n\nHTTP CACHE HEADERS:\n  Cache-Control: max-age=3600           -> cache for 1 hour\n  Cache-Control: no-store               -> never cache (sensitive data)\n  Cache-Control: no-cache               -> cache but revalidate every time\n  Cache-Control: public                 -> CDN and browsers can cache\n  Cache-Control: private                -> only browser caches (not CDN)\n  ETag: \"abc123\"                        -> fingerprint of content\n  Last-Modified: Mon, 28 Apr 2026 ...   -> when content last changed\n  Vary: Accept-Encoding, Accept-Language -> different cache per encoding/language\n```\n\n---\n\n## Common Caching Patterns\n\n```\nCACHE-ASIDE (Lazy Loading) \u2014 most common:\n  1. App checks cache\n  2. Hit: return value\n  3. Miss: fetch from DB, store in cache, return value\n\n  def get_user(user_id):\n      cached = redis.get(f\"user:{user_id}\")\n      if cached:\n          return json.loads(cached)\n      user = db.query(\"SELECT * FROM users WHERE id = ?\", user_id)\n      redis.setex(f\"user:{user_id}\", 300, json.dumps(user))  # TTL 5min\n      return user\n\nREAD-THROUGH:\n  Cache sits in front of DB. Cache itself fetches from DB on miss.\n  App only talks to cache, never directly to DB.\n  Popular in ORMs and caching libraries (Hibernate second-level cache).\n\nHOT KEY PROBLEM:\n  One cache key gets 1,000,000 requests/second (celebrity post, trending product).\n  Single Redis node becomes bottleneck.\n  Solutions:\n    - Local in-process cache as L2 (JVM HashMap in front of Redis)\n    - Key replication: store same value in cache:product:123:shard0 through :shard9\n      Distribute reads across 10 keys (each handles 100K rps)\n```\n\n---\n\n## Mind Map\n\n```\nCACHING\n|\n+-- LAYERS\n|   +-- L1/L2/L3 CPU (hardware)\n|   +-- In-process (HashMap/Caffeine)\n|   +-- Distributed (Redis/Memcached)\n|   +-- DB read replicas\n|   +-- CDN (edge, global)\n|\n+-- WRITE STRATEGIES\n|   +-- Write-through (consistent, slower writes)\n|   +-- Write-back (fast writes, risk of loss)\n|   +-- Write-around (cache only on read)\n|\n+-- EVICTION\n|   +-- LRU (recency \u2014 most common)\n|   +-- LFU (frequency)\n|   +-- TTL (time-based expiry)\n|   +-- Random\n|\n+-- INVALIDATION\n|   +-- TTL (accept staleness)\n|   +-- Explicit delete on write\n|   +-- Cache stampede prevention\n|\n+-- REDIS\n|   +-- Strings, Lists, Sets, Sorted Sets, Hashes\n|   +-- TTL per key\n|   +-- Persistence (RDB/AOF)\n|   +-- Cluster (sharding)\n|\n+-- CDN\n    +-- Static assets (long TTL, content-hashed)\n    +-- Cache-Control headers\n    +-- Personalised responses: do NOT cache at CDN\n```\n\n---\n\n## How Caching Connects to Other Topics\n\n- **Sharding**: When a DB is sharded, caching reduces cross-shard queries dramatically.\n- **Rate Limiting**: Redis Sorted Sets and counters power token bucket and sliding window rate limiters.\n- **Load Balancing**: CDN caching reduces load balancer and origin server load.\n- **Databases**: Read replicas are a form of caching. ElastiCache sits in front of RDS.\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Redis Crash Course** by Traversy Media:\n  https://www.youtube.com/watch?v=jgpVdJB2sKQ\n  - 40 minutes. Redis commands, data structures, Node.js integration.\n- **Caching Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=dGAgxozNWFE\n  - System design-focused overview of all caching strategies.\n\n### Free Books and Articles\n- **Redis official docs**: https://redis.io/docs/manual/data-types/\n- **The System Design Primer \u2014 Caching**: https://github.com/donnemartin/system-design-primer#cache\n  - Comprehensive system design caching section.\n\n### Diagrams\n- **Cache write strategies diagram**: search 'write-through vs write-back cache diagram'\n- **CDN caching flow**: search 'CloudFront caching diagram'\n\n### Practice\n- **Try Redis in browser**: https://try.redis.io/ \u2014 interactive Redis tutorial\n- **Redis University (free)**: https://university.redis.com/\n",
+  "guide": "# Caching\n\n## What Is Caching? (Start From Zero)\n\nImagine you work in a library. Every time someone asks for a book, you walk to the\nstoreroom in the basement, find the book, carry it back upstairs. That takes 10 minutes.\n\nOne day you realise: some books are requested 100 times a day. So you keep a small shelf\nat the front desk with the most popular books. Now when someone asks, you hand it over\nin 5 seconds \u2014 120x faster.\n\nThat small shelf IS a cache. A cache is a temporary, fast-access store for frequently\nrequested data so you don't have to fetch it from the slow original source every time.\n\n**Why caching matters:**\n```\nWithout cache:           With cache:\n  Request -> DB query      Request -> Cache hit -> Response\n  100ms per request        1ms per request\n  DB: 10,000 queries/sec   DB: 100 queries/sec (99% cache hit rate)\n  DB overwhelmed           DB relaxed, app 100x faster\n```\n\n---\n\n## The Caching Layers\n\nData can be cached at multiple levels \u2014 each faster and closer to the CPU:\n\n```\nLAYER 1: CPU Cache (L1/L2/L3)\n  Speed:    1-10 nanoseconds\n  Size:     KB to MB\n  Managed:  by hardware automatically\n  You don't code this \u2014 CPU does it for you\n\nLAYER 2: Application In-Process Memory\n  Speed:    ~100 nanoseconds (RAM access)\n  Size:     limited by JVM heap / process memory\n  Example:  Java HashMap, Guava LoadingCache, Caffeine\n  Use for:  small, rarely-changing data (config, lookup tables)\n            Only works for single-process apps (not horizontally scaled)\n\nLAYER 3: Distributed Cache (Redis, Memcached)\n  Speed:    ~1 millisecond (network + memory)\n  Size:     GBs to TBs across a cluster\n  Example:  Redis, Memcached, AWS ElastiCache\n  Use for:  shared cache across multiple app server instances\n            Session data, user profiles, rate limiting counters\n\nLAYER 4: Database Query Cache / Read Replicas\n  Speed:    10-100ms\n  Example:  MySQL query cache, PostgreSQL pg_bouncer, read replicas\n  Use for:  expensive aggregation queries, reporting\n\nLAYER 5: CDN (Content Delivery Network)\n  Speed:    5-50ms (geographically close edge server)\n  Example:  CloudFront, Cloudflare, Fastly\n  Use for:  static assets (images, CSS, JS), entire API responses\n            User in Tokyo gets content from Tokyo edge, not US server\n\nThe further right in the request path you can answer from cache,\nthe more work you save.\n```\n\n---\n\n## Cache Write Strategies \u2014 Write-Through vs Write-Back vs Write-Around\n\nWhen data is written, how does it get into the cache?\n\n```\nWRITE-THROUGH:\n  Application writes to CACHE first\n  Cache immediately writes to DATABASE\n  Both updated synchronously\n\n  App -> Cache -> DB (in same operation)\n\n  Pros:\n    Cache and DB always consistent\n    No data loss on cache crash (already in DB)\n  Cons:\n    Write latency = DB write latency (cache doesn't speed up writes)\n  Use for: financial data, anything where consistency > write speed\n\nWRITE-BACK (Write-Behind):\n  Application writes to CACHE only\n  Cache flushes to DATABASE asynchronously later (every N seconds or N writes)\n\n  App -> Cache   (fast!)\n         |  (later, async)\n         v\n         DB\n\n  Pros:\n    Very fast writes (cache speed, not DB speed)\n    Can batch multiple writes into one DB operation\n  Cons:\n    Risk of data loss if cache crashes before flush\n    Cache and DB temporarily inconsistent\n  Use for: high-write workloads, analytics counters, session activity\n\nWRITE-AROUND:\n  Application writes DIRECTLY to DATABASE, bypassing cache\n  Cache is populated on first read (cache miss -> load from DB -> store in cache)\n\n  App -> DB   (writes bypass cache)\n  App -> Cache (reads check cache first)\n\n  Pros:\n    Cache only stores data that's actually READ (no wasted cache space)\n  Cons:\n    First read after write always a cache miss (cold start per key)\n  Use for: write-once-read-many data, large datasets where most writes never read\n```\n\n---\n\n## Cache Eviction Policies \u2014 What Gets Removed When Cache Is Full\n\nCache has limited memory. When it fills up, something must be evicted.\n\n```\nLRU (Least Recently Used) \u2014 MOST COMMON:\n  Evict the item that hasn't been accessed for the longest time.\n  Assumption: if it hasn't been used recently, it probably won't be needed soon.\n\n  Access log: A B C D A B  (cache size=3)\n  Cache:      [D, A, B]   <- C was evicted (least recently used)\n\n  Redis default. Good for general-purpose caching.\n\nLFU (Least Frequently Used):\n  Evict the item with the lowest access count.\n  Assumption: popular items should stay, unpopular ones go.\n\n  Use when: some items are permanently popular (top 10 products), others are temporary bursts.\n  Problem: long-lived items accumulate high frequency and never evict even if stale.\n\nTTL (Time To Live):\n  Items automatically expire after a set time regardless of usage.\n  key: user_profile:123  TTL: 300 seconds (5 minutes)\n  After 5 minutes, next access = cache miss, fetch fresh from DB.\n\n  Best practice: combine LRU AND TTL.\n    LRU: evict when memory full\n    TTL: ensure stale data doesn't linger forever\n\nRANDOM:\n  Evict a random item. Simple, surprisingly effective for large caches.\n\nFIFO (First In First Out):\n  Evict the oldest inserted item regardless of usage. Rarely ideal.\n```\n\n---\n\n## Cache Invalidation \u2014 The Hard Problem\n\nPhil Karlton famously said: \"There are only two hard things in Computer Science:\ncache invalidation and naming things.\"\n\n```\nTHE PROBLEM:\n  You cache user profile for user_id=123.\n  User updates their email address.\n  DB is updated with new email.\n  Cache still has OLD email for 5 more minutes.\n  User sees stale data \u2014 confusing and buggy!\n\nINVALIDATION STRATEGIES:\n\n1. TTL-based (simplest):\n   Accept some staleness. TTL=60s means at most 60s of stale data.\n   \u2713 Simple to implement\n   \u2717 User may see stale data for up to TTL duration\n\n2. Explicit invalidation:\n   When data changes, DELETE the cache key immediately.\n   user.update(email=new_email) -> cache.delete(\"user_profile:123\")\n   \u2713 Instant consistency\n   \u2717 You must remember to invalidate everywhere data changes\n   \u2717 \"Cache stampede\" if many requests hit DB simultaneously after invalidation\n\n3. Cache-aside (lazy loading):\n   App checks cache first. Miss -> fetch from DB -> store in cache.\n   When data updates -> delete cache key (not invalidate -> repopulate).\n   Next read will repopulate. Simple and common.\n\n4. Write-through automatically invalidates:\n   Since every write goes through cache, cache is always current.\n   No separate invalidation logic needed.\n\nCACHE STAMPEDE (Thundering Herd):\n  Popular key expires at same time.\n  1000 concurrent requests all get cache miss simultaneously.\n  All 1000 hit the database at once -> DB overwhelmed.\n\n  Solutions:\n    - Probabilistic early expiration: randomly refresh before TTL expires\n    - Mutex lock: only one request rebuilds cache, others wait\n    - Background refresh: async refresh before TTL expires\n    - Stale-while-revalidate: serve stale data, refresh in background\n```\n\n---\n\n## Redis \u2014 The Most Popular Distributed Cache\n\nRedis is an in-memory data structure server. Way more than just a cache.\n\n```\nDATA STRUCTURES (not just strings!):\n  String:     GET/SET key value  (basic caching)\n  List:       LPUSH/RPOP         (queues, timelines)\n  Set:        SADD/SMEMBERS      (unique visitors, tags)\n  Sorted Set: ZADD/ZRANGE        (leaderboards, rate limiting)\n  Hash:       HSET/HGET          (user profiles as field->value)\n  Bitmap:     SETBIT/GETBIT      (feature flags, daily active users)\n  HyperLogLog: PFADD/PFCOUNT     (approximate unique count)\n\nKEY PATTERNS:\n  user:123:profile     -> Hash of user fields\n  session:abc123       -> String (serialised session JSON)\n  rate_limit:user:123  -> Integer counter + TTL\n  leaderboard:weekly   -> Sorted Set (score -> userId)\n  cache:product:456    -> String (serialised JSON) + TTL\n\nPERSISTENCE:\n  RDB: periodic snapshots to disk (data safe across restarts)\n  AOF: append-only log of every write command (more durable)\n  Both: for production; just RDB for cache-only use\n\nREDIS CLUSTER:\n  Horizontal sharding across multiple Redis nodes.\n  16384 hash slots distributed across N masters.\n  Each key -> hash slot -> shard node.\n  Automatic resharding when nodes added/removed.\n```\n\n---\n\n## CDN Caching \u2014 The Outermost Layer\n\n```\nCDN = Content Delivery Network\n  Geographically distributed servers that cache your content at the edge.\n  User request goes to nearest edge (50ms) not origin server (200ms).\n\nSTATIC ASSETS (always cache):\n  Images, CSS, JavaScript, fonts\n  Cache-Control: max-age=31536000, immutable (1 year, never revalidate)\n  Use content-hashed filenames: main.a3f8c.js (hash changes when content changes)\n\nAPI RESPONSES (sometimes cache):\n  GET /api/products/featured -> same for all users -> cache at CDN edge\n  GET /api/users/me -> personalised -> DO NOT cache at CDN (or vary by cookie)\n\nHTTP CACHE HEADERS:\n  Cache-Control: max-age=3600           -> cache for 1 hour\n  Cache-Control: no-store               -> never cache (sensitive data)\n  Cache-Control: no-cache               -> cache but revalidate every time\n  Cache-Control: public                 -> CDN and browsers can cache\n  Cache-Control: private                -> only browser caches (not CDN)\n  ETag: \"abc123\"                        -> fingerprint of content\n  Last-Modified: Mon, 28 Apr 2026 ...   -> when content last changed\n  Vary: Accept-Encoding, Accept-Language -> different cache per encoding/language\n```\n\n---\n\n## Common Caching Patterns\n\n```\nCACHE-ASIDE (Lazy Loading) \u2014 most common:\n  1. App checks cache\n  2. Hit: return value\n  3. Miss: fetch from DB, store in cache, return value\n\n  def get_user(user_id):\n      cached = redis.get(f\"user:{user_id}\")\n      if cached:\n          return json.loads(cached)\n      user = db.query(\"SELECT * FROM users WHERE id = ?\", user_id)\n      redis.setex(f\"user:{user_id}\", 300, json.dumps(user))  # TTL 5min\n      return user\n\nREAD-THROUGH:\n  Cache sits in front of DB. Cache itself fetches from DB on miss.\n  App only talks to cache, never directly to DB.\n  Popular in ORMs and caching libraries (Hibernate second-level cache).\n\nHOT KEY PROBLEM:\n  One cache key gets 1,000,000 requests/second (celebrity post, trending product).\n  Single Redis node becomes bottleneck.\n  Solutions:\n    - Local in-process cache as L2 (JVM HashMap in front of Redis)\n    - Key replication: store same value in cache:product:123:shard0 through :shard9\n      Distribute reads across 10 keys (each handles 100K rps)\n```\n\n---\n\n## Mind Map\n\n```\nCACHING\n|\n+-- LAYERS\n|   +-- L1/L2/L3 CPU (hardware)\n|   +-- In-process (HashMap/Caffeine)\n|   +-- Distributed (Redis/Memcached)\n|   +-- DB read replicas\n|   +-- CDN (edge, global)\n|\n+-- WRITE STRATEGIES\n|   +-- Write-through (consistent, slower writes)\n|   +-- Write-back (fast writes, risk of loss)\n|   +-- Write-around (cache only on read)\n|\n+-- EVICTION\n|   +-- LRU (recency \u2014 most common)\n|   +-- LFU (frequency)\n|   +-- TTL (time-based expiry)\n|   +-- Random\n|\n+-- INVALIDATION\n|   +-- TTL (accept staleness)\n|   +-- Explicit delete on write\n|   +-- Cache stampede prevention\n|\n+-- REDIS\n|   +-- Strings, Lists, Sets, Sorted Sets, Hashes\n|   +-- TTL per key\n|   +-- Persistence (RDB/AOF)\n|   +-- Cluster (sharding)\n|\n+-- CDN\n    +-- Static assets (long TTL, content-hashed)\n    +-- Cache-Control headers\n    +-- Personalised responses: do NOT cache at CDN\n```\n\n---\n\n## How Caching Connects to Other Topics\n\n- **Sharding**: When a DB is sharded, caching reduces cross-shard queries dramatically.\n- **Rate Limiting**: Redis Sorted Sets and counters power token bucket and sliding window rate limiters.\n- **Load Balancing**: CDN caching reduces load balancer and origin server load.\n- **Databases**: Read replicas are a form of caching. ElastiCache sits in front of RDS.\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Redis Crash Course** by Traversy Media:\n  https://www.youtube.com/watch?v=jgpVdJB2sKQ\n  - 40 minutes. Redis commands, data structures, Node.js integration.\n- **Caching Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=dGAgxozNWFE\n  - System design-focused overview of all caching strategies.\n\n### Free Books and Articles\n- **Redis official docs**: https://redis.io/docs/manual/data-types/\n- **The System Design Primer \u2014 Caching**: https://github.com/donnemartin/system-design-primer#cache\n  - Comprehensive system design caching section.\n\n### Diagrams\n- **Cache write strategies diagram**: search 'write-through vs write-back cache diagram'\n- **CDN caching flow**: search 'CloudFront caching diagram'\n\n### Practice\n- **Try Redis in browser**: https://try.redis.io/ \u2014 interactive Redis tutorial\n- **Redis University (free)**: https://university.redis.com/\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Basics** \u2014 Cache-aside: app checks cache first; on miss, fetches from DB, writes to cache, returns. Write-through: writes go to both cache and DB synchronously.\n\n**Comparison** \u2014 Redis vs Memcached: Redis supports rich data types, persistence, pub/sub, Lua scripting, clustering; Memcached is simpler, faster for pure string caching.\n\n**Reliability** \u2014 Cache reliability: use replication (Redis Sentinel or Cluster) to avoid a single cache being a SPOF; design for cache failure gracefully.\n\n**Sessions** \u2014 Session caching: store user sessions in Redis with a TTL equal to the session timeout; set a shared secret for signing session tokens across instances.\n\n**Trade Offs** \u2014 Cache trade-offs: speed vs consistency. TTL-based expiry is simple but stale; event-based invalidation is fresh but complex; choose based on staleness tolerance.",
   "questions": [
     {
       "id": "cache-q1",
@@ -276,93 +276,122 @@
       ]
     },
     {
-      "id": "cache-q16",
-      "type": "mcq",
-      "prompt": "What is cache eviction vs cache invalidation?",
-      "choices": [
-        "They mean the same thing",
-        "Eviction: cache removes items due to memory pressure (LRU/LFU). Invalidation: explicitly removing/updating cached item because source data changed.",
-        "Eviction is for CDN only",
-        "Invalidation only applies to TTL"
+      "id": "cache-q21",
+      "type": "order",
+      "prompt": "Order these events in a cache-aside pattern on a cache miss:",
+      "items": [
+        "Write fetched data to cache with TTL",
+        "Return data to the caller",
+        "Check cache \u2014 miss",
+        "Fetch data from the database"
       ],
-      "answerIndex": 1,
-      "explanation": "Eviction = cache is full, remove least valuable item (LRU etc.) to make room. Invalidation = data in DB changed, remove the cached copy so next read gets fresh data. Both can trigger a cache miss but for different reasons.",
+      "correctOrder": [
+        2,
+        3,
+        0,
+        1
+      ],
+      "explanation": "Check cache (miss) \u2192 fetch DB \u2192 write to cache with TTL \u2192 return to caller.",
       "tags": [
-        "caching",
-        "eviction",
-        "invalidation"
+        "basics",
+        "trade-offs"
       ]
     },
     {
-      "id": "cache-q17",
-      "type": "mcq",
-      "prompt": "What write strategy is recommended for caching user session data?",
-      "choices": [
-        "Write-around (session in DB only)",
-        "Write-back (cache only, flush later)",
-        "Write-through or cache-aside with short TTL \u2014 session data must be consistent, and loss on crash is unacceptable",
-        "No caching for sessions"
+      "id": "cache-q22",
+      "type": "fillBlank",
+      "prompt": "The cache anti-pattern where many simultaneous cache misses hit the DB at the same time is called a cache ___.",
+      "accepted": [
+        "stampede",
+        "thundering herd",
+        "storm",
+        "dog-pile",
+        "dogpile"
       ],
-      "answerIndex": 1,
-      "explanation": "Session data must survive cache restarts and be consistent across instances. Write-back risks loss. Write-through or cache-aside with Redis persistence (AOF) is standard. Redis with TTL = sessions auto-expire. Most web frameworks use Redis for session storage.",
+      "explanation": "Cache stampede / thundering herd: a popular key expires and hundreds of requests simultaneously fetch from the DB, causing a spike.",
       "tags": [
-        "caching",
-        "sessions",
-        "write-strategy"
+        "reliability",
+        "trade-offs"
       ]
     },
     {
-      "id": "cache-q18",
-      "type": "mcq",
-      "prompt": "What is stale-while-revalidate caching?",
-      "choices": [
-        "A Redis feature",
-        "Serve cached (possibly stale) response immediately while fetching fresh data in background \u2014 user gets fast response, cache is refreshed asynchronously",
-        "A SQL caching technique",
-        "Force clients to always revalidate"
+      "id": "cache-q23",
+      "type": "match",
+      "prompt": "Match each Redis data type to its use case:",
+      "left": [
+        "String",
+        "Hash",
+        "Sorted Set",
+        "List"
       ],
-      "answerIndex": 1,
-      "explanation": "Cache-Control: max-age=60, stale-while-revalidate=30. After 60s, serve stale while async-refreshing. User never waits for a cache miss. CDNs and service workers support this. Trades perfect freshness for zero-latency responses.",
+      "right": [
+        "Leaderboard with scores (rank with ZRANGE)",
+        "Session token storage",
+        "User profile fields (field-level get/set)",
+        "Message queue (LPUSH/RPOP)"
+      ],
+      "pairs": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "explanation": "String=simple values/tokens; Hash=object fields; Sorted Set=ranked leaderboards; List=queues.",
       "tags": [
-        "caching",
-        "stale-while-revalidate",
-        "cdn"
+        "comparison",
+        "sessions"
       ]
     },
     {
-      "id": "cache-q19",
-      "type": "mcq",
-      "prompt": "What is a read-through cache?",
+      "id": "cache-q24",
+      "type": "multi",
+      "prompt": "Which strategies prevent a cache stampede? (Select all that apply)",
       "choices": [
-        "Cache that only caches reads, not writes",
-        "Cache layer sits IN FRONT of database and automatically loads data on cache miss \u2014 app only ever talks to cache, never to DB directly",
-        "Reading data from multiple caches",
-        "Cache that reads from disk"
+        "Jitter on TTL expiry (randomise expiry times)",
+        "Probabilistic early recompute (XFetch)",
+        "Mutex/lock acquired before DB fetch",
+        "Set TTL to 0 (never expire)",
+        "Use a CDN for all cache entries"
       ],
-      "answerIndex": 1,
-      "explanation": "Read-through: app talks only to cache. On miss: cache itself fetches from DB and stores result. App code is simpler \u2014 no explicit cache logic. Trade-off: cache must know how to fetch from DB (coupling). Used by Hibernate L2 cache, Spring @Cacheable.",
+      "answerIndexes": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "TTL jitter, XFetch, and mutex locks all prevent stampede. TTL=0 prevents expiry but stales data; CDN is for static assets, not application caches.",
       "tags": [
-        "caching",
-        "read-through",
-        "pattern"
+        "reliability",
+        "trade-offs"
       ]
     },
     {
-      "id": "cache-q20",
-      "type": "mcq",
-      "prompt": "What cache eviction policy should you use for a 'top 100 products' cache where 20 new products are added daily but old ones remain popular?",
+      "id": "cache-q25",
+      "type": "codeOutput",
+      "prompt": "What caching pattern does this pseudocode implement?",
+      "code": "value = cache.get(key)\nif value is None:\n    value = db.fetch(key)\n    cache.set(key, value, ttl=300)\nreturn value",
       "choices": [
-        "FIFO \u2014 evict the oldest-added items",
-        "LFU \u2014 keep items by access frequency; new products start at count=0 but quickly accumulate counts if popular, while truly unpopular ones fade",
-        "Random eviction",
-        "Always full scan, no eviction needed"
+        "Write-through",
+        "Write-behind (write-back)",
+        "Cache-aside (lazy loading)",
+        "Read-through with auto-populate"
       ],
-      "answerIndex": 1,
-      "explanation": "LFU is better than LRU here. LRU might evict a popular product just because it wasn't accessed in the last minute. LFU tracks total access count \u2014 a product with 10,000 accesses stays even if not accessed in the last 10 minutes.",
+      "answerIndex": 2,
+      "explanation": "Cache-aside (lazy loading): the application checks cache, fetches from DB on miss, populates the cache. The cache is NOT automatically updated on writes.",
       "tags": [
-        "caching",
-        "lfu",
-        "eviction"
+        "basics",
+        "trade-offs"
       ]
     }
   ],
@@ -443,9 +472,44 @@
     }
   ],
   "project": {
-    "brief": "TODO: author project brief for Caching",
-    "checklist": [],
-    "hints": []
+    "brief": "## Project: Design a Production Caching Strategy for an E-Commerce Platform\n\nYour e-commerce platform serves 5M DAU. The DB is overwhelmed during product-page spikes and flash sales. Design the complete caching layer.\n\n**Your task:** Design the caching architecture for product pages, sessions, and inventory counts. For each cached object specify: what is cached, TTL, invalidation strategy, and what happens on a cache miss.",
+    "checklist": [
+      {
+        "id": "proj-cache-1",
+        "text": "Chose Redis and justified it over Memcached for this use case",
+        "weight": 10
+      },
+      {
+        "id": "proj-cache-2",
+        "text": "Defined cache-aside strategy for product pages with appropriate TTL and event-based invalidation on update",
+        "weight": 20
+      },
+      {
+        "id": "proj-cache-3",
+        "text": "Designed session caching with TTL equal to session timeout and instructions for cross-instance sharing",
+        "weight": 15
+      },
+      {
+        "id": "proj-cache-4",
+        "text": "Addressed cache stampede risk for the flash-sale scenario and chose a mitigation (jitter, mutex, XFetch)",
+        "weight": 20
+      },
+      {
+        "id": "proj-cache-5",
+        "text": "Described what happens on a total cache failure (Redis down) \u2014 does the app degrade gracefully?",
+        "weight": 20
+      },
+      {
+        "id": "proj-cache-6",
+        "text": "Identified at least one anti-pattern to avoid (e.g. caching non-deterministic prices for too long)",
+        "weight": 15
+      }
+    ],
+    "hints": [
+      "Flash sales = many simultaneous cache misses on the same hot key. Jitter on TTL and probabilistic refresh are your friends.",
+      "Cache for reads, invalidate on writes. Product updates trigger cache.delete(key) immediately.",
+      "Design for the cache being unavailable: the app should fall back to the DB with reduced throughput, not crash."
+    ]
   },
   "practice": {
     "intro": "Caching speeds up reads by 100-1000x.  Inspect a Redis config (LRU + maxmemory + TTL), a Python cache-aside implementation, the common patterns, and a hit-rate log.",

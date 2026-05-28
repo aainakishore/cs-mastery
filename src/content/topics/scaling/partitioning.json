@@ -7,7 +7,7 @@
   "prereqs": [
     "sharding"
   ],
-  "guide": "# Database Partitioning\n\n## What Is Partitioning? (Start From Zero)\n\nImagine an office filing cabinet with 10,000 folders. To find a folder, you search\nall 10,000. Now imagine the cabinet has 12 drawers labelled by month (January-December).\nEach drawer holds ~833 folders. To find a folder, you open the right drawer and search\n833 \u2014 12x faster.\n\nDatabase partitioning does the same. A table with 1 billion rows is split into\nsmaller physical pieces (partitions) that the query engine can skip over entirely.\n\n**Key difference from sharding:**\n```\nPARTITIONING:\n  Still ONE database server\n  Table appears as one logical table to applications\n  DB engine manages which physical partition data goes into\n  Transparent: your SQL doesn't change\n  Goal: query performance + manageability\n\nSHARDING:\n  MULTIPLE database servers\n  Each server has its own DB\n  Application must route queries to the right shard\n  Not transparent: you must shard-aware code\n  Goal: scale beyond single machine\n```\n\n---\n\n## Types of Partitioning\n\n### Range Partitioning\n```\nSplit rows based on a value range of a column.\n\nCREATE TABLE orders (\n    id       BIGINT,\n    user_id  BIGINT,\n    amount   DECIMAL,\n    created  DATE\n) PARTITION BY RANGE (created);\n\nCREATE TABLE orders_2024 PARTITION OF orders\n    FOR VALUES FROM ('2024-01-01') TO ('2025-01-01');\n\nCREATE TABLE orders_2025 PARTITION OF orders\n    FOR VALUES FROM ('2025-01-01') TO ('2026-01-01');\n\nQuery: SELECT * FROM orders WHERE created > '2025-01-01'\n  Database: skips orders_2024 entirely (partition pruning)\n  Scans only orders_2025 -> 2x less data scanned\n\nBest for: time-series data, date-based queries\nRisk: hotspot on the latest partition (all new writes go there)\n```\n\n### List Partitioning\n```\nSplit rows based on discrete values of a column.\n\nPARTITION BY LIST (country);\n  Partition USA:    country IN ('US', 'CA', 'MX')\n  Partition EU:     country IN ('DE', 'FR', 'UK', 'IT')\n  Partition ASIA:   country IN ('JP', 'KR', 'CN', 'IN')\n\nQuery: SELECT * FROM users WHERE country = 'DE'\n  Only scans EU partition\n\nBest for: data categorised by region, status, category\nUse with: column that has known, limited set of values\n```\n\n### Hash Partitioning\n```\nApply hash function to a column, modulo by partition count.\n\nPARTITION BY HASH (user_id) PARTITIONS 8;\n\nuser_id=1   -> hash(1) % 8 = 1 -> Partition 1\nuser_id=10  -> hash(10) % 8 = 2 -> Partition 2\nuser_id=100 -> hash(100) % 8 = 4 -> Partition 4\n\nEvenly distributes rows even if user_id is sequential.\nGood for: distributing write load evenly within one server\nBad for: range queries (must scan all partitions for range)\n```\n\n### Composite Partitioning\n```\nCombine multiple partitioning strategies.\n\nFirst divide by year (range), then by country (list):\n  Partition 2024_US, Partition 2024_EU\n  Partition 2025_US, Partition 2025_EU\n\nFine-grained pruning: query for US users in 2025\nonly scans Partition 2025_US \u2014 skips all others.\n```\n\n---\n\n## Partition Pruning \u2014 Why It Is Powerful\n\n```\nPARTITION PRUNING = query optimizer eliminates irrelevant partitions.\n\nWITHOUT partitioning:\n  SELECT * FROM orders WHERE created > '2025-01-01'\n  Scans: 10 billion rows, all years\n  Time: 5 minutes\n\nWITH range partitioning by year:\n  Query planner: created > '2025-01-01' -> only need orders_2025\n  Skips: orders_2024, orders_2023, orders_2022... (9 out of 10 partitions)\n  Scans: 1 billion rows (only 2025 partition)\n  Time: 30 seconds\n\nREQUIREMENT for pruning to work:\n  The partition column MUST appear in the WHERE clause.\n  SELECT * FROM orders WHERE user_id = 123 <- no date filter\n  -> must scan ALL partitions (no pruning, possibly WORSE than no partitioning)\n\nCheck your queries use EXPLAIN ANALYZE in PostgreSQL:\n  EXPLAIN ANALYZE SELECT * FROM orders WHERE created > '2025-01-01';\n  Look for \"Partitions scanned: 1 of 10\" in the output.\n```\n\n---\n\n## Partitioning vs Indexing \u2014 When to Use Which\n\n```\nINDEXES:\n  Find specific rows by value quickly (O(log N) search)\n  Good for: varied queries on different columns\n  Bad for: deleting large date ranges, archiving old data\n\nPARTITIONING:\n  Remove entire partitions in milliseconds (DROP PARTITION = instant)\n  Good for: time-series data with rolling deletion, bulk operations\n  Good for: queries always filtered by the partition column\n\nCOMBINE BOTH (common pattern):\n  Partition by month (range)\n  Index by user_id within each partition\n  Query: WHERE created BETWEEN '2025-01-01' AND '2025-01-31' AND user_id = 123\n    -> pruned to January 2025 partition\n    -> index on user_id narrows to exact rows\n    -> extremely fast even on huge tables\n```\n\n---\n\n## Data Archival \u2014 The Killer Use Case for Partitioning\n\n```\nPROBLEM:\n  orders table has 10 years of data: 10 billion rows.\n  Most queries are for the last 30 days.\n  9.7 years of old data sits there, slowing every query.\n\nSOLUTION WITH PARTITIONING:\n  Partition by month.\n  After 12 months: 'detach' old partition from the table (instant).\n  Move old partition to cold storage (S3, Glacier).\n  Main table: only current year's data \u2014 fast again.\n\n  ALTER TABLE orders DETACH PARTITION orders_2020_jan;\n  -- Now orders_2020_jan is a standalone table\n  -- orders table no longer contains 2020 data\n  -- This operation is INSTANT (no data movement)\n\n  Contrast with: DELETE FROM orders WHERE created < '2020-01-01'\n  -- Must delete 1 billion rows, one by one\n  -- Locks table, fills transaction log, takes hours\n\nPARTITIONING + ARCHIVAL IS O(1) = instant.\nDELETE old rows IS O(N) = takes hours.\n```\n\n---\n\n## Horizontal vs Vertical Partitioning\n\n```\nHORIZONTAL PARTITIONING (most common, what we've discussed):\n  Split ROWS into different partitions.\n  All partitions have same columns.\n  users_1-1000, users_1001-2000, users_2001-3000\n\nVERTICAL PARTITIONING:\n  Split COLUMNS into different tables.\n  Hot columns (accessed frequently) in one table.\n  Cold columns (rarely accessed) in another.\n\n  users_core:  user_id, name, email, login_count  <- read often\n  users_detail: user_id, bio, settings, preferences <- read rarely\n\n  SELECT user_id, name FROM users_core  <- 4 columns, small rows, fast\n  vs\n  SELECT * FROM users  <- 50 columns, huge rows, slow\n\n  Works like projected storage / columnar storage concept.\n  Used in: database normalisation, columnar DBs (BigQuery, Redshift)\n```\n\n---\n\n## Mind Map\n\n```\nDATABASE PARTITIONING\n|\n+-- TYPES\n|   +-- Range (date ranges, number ranges)\n|   +-- List  (country, category, region)\n|   +-- Hash  (even distribution)\n|   +-- Composite (range + list, two levels)\n|\n+-- PARTITION PRUNING\n|   +-- Query skips irrelevant partitions\n|   +-- Requires partition column in WHERE clause\n|   +-- EXPLAIN ANALYZE shows partitions scanned\n|\n+-- USE CASES\n|   +-- Time-series data (logs, events, orders by date)\n|   +-- Rolling archival (DROP PARTITION = instant)\n|   +-- Even write distribution (hash partitioning)\n|   +-- Regional data separation (list partitioning)\n|\n+-- vs SHARDING\n|   +-- Same server vs multiple servers\n|   +-- Transparent to app vs requires shard routing\n|   +-- Query performance vs horizontal scale\n|\n+-- vs INDEXING\n    +-- Index: find rows by value (B-tree)\n    +-- Partition: skip entire data chunks\n    +-- Combine: partition by date + index by user_id\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Database Partitioning Explained** by Hussein Nasser:\n  https://www.youtube.com/watch?v=QA25cL_vDeo\n  - PostgreSQL partitioning demo, partition pruning explained.\n- **Partitioning vs Sharding vs Indexing** by ByteByteGo:\n  https://www.youtube.com/watch?v=wXvljefXyEo\n  - Clear comparison of all three approaches.\n\n### Free Books and Articles\n- **PostgreSQL Partitioning Docs**: https://www.postgresql.org/docs/current/ddl-partitioning.html\n- **MySQL Partitioning**: https://dev.mysql.com/doc/refman/8.0/en/partitioning.html\n\n### Practice\n- Create a large orders table in PostgreSQL, add range partitions by month,\n  run EXPLAIN ANALYZE before and after \u2014 see partition pruning in action.\n",
+  "guide": "# Database Partitioning\n\n## What Is Partitioning? (Start From Zero)\n\nImagine an office filing cabinet with 10,000 folders. To find a folder, you search\nall 10,000. Now imagine the cabinet has 12 drawers labelled by month (January-December).\nEach drawer holds ~833 folders. To find a folder, you open the right drawer and search\n833 \u2014 12x faster.\n\nDatabase partitioning does the same. A table with 1 billion rows is split into\nsmaller physical pieces (partitions) that the query engine can skip over entirely.\n\n**Key difference from sharding:**\n```\nPARTITIONING:\n  Still ONE database server\n  Table appears as one logical table to applications\n  DB engine manages which physical partition data goes into\n  Transparent: your SQL doesn't change\n  Goal: query performance + manageability\n\nSHARDING:\n  MULTIPLE database servers\n  Each server has its own DB\n  Application must route queries to the right shard\n  Not transparent: you must shard-aware code\n  Goal: scale beyond single machine\n```\n\n---\n\n## Types of Partitioning\n\n### Range Partitioning\n```\nSplit rows based on a value range of a column.\n\nCREATE TABLE orders (\n    id       BIGINT,\n    user_id  BIGINT,\n    amount   DECIMAL,\n    created  DATE\n) PARTITION BY RANGE (created);\n\nCREATE TABLE orders_2024 PARTITION OF orders\n    FOR VALUES FROM ('2024-01-01') TO ('2025-01-01');\n\nCREATE TABLE orders_2025 PARTITION OF orders\n    FOR VALUES FROM ('2025-01-01') TO ('2026-01-01');\n\nQuery: SELECT * FROM orders WHERE created > '2025-01-01'\n  Database: skips orders_2024 entirely (partition pruning)\n  Scans only orders_2025 -> 2x less data scanned\n\nBest for: time-series data, date-based queries\nRisk: hotspot on the latest partition (all new writes go there)\n```\n\n### List Partitioning\n```\nSplit rows based on discrete values of a column.\n\nPARTITION BY LIST (country);\n  Partition USA:    country IN ('US', 'CA', 'MX')\n  Partition EU:     country IN ('DE', 'FR', 'UK', 'IT')\n  Partition ASIA:   country IN ('JP', 'KR', 'CN', 'IN')\n\nQuery: SELECT * FROM users WHERE country = 'DE'\n  Only scans EU partition\n\nBest for: data categorised by region, status, category\nUse with: column that has known, limited set of values\n```\n\n### Hash Partitioning\n```\nApply hash function to a column, modulo by partition count.\n\nPARTITION BY HASH (user_id) PARTITIONS 8;\n\nuser_id=1   -> hash(1) % 8 = 1 -> Partition 1\nuser_id=10  -> hash(10) % 8 = 2 -> Partition 2\nuser_id=100 -> hash(100) % 8 = 4 -> Partition 4\n\nEvenly distributes rows even if user_id is sequential.\nGood for: distributing write load evenly within one server\nBad for: range queries (must scan all partitions for range)\n```\n\n### Composite Partitioning\n```\nCombine multiple partitioning strategies.\n\nFirst divide by year (range), then by country (list):\n  Partition 2024_US, Partition 2024_EU\n  Partition 2025_US, Partition 2025_EU\n\nFine-grained pruning: query for US users in 2025\nonly scans Partition 2025_US \u2014 skips all others.\n```\n\n---\n\n## Partition Pruning \u2014 Why It Is Powerful\n\n```\nPARTITION PRUNING = query optimizer eliminates irrelevant partitions.\n\nWITHOUT partitioning:\n  SELECT * FROM orders WHERE created > '2025-01-01'\n  Scans: 10 billion rows, all years\n  Time: 5 minutes\n\nWITH range partitioning by year:\n  Query planner: created > '2025-01-01' -> only need orders_2025\n  Skips: orders_2024, orders_2023, orders_2022... (9 out of 10 partitions)\n  Scans: 1 billion rows (only 2025 partition)\n  Time: 30 seconds\n\nREQUIREMENT for pruning to work:\n  The partition column MUST appear in the WHERE clause.\n  SELECT * FROM orders WHERE user_id = 123 <- no date filter\n  -> must scan ALL partitions (no pruning, possibly WORSE than no partitioning)\n\nCheck your queries use EXPLAIN ANALYZE in PostgreSQL:\n  EXPLAIN ANALYZE SELECT * FROM orders WHERE created > '2025-01-01';\n  Look for \"Partitions scanned: 1 of 10\" in the output.\n```\n\n---\n\n## Partitioning vs Indexing \u2014 When to Use Which\n\n```\nINDEXES:\n  Find specific rows by value quickly (O(log N) search)\n  Good for: varied queries on different columns\n  Bad for: deleting large date ranges, archiving old data\n\nPARTITIONING:\n  Remove entire partitions in milliseconds (DROP PARTITION = instant)\n  Good for: time-series data with rolling deletion, bulk operations\n  Good for: queries always filtered by the partition column\n\nCOMBINE BOTH (common pattern):\n  Partition by month (range)\n  Index by user_id within each partition\n  Query: WHERE created BETWEEN '2025-01-01' AND '2025-01-31' AND user_id = 123\n    -> pruned to January 2025 partition\n    -> index on user_id narrows to exact rows\n    -> extremely fast even on huge tables\n```\n\n---\n\n## Data Archival \u2014 The Killer Use Case for Partitioning\n\n```\nPROBLEM:\n  orders table has 10 years of data: 10 billion rows.\n  Most queries are for the last 30 days.\n  9.7 years of old data sits there, slowing every query.\n\nSOLUTION WITH PARTITIONING:\n  Partition by month.\n  After 12 months: 'detach' old partition from the table (instant).\n  Move old partition to cold storage (S3, Glacier).\n  Main table: only current year's data \u2014 fast again.\n\n  ALTER TABLE orders DETACH PARTITION orders_2020_jan;\n  -- Now orders_2020_jan is a standalone table\n  -- orders table no longer contains 2020 data\n  -- This operation is INSTANT (no data movement)\n\n  Contrast with: DELETE FROM orders WHERE created < '2020-01-01'\n  -- Must delete 1 billion rows, one by one\n  -- Locks table, fills transaction log, takes hours\n\nPARTITIONING + ARCHIVAL IS O(1) = instant.\nDELETE old rows IS O(N) = takes hours.\n```\n\n---\n\n## Horizontal vs Vertical Partitioning\n\n```\nHORIZONTAL PARTITIONING (most common, what we've discussed):\n  Split ROWS into different partitions.\n  All partitions have same columns.\n  users_1-1000, users_1001-2000, users_2001-3000\n\nVERTICAL PARTITIONING:\n  Split COLUMNS into different tables.\n  Hot columns (accessed frequently) in one table.\n  Cold columns (rarely accessed) in another.\n\n  users_core:  user_id, name, email, login_count  <- read often\n  users_detail: user_id, bio, settings, preferences <- read rarely\n\n  SELECT user_id, name FROM users_core  <- 4 columns, small rows, fast\n  vs\n  SELECT * FROM users  <- 50 columns, huge rows, slow\n\n  Works like projected storage / columnar storage concept.\n  Used in: database normalisation, columnar DBs (BigQuery, Redshift)\n```\n\n---\n\n## Mind Map\n\n```\nDATABASE PARTITIONING\n|\n+-- TYPES\n|   +-- Range (date ranges, number ranges)\n|   +-- List  (country, category, region)\n|   +-- Hash  (even distribution)\n|   +-- Composite (range + list, two levels)\n|\n+-- PARTITION PRUNING\n|   +-- Query skips irrelevant partitions\n|   +-- Requires partition column in WHERE clause\n|   +-- EXPLAIN ANALYZE shows partitions scanned\n|\n+-- USE CASES\n|   +-- Time-series data (logs, events, orders by date)\n|   +-- Rolling archival (DROP PARTITION = instant)\n|   +-- Even write distribution (hash partitioning)\n|   +-- Regional data separation (list partitioning)\n|\n+-- vs SHARDING\n|   +-- Same server vs multiple servers\n|   +-- Transparent to app vs requires shard routing\n|   +-- Query performance vs horizontal scale\n|\n+-- vs INDEXING\n    +-- Index: find rows by value (B-tree)\n    +-- Partition: skip entire data chunks\n    +-- Combine: partition by date + index by user_id\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Database Partitioning Explained** by Hussein Nasser:\n  https://www.youtube.com/watch?v=QA25cL_vDeo\n  - PostgreSQL partitioning demo, partition pruning explained.\n- **Partitioning vs Sharding vs Indexing** by ByteByteGo:\n  https://www.youtube.com/watch?v=wXvljefXyEo\n  - Clear comparison of all three approaches.\n\n### Free Books and Articles\n- **PostgreSQL Partitioning Docs**: https://www.postgresql.org/docs/current/ddl-partitioning.html\n- **MySQL Partitioning**: https://dev.mysql.com/doc/refman/8.0/en/partitioning.html\n\n### Practice\n- Create a large orders table in PostgreSQL, add range partitions by month,\n  run EXPLAIN ANALYZE before and after \u2014 see partition pruning in action.\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Basics** \u2014 Partitioning (sharding) horizontally splits a table across multiple nodes; each partition owns a disjoint subset of rows determined by a partition key.\n\n**Categorical** \u2014 List partitioning assigns rows to partitions based on a discrete set of values (e.g., country code); useful when data naturally clusters by a small set of categories.\n\n**Design** \u2014 Partition key design: choose a key with high cardinality and even distribution to avoid hot partitions; avoid keys that monotonically increase (e.g., timestamp).\n\n**Maintenance** \u2014 Partition maintenance: adding a partition is cheap; splitting an existing partition requires data migration; plan for growth upfront.\n\n**Parallelism** \u2014 Partitioned tables enable parallel query execution: each partition is scanned independently and results merged, reducing query time proportionally.",
   "questions": [
     {
       "id": "part-q1",
@@ -277,93 +277,122 @@
       ]
     },
     {
-      "id": "part-q16",
-      "type": "mcq",
-      "prompt": "What happens to a global index on a partitioned table when you drop a partition?",
-      "choices": [
-        "The index self-heals automatically",
-        "Global indexes must be rebuilt after dropping a partition \u2014 this is one reason LOCAL indexes (one per partition) are preferred for most scenarios",
-        "Dropping a partition drops all data",
-        "Global indexes are unaffected"
+      "id": "part-q21",
+      "type": "order",
+      "prompt": "Order these steps to add a new partition to an existing PostgreSQL range-partitioned table:",
+      "items": [
+        "Redirect new writes to include the new range",
+        "Test queries against the new partition",
+        "Create the new partition with CREATE TABLE ... PARTITION OF ... FOR VALUES FROM ... TO ...",
+        "Verify the existing indexes are inherited"
       ],
-      "answerIndex": 1,
-      "explanation": "PostgreSQL: detaching/dropping a partition marks global indexes as INVALID \u2014 must run REINDEX. This is expensive on large tables. Prefer LOCAL indexes (each partition has its own index, only that partition's index affected when partition is dropped).",
+      "correctOrder": [
+        2,
+        3,
+        1,
+        0
+      ],
+      "explanation": "Create partition \u2192 verify indexes \u2192 test \u2192 redirect new writes.",
       "tags": [
-        "partitioning",
-        "indexes",
-        "postgresql"
+        "design",
+        "maintenance"
       ]
     },
     {
-      "id": "part-q17",
-      "type": "mcq",
-      "prompt": "Can you add a partition to a running production database without downtime?",
-      "choices": [
-        "No \u2014 requires full table lock",
-        "Yes \u2014 adding a new partition is a metadata-only DDL operation in PostgreSQL 12+ that does not lock the table",
-        "Only during maintenance windows",
-        "Requires application restart"
+      "id": "part-q22",
+      "type": "fillBlank",
+      "prompt": "A hot partition caused by many writes to the same key range is called a ___ partition.",
+      "accepted": [
+        "hot",
+        "hot partition",
+        "hot shard",
+        "skewed"
       ],
-      "answerIndex": 1,
-      "explanation": "PostgreSQL 12+: CREATE TABLE new_partition PARTITION OF parent FOR VALUES FROM (...) TO (...) acquires a brief metadata lock, not a full table lock. The table remains readable and writable during partition creation. Zero downtime partition management.",
+      "explanation": "Hot/skewed partitions receive disproportionate traffic; choose partition keys with high cardinality and uniform distribution to avoid them.",
       "tags": [
-        "partitioning",
-        "operations",
-        "zero-downtime"
+        "design",
+        "basics"
       ]
     },
     {
-      "id": "part-q18",
-      "type": "mcq",
-      "prompt": "What is the 'default partition' in PostgreSQL?",
-      "choices": [
-        "The first partition created",
-        "Catches rows that don't match any defined partition \u2014 prevents insert failures when new values appear (e.g., new country code not in any list partition)",
-        "The most queried partition",
-        "A partition on the primary key"
+      "id": "part-q23",
+      "type": "match",
+      "prompt": "Match each partitioning strategy to its use case:",
+      "left": [
+        "Range partitioning",
+        "Hash partitioning",
+        "List partitioning",
+        "Composite partitioning"
       ],
-      "answerIndex": 1,
-      "explanation": "CREATE TABLE orders_default PARTITION OF orders DEFAULT. Any row whose partition key doesn't match an existing partition goes here. Without it: INSERT fails for unmapped values. With it: rows are captured for later investigation/redistribution.",
+      "right": [
+        "Route by discrete category (country='US')",
+        "Combine range + hash to control both hot-spots and range queries",
+        "Time-series data; archive old partitions by date",
+        "Even distribution; no range queries needed"
+      ],
+      "pairs": [
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "explanation": "Range=time/ordered; hash=even distribution; list=categorical; composite=hybrid.",
       "tags": [
-        "partitioning",
-        "default-partition",
-        "postgresql"
+        "design",
+        "categorical"
       ]
     },
     {
-      "id": "part-q19",
-      "type": "mcq",
-      "prompt": "What is the relationship between partitioning and query parallelism?",
+      "id": "part-q24",
+      "type": "multi",
+      "prompt": "Which operations become more efficient with table partitioning? (Select all that apply)",
       "choices": [
-        "Partitioning prevents parallelism",
-        "Multiple partitions can be scanned in parallel by different worker threads/processes \u2014 a query scanning 10 partitions may use 10 parallel workers, dramatically reducing query time",
-        "Parallelism only works without partitioning",
-        "Only hash partitions support parallel scans"
+        "Partition pruning (skip irrelevant partitions in queries)",
+        "Cross-partition JOIN without scatter-gather",
+        "Parallel query execution across partitions",
+        "Dropping old data by dropping an entire partition",
+        "Single-row point lookups by non-partition-key"
       ],
-      "answerIndex": 1,
-      "explanation": "PostgreSQL parallel query: one worker per partition (or sub-group of partitions). Aggregate on 10 partitions with 10 workers: 10x faster than sequential scan. Enable with max_parallel_workers_per_gather. Sharding extends this further across machines.",
+      "answerIndexes": [
+        0,
+        2,
+        3
+      ],
+      "explanation": "Partition pruning, parallel scans, and drop-partition-to-purge all improve with partitioning. Cross-partition JOINs still require scatter-gather; non-key lookups scan all partitions.",
       "tags": [
-        "partitioning",
         "parallelism",
-        "performance"
+        "maintenance",
+        "basics"
       ]
     },
     {
-      "id": "part-q20",
-      "type": "mcq",
-      "prompt": "Which scenario is BEST suited for list partitioning?",
+      "id": "part-q25",
+      "type": "codeOutput",
+      "prompt": "What does this PostgreSQL DDL create?",
+      "code": "CREATE TABLE events_2026 PARTITION OF events\n    FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');",
       "choices": [
-        "Orders table with 10 years of data",
-        "User table partitioned by continent \u2014 queries almost always filter by continent (Europe, North America, Asia)",
-        "Sensor readings arriving every second",
-        "Users table with random UUID primary key"
+        "A full copy of the events table for 2026",
+        "A range partition of events storing rows where date is in 2026",
+        "A view of events filtered to 2026",
+        "An index on the events table for 2026 dates"
       ],
       "answerIndex": 1,
-      "explanation": "List partitioning: partition by discrete known categories. Continent has 7 values \u2014 perfect. User queries WHERE continent = 'Europe' -> only Europe partition scanned. Archiving: detach continent partitions easily. Range suits time-series. Hash suits uniform distribution needs.",
+      "explanation": "PARTITION OF events FOR VALUES FROM / TO creates a child partition that stores rows within the specified range; rows outside the range are rejected at insert.",
       "tags": [
-        "partitioning",
-        "list",
-        "use-cases"
+        "design",
+        "maintenance"
       ]
     }
   ],

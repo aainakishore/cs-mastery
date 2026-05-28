@@ -7,7 +7,7 @@
   "prereqs": [
     "load-balancing"
   ],
-  "guide": "# QPS, Capacity Planning & Back-of-Envelope Estimation\n\n## What and Why\n\nBack-of-envelope estimation is a core system design interview skill and a daily\nengineering habit. Before building anything at scale, you estimate: how many\nservers? How much storage? Will the database handle the load?\n\n**QPS = Queries Per Second** (or Requests Per Second, RPS \u2014 used interchangeably).\nIt measures throughput: how many operations your system handles each second.\n\n```\nAverage user on a social media app:\n  - Checks feed 20 times/day\n  - Likes 5 posts/day\n  - Posts 1 update/day\n  - Comments 3 times/day\n\nIf platform has 1 million DAILY ACTIVE USERS (DAU):\n  Feed checks:    20M / 86400s = 231 QPS\n  Likes:           5M / 86400s =  58 QPS\n  Posts:           1M / 86400s =  12 QPS\n  Comments:        3M / 86400s =  35 QPS\n  TOTAL:                       = 336 QPS average\n\nAlways account for PEAK traffic (not average):\n  Peak = 2-10x average depending on usage pattern\n  Social media peak (evenings): ~3x average = ~1000 QPS peak\n```\n\n---\n\n## The Numbers Every Engineer Should Know\n\n```\nLATENCY CHEATSHEET:\n  L1 cache reference:              1 ns\n  L2 cache reference:              4 ns\n  Mutex lock/unlock:              25 ns\n  Main memory (RAM) access:      100 ns\n  SSD random read:            100 \u00b5s  (100,000 ns)\n  Database query (indexed):      1 ms  (1,000,000 ns)\n  Round trip in same datacenter:  1 ms\n  Database query (full scan):   10-100 ms\n  AWS cross-region request:     100 ms\n  HDD seek + read:               10 ms\n  Packet: Europe to US:         150 ms\n  Packet: US to Australia:      200 ms\n\nTHROUGHPUT RULES OF THUMB:\n  1 Gbps network:        125 MB/s\n  SSD sequential read:   500 MB/s\n  SSD random IOPS:      100,000 IOPS\n  HDD sequential:        100 MB/s\n  HDD random IOPS:          100 IOPS\n\nDATABASE CAPACITY:\n  PostgreSQL single master:   10,000-50,000 simple queries/sec\n  Redis single instance:      100,000+ GET/SET per second\n  MySQL with good indexing:   20,000-40,000 queries/sec\n\nSTORAGE ESTIMATES:\n  1 KB = 1,000 bytes\n  1 MB = 1,000 KB = 1,000,000 bytes\n  1 GB = 1,000 MB\n  1 TB = 1,000 GB\n  1 PB = 1,000 TB (used by YouTube, Netflix)\n\n  Tweet: ~280 chars = ~280 bytes\n  Photo: ~200KB average (compressed)\n  Video 1080p 1 minute: ~100MB\n  Web page HTML: ~50KB average\n```\n\n---\n\n## QPS Calculation \u2014 Step by Step\n\n```\nSTEP 1: Establish DAU (Daily Active Users)\n  Twitter-like app: 300M DAU (this is Twitter's real number circa 2022)\n\nSTEP 2: Estimate actions per user per day\n  Read tweets: 50 times/day\n  Write tweets: 3 times/day\n  Send DMs: 5 times/day\n\nSTEP 3: Calculate daily operations\n  Read requests: 300M * 50 = 15 billion/day\n  Write requests: 300M * 3  = 900 million/day\n\nSTEP 4: Convert to per-second\n  86,400 seconds in a day (round to 100,000 for easy math)\n  Average read QPS:  15B / 86,400  = 173,611  \u2248 175,000 QPS\n  Average write QPS: 900M / 86,400 =  10,416  \u2248  10,000 QPS\n\nSTEP 5: Apply peak multiplier\n  Peak read QPS:  175,000 * 3 = 525,000 QPS\n  Peak write QPS:  10,000 * 3 =  30,000 QPS\n\nSTEP 6: Decide architecture\n  525,000 read QPS: need caching (Redis) + read replicas\n  30,000 write QPS:  single PostgreSQL master can handle ~20,000\n                     -> need sharding or NoSQL for writes!\n```\n\n---\n\n## Storage Estimation \u2014 Step by Step\n\n```\nEXAMPLE: Photo sharing app for 1 billion users\n\nDaily uploads:\n  10% of users upload 1 photo/day: 100M photos/day\n  Average photo size: 200KB\n\nDaily storage needed:\n  100M * 200KB = 20 TB / day\n\nYearly storage:\n  20 TB * 365 = 7.3 PB / year\n\n5-year projection:\n  7.3 * 5 = 36.5 PB total storage\n\nCompression + deduplication: ~50% saving\nActual storage needed: ~18 PB over 5 years\n\nInfrastructure:\n  Object storage (S3): $0.023/GB/month\n  18 PB = 18,000 TB = 18,000,000 GB\n  Monthly cost: 18,000,000 * $0.023 = $414,000/month\n  This is why Instagram/Facebook serve compressed thumbnails\n  and multiple quality levels (thumbnail, medium, full).\n```\n\n---\n\n## Bandwidth Estimation\n\n```\nEXAMPLE: Video streaming service (YouTube-like)\n\nUsers: 1 billion DAU\nAverage watch time: 30 minutes/day\nAverage bitrate: 5 Mbps (1080p)\n\nDaily bandwidth:\n  1B users * 30 min * 5 Mbps\n  = 1B * 1800s * 5 Mb/s\n  = 9,000 billion Mb\n  = 9,000 TB/day = 9 PB/day\n\nPeak concurrency:\n  If 10% of DAU are concurrent at peak: 100M concurrent viewers\n  100M * 5 Mbps = 500,000 Gbps = 500 Tbps of egress bandwidth\n\nThis is why CDNs are mandatory at this scale.\nServing from a single datacenter: impossible.\nCloudFront, Fastly, Akamai distribute content globally.\n```\n\n---\n\n## Single-Server Capacity Limits\n\n```\nSIZING A WEB SERVER (typical stateless app server):\n  Modern 8-core server, well-tuned:\n    Simple REST API:   1,000 - 5,000 RPS\n    With DB queries:     200 - 1,000 RPS\n    CPU-bound tasks:     100 - 500 RPS\n\n  To handle 50,000 RPS of REST API: need ~10-50 web servers\n  Use load balancer to distribute across them.\n\nSIZING A DATABASE:\n  PostgreSQL (well-indexed, good hardware):\n    Simple reads:   10,000 - 50,000 QPS\n    Complex joins:      100 - 1,000 QPS\n    Writes:           1,000 - 10,000 TPS (transactions/sec)\n\n  If you need > 10,000 writes/sec: consider read replicas + sharding or NoSQL.\n\nREDIS (single instance, 16 cores):\n  100,000 - 1,000,000 simple GET/SET per second\n  Rich operations (ZADD, etc.): 50,000 - 200,000 per second\n\nRULE OF THUMB MULTIPLIERS:\n  Add read replicas:    scales reads 3-5x\n  Add caching (Redis):  reduces DB load 90-99%\n  Add sharding:         scales writes N* (one shard per N)\n  Add CDN:              removes 70-95% of static asset traffic from origin\n```\n\n---\n\n## The Capacity Planning Conversation\n\nWhen asked \"design Twitter\" in an interview:\n\n```\nSTEP 1: CLARIFY SCALE\n  \"How many DAU?\"\n  \"Read-heavy or write-heavy?\"\n  \"Any viral/spike patterns to consider?\"\n\nSTEP 2: ESTIMATE QPS  (show your math)\n  \"300M DAU * 50 reads/day / 86,400 = ~175,000 read QPS\"\n  \"300M DAU * 3 writes/day / 86,400 = ~10,000 write QPS\"\n  \"Peak: 3x average = 525,000 read QPS, 30,000 write QPS\"\n\nSTEP 3: ESTIMATE STORAGE\n  \"1 tweet = 280 chars = ~1KB with metadata\"\n  \"300M users * 3 tweets/day = 900M tweets/day\"\n  \"900M * 1KB = 900GB/day -> ~300TB/year\"\n\nSTEP 4: DERIVE ARCHITECTURE\n  \"525,000 read QPS -> need Redis caching + multiple read replicas\"\n  \"30,000 write QPS -> single PostgreSQL master handles 20K max\"\n  \"  -> need sharding for writes OR switch to Cassandra\"\n  \"300TB/year -> S3 for media (not posgres)\"\n  \"Global users -> CDN for media delivery\"\n```\n\n---\n\n## Mind Map\n\n```\nQPS & CAPACITY PLANNING\n|\n+-- KEY FORMULAE\n|   +-- QPS = (DAU * actions/day) / 86,400\n|   +-- Peak QPS = avg QPS * 2-10x\n|   +-- Daily storage = users * uploads/day * file_size\n|\n+-- LATENCY CHEATSHEET\n|   +-- RAM: 100ns, SSD: 100\u00b5s, DB: 1ms, Network: 1-200ms\n|\n+-- SINGLE SERVER LIMITS\n|   +-- Web server: 1-5K RPS (1K with DB)\n|   +-- PostgreSQL: 10-50K simple reads, 1-10K writes\n|   +-- Redis: 100K-1M GET/SET\n|\n+-- SCALING MULTIPLIERS\n|   +-- Read replica: 3-5x reads\n|   +-- Redis cache: 90-99% DB load reduction\n|   +-- Sharding: N* write capacity\n|   +-- CDN: 70-95% static traffic off origin\n|\n+-- INTERVIEW FRAMEWORK\n    +-- Clarify -> Estimate QPS -> Estimate storage ->\n    +-- Derive architecture from numbers\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Back-of-Envelope Estimation** by ByteByteGo:\n  https://www.youtube.com/watch?v=UC5xf8FqFeo\n  - System Design interview walkthrough of estimation techniques.\n- **Capacity Planning for Software Engineers** by InfoQ:\n  https://www.youtube.com/watch?v=ykdjTv8CLVI\n  - Real-world capacity planning at scale.\n\n### Free Books and Articles\n- **System Design Primer - Numbers Every Engineer Should Know**:\n  https://github.com/donnemartin/system-design-primer#latency-numbers-every-programmer-should-know\n- **Latency Numbers Every Programmer Should Know (interactive)**:\n  https://colin-scott.github.io/personal_website/research/interactive_latency.html\n\n### Practice\n- **Pramp system design practice**: https://www.pramp.com/\n- Work through: \"Design Twitter\" with full QPS and storage estimation.\n",
+  "guide": "# QPS, Capacity Planning & Back-of-Envelope Estimation\n\n## What and Why\n\nBack-of-envelope estimation is a core system design interview skill and a daily\nengineering habit. Before building anything at scale, you estimate: how many\nservers? How much storage? Will the database handle the load?\n\n**QPS = Queries Per Second** (or Requests Per Second, RPS \u2014 used interchangeably).\nIt measures throughput: how many operations your system handles each second.\n\n```\nAverage user on a social media app:\n  - Checks feed 20 times/day\n  - Likes 5 posts/day\n  - Posts 1 update/day\n  - Comments 3 times/day\n\nIf platform has 1 million DAILY ACTIVE USERS (DAU):\n  Feed checks:    20M / 86400s = 231 QPS\n  Likes:           5M / 86400s =  58 QPS\n  Posts:           1M / 86400s =  12 QPS\n  Comments:        3M / 86400s =  35 QPS\n  TOTAL:                       = 336 QPS average\n\nAlways account for PEAK traffic (not average):\n  Peak = 2-10x average depending on usage pattern\n  Social media peak (evenings): ~3x average = ~1000 QPS peak\n```\n\n---\n\n## The Numbers Every Engineer Should Know\n\n```\nLATENCY CHEATSHEET:\n  L1 cache reference:              1 ns\n  L2 cache reference:              4 ns\n  Mutex lock/unlock:              25 ns\n  Main memory (RAM) access:      100 ns\n  SSD random read:            100 \u00b5s  (100,000 ns)\n  Database query (indexed):      1 ms  (1,000,000 ns)\n  Round trip in same datacenter:  1 ms\n  Database query (full scan):   10-100 ms\n  AWS cross-region request:     100 ms\n  HDD seek + read:               10 ms\n  Packet: Europe to US:         150 ms\n  Packet: US to Australia:      200 ms\n\nTHROUGHPUT RULES OF THUMB:\n  1 Gbps network:        125 MB/s\n  SSD sequential read:   500 MB/s\n  SSD random IOPS:      100,000 IOPS\n  HDD sequential:        100 MB/s\n  HDD random IOPS:          100 IOPS\n\nDATABASE CAPACITY:\n  PostgreSQL single master:   10,000-50,000 simple queries/sec\n  Redis single instance:      100,000+ GET/SET per second\n  MySQL with good indexing:   20,000-40,000 queries/sec\n\nSTORAGE ESTIMATES:\n  1 KB = 1,000 bytes\n  1 MB = 1,000 KB = 1,000,000 bytes\n  1 GB = 1,000 MB\n  1 TB = 1,000 GB\n  1 PB = 1,000 TB (used by YouTube, Netflix)\n\n  Tweet: ~280 chars = ~280 bytes\n  Photo: ~200KB average (compressed)\n  Video 1080p 1 minute: ~100MB\n  Web page HTML: ~50KB average\n```\n\n---\n\n## QPS Calculation \u2014 Step by Step\n\n```\nSTEP 1: Establish DAU (Daily Active Users)\n  Twitter-like app: 300M DAU (this is Twitter's real number circa 2022)\n\nSTEP 2: Estimate actions per user per day\n  Read tweets: 50 times/day\n  Write tweets: 3 times/day\n  Send DMs: 5 times/day\n\nSTEP 3: Calculate daily operations\n  Read requests: 300M * 50 = 15 billion/day\n  Write requests: 300M * 3  = 900 million/day\n\nSTEP 4: Convert to per-second\n  86,400 seconds in a day (round to 100,000 for easy math)\n  Average read QPS:  15B / 86,400  = 173,611  \u2248 175,000 QPS\n  Average write QPS: 900M / 86,400 =  10,416  \u2248  10,000 QPS\n\nSTEP 5: Apply peak multiplier\n  Peak read QPS:  175,000 * 3 = 525,000 QPS\n  Peak write QPS:  10,000 * 3 =  30,000 QPS\n\nSTEP 6: Decide architecture\n  525,000 read QPS: need caching (Redis) + read replicas\n  30,000 write QPS:  single PostgreSQL master can handle ~20,000\n                     -> need sharding or NoSQL for writes!\n```\n\n---\n\n## Storage Estimation \u2014 Step by Step\n\n```\nEXAMPLE: Photo sharing app for 1 billion users\n\nDaily uploads:\n  10% of users upload 1 photo/day: 100M photos/day\n  Average photo size: 200KB\n\nDaily storage needed:\n  100M * 200KB = 20 TB / day\n\nYearly storage:\n  20 TB * 365 = 7.3 PB / year\n\n5-year projection:\n  7.3 * 5 = 36.5 PB total storage\n\nCompression + deduplication: ~50% saving\nActual storage needed: ~18 PB over 5 years\n\nInfrastructure:\n  Object storage (S3): $0.023/GB/month\n  18 PB = 18,000 TB = 18,000,000 GB\n  Monthly cost: 18,000,000 * $0.023 = $414,000/month\n  This is why Instagram/Facebook serve compressed thumbnails\n  and multiple quality levels (thumbnail, medium, full).\n```\n\n---\n\n## Bandwidth Estimation\n\n```\nEXAMPLE: Video streaming service (YouTube-like)\n\nUsers: 1 billion DAU\nAverage watch time: 30 minutes/day\nAverage bitrate: 5 Mbps (1080p)\n\nDaily bandwidth:\n  1B users * 30 min * 5 Mbps\n  = 1B * 1800s * 5 Mb/s\n  = 9,000 billion Mb\n  = 9,000 TB/day = 9 PB/day\n\nPeak concurrency:\n  If 10% of DAU are concurrent at peak: 100M concurrent viewers\n  100M * 5 Mbps = 500,000 Gbps = 500 Tbps of egress bandwidth\n\nThis is why CDNs are mandatory at this scale.\nServing from a single datacenter: impossible.\nCloudFront, Fastly, Akamai distribute content globally.\n```\n\n---\n\n## Single-Server Capacity Limits\n\n```\nSIZING A WEB SERVER (typical stateless app server):\n  Modern 8-core server, well-tuned:\n    Simple REST API:   1,000 - 5,000 RPS\n    With DB queries:     200 - 1,000 RPS\n    CPU-bound tasks:     100 - 500 RPS\n\n  To handle 50,000 RPS of REST API: need ~10-50 web servers\n  Use load balancer to distribute across them.\n\nSIZING A DATABASE:\n  PostgreSQL (well-indexed, good hardware):\n    Simple reads:   10,000 - 50,000 QPS\n    Complex joins:      100 - 1,000 QPS\n    Writes:           1,000 - 10,000 TPS (transactions/sec)\n\n  If you need > 10,000 writes/sec: consider read replicas + sharding or NoSQL.\n\nREDIS (single instance, 16 cores):\n  100,000 - 1,000,000 simple GET/SET per second\n  Rich operations (ZADD, etc.): 50,000 - 200,000 per second\n\nRULE OF THUMB MULTIPLIERS:\n  Add read replicas:    scales reads 3-5x\n  Add caching (Redis):  reduces DB load 90-99%\n  Add sharding:         scales writes N* (one shard per N)\n  Add CDN:              removes 70-95% of static asset traffic from origin\n```\n\n---\n\n## The Capacity Planning Conversation\n\nWhen asked \"design Twitter\" in an interview:\n\n```\nSTEP 1: CLARIFY SCALE\n  \"How many DAU?\"\n  \"Read-heavy or write-heavy?\"\n  \"Any viral/spike patterns to consider?\"\n\nSTEP 2: ESTIMATE QPS  (show your math)\n  \"300M DAU * 50 reads/day / 86,400 = ~175,000 read QPS\"\n  \"300M DAU * 3 writes/day / 86,400 = ~10,000 write QPS\"\n  \"Peak: 3x average = 525,000 read QPS, 30,000 write QPS\"\n\nSTEP 3: ESTIMATE STORAGE\n  \"1 tweet = 280 chars = ~1KB with metadata\"\n  \"300M users * 3 tweets/day = 900M tweets/day\"\n  \"900M * 1KB = 900GB/day -> ~300TB/year\"\n\nSTEP 4: DERIVE ARCHITECTURE\n  \"525,000 read QPS -> need Redis caching + multiple read replicas\"\n  \"30,000 write QPS -> single PostgreSQL master handles 20K max\"\n  \"  -> need sharding for writes OR switch to Cassandra\"\n  \"300TB/year -> S3 for media (not posgres)\"\n  \"Global users -> CDN for media delivery\"\n```\n\n---\n\n## Mind Map\n\n```\nQPS & CAPACITY PLANNING\n|\n+-- KEY FORMULAE\n|   +-- QPS = (DAU * actions/day) / 86,400\n|   +-- Peak QPS = avg QPS * 2-10x\n|   +-- Daily storage = users * uploads/day * file_size\n|\n+-- LATENCY CHEATSHEET\n|   +-- RAM: 100ns, SSD: 100\u00b5s, DB: 1ms, Network: 1-200ms\n|\n+-- SINGLE SERVER LIMITS\n|   +-- Web server: 1-5K RPS (1K with DB)\n|   +-- PostgreSQL: 10-50K simple reads, 1-10K writes\n|   +-- Redis: 100K-1M GET/SET\n|\n+-- SCALING MULTIPLIERS\n|   +-- Read replica: 3-5x reads\n|   +-- Redis cache: 90-99% DB load reduction\n|   +-- Sharding: N* write capacity\n|   +-- CDN: 70-95% static traffic off origin\n|\n+-- INTERVIEW FRAMEWORK\n    +-- Clarify -> Estimate QPS -> Estimate storage ->\n    +-- Derive architecture from numbers\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Back-of-Envelope Estimation** by ByteByteGo:\n  https://www.youtube.com/watch?v=UC5xf8FqFeo\n  - System Design interview walkthrough of estimation techniques.\n- **Capacity Planning for Software Engineers** by InfoQ:\n  https://www.youtube.com/watch?v=ykdjTv8CLVI\n  - Real-world capacity planning at scale.\n\n### Free Books and Articles\n- **System Design Primer - Numbers Every Engineer Should Know**:\n  https://github.com/donnemartin/system-design-primer#latency-numbers-every-programmer-should-know\n- **Latency Numbers Every Programmer Should Know (interactive)**:\n  https://colin-scott.github.io/personal_website/research/interactive_latency.html\n\n### Practice\n- **Pramp system design practice**: https://www.pramp.com/\n- Work through: \"Design Twitter\" with full QPS and storage estimation.\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Littles Law** \u2014 Little's Law: L = \u03bbW (average queue size = arrival rate \u00d7 average time in system); it relates throughput, latency, and concurrency.\n\n**Logs** \u2014 Capacity logs need all four fields: timestamp, operation, duration, and outcome; without duration you cannot compute percentile latency.\n\n**Order** \u2014 Back-of-envelope order of magnitudes: disk seek ~10 ms, SSD random read ~100 \u00b5s, network round-trip ~1 ms, L2 cache ~10 ns, L3 ~40 ns.\n\n**Percentiles** \u2014 Percentiles vs averages: p99 latency captures the worst-case user experience that averages hide; always report both for capacity planning.\n\n**Units** \u2014 Keep units consistent: convert requests/hour to requests/second (\u00f73600) and bytes to MB (\u00f710\u2076) before plugging numbers into formulas.",
   "questions": [
     {
       "id": "qps-q1",
@@ -280,94 +280,121 @@
       ]
     },
     {
-      "id": "qps-q16",
-      "type": "mcq",
-      "prompt": "A web server handles 2,000 RPS with 50ms average response time. What is the minimum number of concurrent connections the server must support?",
-      "choices": [
-        "2,000",
-        "100 (2000 * 0.05)",
-        "50,000",
-        "40 connections"
+      "id": "qps-q21",
+      "type": "order",
+      "prompt": "Order these steps to estimate server count for a new service:",
+      "items": [
+        "Divide total QPS by one server's RPS capacity",
+        "Estimate DAU and average requests per user per day",
+        "Convert requests/day to QPS (\u00f7 86400)",
+        "Add 2x headroom for traffic spikes"
       ],
-      "answerIndex": 1,
-      "explanation": "Little's Law: N = \u03bb * W = 2000 req/s * 0.05s = 100 concurrent connections. Configure thread pool or connection pool to at least 100. Add safety margin (150-200). Most web servers default to 200-1000 threads \u2014 check this matches your Little's Law estimate.",
+      "correctOrder": [
+        1,
+        2,
+        0,
+        3
+      ],
+      "explanation": "DAU \u00d7 actions \u2192 requests/day \u2192 QPS \u2192 servers_needed \u2192 add headroom for spikes.",
       "tags": [
-        "capacity",
-        "concurrency",
+        "order",
+        "units"
+      ]
+    },
+    {
+      "id": "qps-q22",
+      "type": "fillBlank",
+      "prompt": "Little's Law states that average queue length L equals arrival rate \u03bb multiplied by average time in system ___.",
+      "accepted": [
+        "W",
+        "w",
+        "wait time",
+        "service time"
+      ],
+      "explanation": "L = \u03bbW. Knowing any two of {L, \u03bb, W} lets you calculate the third; crucial for capacity planning.",
+      "tags": [
         "littles-law"
       ]
     },
     {
-      "id": "qps-q17",
-      "type": "mcq",
-      "prompt": "What is the SSD vs HDD IOPS difference for random reads?",
-      "choices": [
-        "Same performance",
-        "SSD: ~100,000 IOPS. HDD: ~100 IOPS. SSDs are ~1000x faster for random I/O.",
-        "HDD is faster due to larger cache",
-        "500x difference"
+      "id": "qps-q23",
+      "type": "match",
+      "prompt": "Match each latency order-of-magnitude to its source:",
+      "left": [
+        "~1 ns",
+        "~100 \u00b5s",
+        "~1 ms",
+        "~10 ms"
       ],
-      "answerIndex": 1,
-      "explanation": "HDD mechanical arm must physically seek to read location: ~10ms per seek, ~100 IOPS. SSD has no moving parts: ~0.1ms = 100,000 IOPS. For database random reads (index lookups), SSD is 1000x faster. Always use SSD for production databases.",
+      "right": [
+        "Disk seek (HDD)",
+        "Network round-trip (same DC)",
+        "L1/L2 CPU cache read",
+        "SSD random read"
+      ],
+      "pairs": [
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "explanation": "L1/L2 cache ~1ns; SSD ~100\u00b5s; network RTT ~1ms; HDD seek ~10ms.",
       "tags": [
-        "capacity",
-        "ssd",
-        "hdd",
-        "iops"
+        "order",
+        "percentiles"
       ]
     },
     {
-      "id": "qps-q18",
-      "type": "mcq",
-      "prompt": "You're designing a system for 50M DAU. What order should you address scaling bottlenecks?",
+      "id": "qps-q24",
+      "type": "multi",
+      "prompt": "Which fields are required in a load-test log for meaningful percentile analysis? (Select all that apply)",
       "choices": [
-        "Start with sharding immediately",
-        "Optimise queries -> add caching -> add read replicas -> vertical scaling -> shard. Caching and indexes resolve 90% of issues before horizontal scale is needed.",
-        "Add more servers randomly",
-        "Use NoSQL for everything"
+        "Timestamp",
+        "Request duration (ms)",
+        "HTTP status code",
+        "User's email address",
+        "Server hostname"
       ],
-      "answerIndex": 1,
-      "explanation": "Scaling order: 1) Fix missing indexes (10-100x speedup for free). 2) Add Redis cache (90-99% load reduction). 3) Read replicas (3-5x read capacity). 4) Vertical scale (bigger machine). 5) Partition. 6) Shard. Most apps stop at step 2 or 3.",
+      "answerIndexes": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Timestamp, duration, and status code are the minimum for percentile latency and error-rate analysis. Email is PII (never log); hostname is optional metadata.",
       "tags": [
-        "capacity",
-        "scaling",
-        "order"
+        "logs",
+        "percentiles"
       ]
     },
     {
-      "id": "qps-q19",
-      "type": "mcq",
-      "prompt": "An app will store user-generated text posts. Estimated 100M posts/day at 500 bytes each. Storage after 10 years?",
+      "id": "qps-q25",
+      "type": "codeOutput",
+      "prompt": "A service has 10M DAU, each making 5 requests/day. What is the peak QPS estimate (assume 10\u00d7 daily average at peak)?",
+      "code": "# DAU=10_000_000, rpu=5\n# avg_qps = DAU * rpu / 86400\n# peak_qps = avg_qps * 10",
       "choices": [
-        "500 GB",
-        "183 TB (100M * 500B = 50GB/day * 365 * 10 = 182,500 GB)",
-        "50 TB",
-        "5 PB"
+        "~58 QPS",
+        "~578 QPS",
+        "~5780 QPS",
+        "~57800 QPS"
       ],
-      "answerIndex": 1,
-      "explanation": "100M posts * 500 bytes = 50GB/day. Per year: 50GB * 365 = 18.25 TB. 10 years: 182.5 TB. This fits comfortably in a few PostgreSQL instances with sharding, or in DynamoDB. Not as extreme as media storage \u2014 text is very compact.",
+      "answerIndex": 2,
+      "explanation": "avg QPS = 10M\u00d75/86400 \u2248 578; peak at 10\u00d7= 5780 QPS. This is the minimum server capacity to plan for.",
       "tags": [
-        "capacity",
-        "storage",
-        "estimation"
-      ]
-    },
-    {
-      "id": "qps-q20",
-      "type": "mcq",
-      "prompt": "What is the approximate network bandwidth of a 1 Gbps connection?",
-      "choices": [
-        "1 GB/s",
-        "125 MB/s (1 Gbps / 8 bits per byte = 125 MB/s)",
-        "1000 MB/s",
-        "10 MB/s"
-      ],
-      "answerIndex": 1,
-      "explanation": "1 Gbps = 1 billion bits per second / 8 bits per byte = 125 MB/s. A 10 Gbps server interface: 1,250 MB/s = 1.25 GB/s. Data centre servers often have 25-100 Gbps. Useful for bandwidth calculations: how long to transfer 1TB? 1TB / 125 MB/s = 8,000 seconds \u2248 2.2 hours.",
-      "tags": [
-        "capacity",
-        "bandwidth",
-        "network"
+        "units",
+        "order",
+        "littles-law"
       ]
     }
   ],

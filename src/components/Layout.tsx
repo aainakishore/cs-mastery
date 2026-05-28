@@ -56,9 +56,11 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-shrink">
             {back && (
               <button
+                type="button"
                 onClick={() => navigate(back)}
-                className="text-lg shrink-0 font-medium hover:opacity-70 px-2 py-1 -ml-1 rounded-lg"
-                style={{ color: 'var(--text-muted)', background: 'var(--bg-card2)', border: '1px solid var(--border)' }}
+                onTouchEnd={(e) => { e.preventDefault(); navigate(back) }}
+                className="text-lg shrink-0 font-medium hover:opacity-70 px-2 py-1 -ml-1 rounded-lg touch-manipulation"
+                style={{ color: 'var(--text-muted)', background: 'var(--bg-card2)', border: '1px solid var(--border)', minWidth: 44, minHeight: 44 }}
                 aria-label="Back"
               >
                 ←
@@ -75,6 +77,7 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
             <StreakFlame />
             <HeartsBar />
             <button
+              type="button"
               onClick={() => navigate('/settings')}
               className="p-1 hover:opacity-70"
               style={{ color: 'var(--text-muted)' }}
@@ -116,13 +119,16 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
             const active = location.pathname === path
             return (
               <button
+                type="button"
                 key={path}
                 onClick={() => navigate(path)}
-                className="flex flex-col items-center gap-0.5 text-xs px-3 py-1 transition-all rounded-xl"
+                className="flex flex-col items-center gap-0.5 text-xs px-3 py-1 transition-all rounded-xl touch-manipulation"
                 style={{
                   color: active ? '#6366f1' : 'var(--text-muted)',
                   fontWeight: active ? 700 : 400,
                   background: active ? '#6366f120' : 'transparent',
+                  minWidth: 44,
+                  minHeight: 44,
                 }}
               >
                 <span className="text-xl">{icon}</span>

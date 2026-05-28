@@ -370,6 +370,28 @@ cs-mastery/
 | `npm run lint` | ESLint |
 | `npm run test` | Vitest (scorer + scheduler smoke tests) |
 | `python3 scripts/validate_topics.py` | Check all JSON topics for schema compliance |
+| `python3 scripts/audit_untaught_topics.py` | Detect likely guide coverage gaps for practiced/quizzed concepts |
+
+---
+
+## 📌 Guide-Coverage Audit
+
+- Snapshot report: `docs_untaught_audit.txt` — currently **0 topics flagged** (all 124 clean ✅)
+- Quality audit: `scripts/audit_quality.py` — currently **0 topics with issues** ✅
+- Summary and triage notes: `CONTENT_ALIGNMENT_AUDIT.md`
+- Regenerate anytime:
+
+```bash
+python3 scripts/audit_untaught_topics.py > docs_untaught_audit.txt  # concept-gap audit
+python3 scripts/audit_quality.py                                     # question/project quality audit
+```
+
+To fix new gaps, extend `PATCHES`/`QUESTION_UPGRADES`/`PROJECT_UPGRADES` in the upgrade scripts and re-run.
+
+Coverage standards:
+- Reasoning and synthesis are expected in quizzes/labs.
+- Required prerequisites must be taught in the guide (learners should never need outside material).
+- Every topic must have: ≥ 1 non-MCQ question type, ≥ 5 project checklist items, ≥ 5000 char guide.
 
 ---
 

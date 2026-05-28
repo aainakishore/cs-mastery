@@ -7,7 +7,7 @@
   "prereqs": [
     "rabbitmq"
   ],
-  "guide": "# AWS SQS \u2014 Simple Queue Service\n\n## What Is a Message Queue? (Start From Zero)\n\nImagine a busy coffee shop. Customers walk in and place orders. If the barista had to\nserve each customer instantly with no waiting \u2014 one slow customer blocks everyone else.\nInstead: customers place orders at the register (a queue), the order ticket goes on a\nboard, and baristas pick up tickets when they are ready. The register does not wait\nfor the coffee to be made before taking the next order.\n\nA **message queue** does the same for software services.\n\n**Without a queue (tight coupling):**\n```\nUser clicks 'Place Order'\n    |\n    v\nOrder Service calls Payment Service directly\n    |\n    | (waits synchronously)\n    v\nPayment Service calls Email Service directly\n    |\n    | (waits synchronously)\n    v\nResponse returned to user\n\nProblem: if Email Service is slow or down, the user waits. If Payment Service is\noverwhelmed (Black Friday spike), Order Service fails too.\n```\n\n**With SQS (loose coupling):**\n```\nUser clicks 'Place Order'\n    |\n    v\nOrder Service puts message in SQS queue\n    |\n    v (immediate response to user: 'Order received!')\nUser gets response\n\nMeanwhile, asynchronously:\nSQS queue -> Payment Service picks up message, processes it\nSQS queue -> Email Service picks up message, sends confirmation\n\nIf Email Service crashes: message stays in queue, retried when it recovers.\nSpike of 10,000 orders: queue absorbs all of them, workers process at their pace.\n```\n\n---\n\n## SQS Core Concepts\n\n```\nPRODUCER:  Service that sends messages to the queue\n           (your Order Service)\n\nMESSAGE:   JSON payload, up to 256KB\n           {orderId: 'abc123', userId: 'u456', amount: 49.99}\n\nQUEUE:     Durable buffer storing messages until consumed\n           Messages can wait from seconds to 14 days\n\nCONSUMER:  Service that reads (polls) messages from the queue\n           (your Payment Service, Email Service)\n\nVISIBILITY TIMEOUT:\n   When consumer picks up a message, it becomes INVISIBLE to other consumers.\n   If consumer processes successfully: deletes the message (gone forever).\n   If consumer crashes (no delete): timeout expires, message reappears for retry.\n\nMessage lifecycle:\n  SENT -> [Queue] -> RECEIVED (invisible for 30s default) -> DELETED\n                                         |\n                              (crash, no delete)\n                                         v\n                              Reappears after visibility timeout\n                              Retried by another consumer\n```\n\n---\n\n## Standard Queue vs FIFO Queue\n\n```\n+------------------+----------------------------+----------------------------+\n| Feature          | Standard Queue             | FIFO Queue                 |\n+------------------+----------------------------+----------------------------+\n| Ordering         | Best-effort ordering       | Strict FIFO (guaranteed)   |\n| Delivery         | At-least-once (duplicates) | Exactly-once processing    |\n| Throughput       | Unlimited (~infinite)      | Up to 3000 msg/sec         |\n| Use case         | Most tasks (email, logs)   | Financial txns, ordering   |\n| Naming           | any-name                   | must end in .fifo          |\n+------------------+----------------------------+----------------------------+\n\nStandard: A message MIGHT be delivered twice (at-least-once).\n  Your consumer MUST be idempotent (safe to process twice).\n\nFIFO: Message delivered exactly once in the order sent.\n  Use for: bank transfers, inventory updates, anything where order matters.\n\nWhen to use which:\n  Standard: sending emails (duplicate = extra email, annoying but ok)\n  FIFO:     charging a credit card (duplicate = double charge, unacceptable)\n```\n\n---\n\n## Key SQS Settings\n\n```\nVISIBILITY TIMEOUT (default: 30 seconds):\n  Time a message is invisible after being received.\n  Set to > your max processing time.\n  If processing takes 2 min but timeout is 30s: message reappears, processed twice!\n  Rule: set visibility timeout = 6x your average processing time.\n\nMESSAGE RETENTION PERIOD (default: 4 days, max: 14 days):\n  How long unprocessed messages stay in the queue.\n  After this period, messages are automatically deleted.\n\nMESSAGE SIZE (max: 256KB):\n  For larger payloads: store data in S3, send only the S3 key in SQS.\n  SQS Extended Client Library (Java/Python) handles this pattern.\n\nDELIVERY DELAY (default: 0, max: 15 minutes):\n  Messages become invisible for N seconds after sent.\n  Use: delay an action (send invoice email 5 min after order).\n\nLONG POLLING vs SHORT POLLING:\n  Short polling: consumer calls ReceiveMessage, AWS checks a subset of servers.\n                 May return empty even if messages exist. More API calls = higher cost.\n  Long polling:  consumer waits up to 20 seconds for a message to arrive.\n                 Fewer empty responses. Lower cost. Use long polling (WaitTimeSeconds=20).\n```\n\n---\n\n## Dead Letter Queue (DLQ)\n\n```\nWHAT IS A DLQ?\n  A separate SQS queue for messages that fail processing repeatedly.\n  Instead of retrying forever, after N failures the message goes to the DLQ.\n\nWHY USE IT?\n  Without DLQ: a poison pill message (one your code cannot process) retries\n  forever, blocking other messages and generating noise in logs.\n  With DLQ: poison pill is isolated, other messages are unaffected.\n\nSETUP:\n  Create a separate SQS queue: my-queue-dlq\n  Set on main queue: Redrive Policy:\n    maxReceiveCount: 3   (fail 3 times -> move to DLQ)\n    deadLetterTargetArn: arn:...:my-queue-dlq\n\nWORKFLOW:\n  Message arrives -> Consumer processes -> FAILS\n  Message reappears (visibility timeout expires)\n  Consumer tries again -> FAILS (receive count = 2)\n  Consumer tries again -> FAILS (receive count = 3 = maxReceiveCount)\n  Message moves to DLQ -> alert fires -> engineer investigates\n\nWHAT TO DO WITH DLQ MESSAGES?\n  - Investigate root cause (bad data? bug in consumer?)\n  - Fix the bug\n  - Replay messages back to main queue\n  - AWS Console: DLQ Redrive feature does this automatically\n```\n\n---\n\n## Lambda + SQS \u2014 The Most Common Pattern\n\n```\nLambda can consume SQS messages as an event source mapping.\nLambda polls the queue automatically \u2014 you don't write polling code.\n\nArchitecture:\n  Producer -> SQS Queue -> Lambda (auto-scales with queue depth)\n\nEvent source mapping behaviour:\n  Lambda polls the queue in batches (default: 10 messages per invocation)\n  If Lambda succeeds: SQS deletes all messages in the batch\n  If Lambda fails: ALL messages in batch reappear (retry)\n\nBATCH SIZE:\n  Small batch (1): easy partial failure handling, more Lambda invocations\n  Large batch (10): fewer invocations (cheaper), harder partial failure\n\nPARTIAL BATCH FAILURE:\n  Lambda processes messages 1-10. Message 7 fails. Others succeed.\n  Without partial failure handling: all 10 retry (messages 1-6, 8-10 re-processed!)\n  With batchItemFailures response: return only failed message IDs to retry:\n\n  def handler(event, context):\n      failures = []\n      for record in event['Records']:\n          try:\n              process(record)\n          except Exception as e:\n              failures.append({'itemIdentifier': record['messageId']})\n      return {'batchItemFailures': failures}\n\nConcurrency:\n  Lambda scales one concurrent execution per active message group (FIFO)\n  or up to 1000 concurrency for standard queues.\n  Set Lambda reserved concurrency to cap downstream DB load.\n```\n\n---\n\n## SQS vs SNS vs EventBridge\n\n```\n+------------------+----------------------+------------------------+\n| Feature          | SQS                  | SNS                    |\n+------------------+----------------------+------------------------+\n| Model            | Queue (pull-based)   | Topic (push-based)     |\n| Consumers        | One consumer group   | Multiple subscribers   |\n| Persistence      | Messages wait        | Fire and forget        |\n| Retry            | Built-in (visibility)| No retry by default    |\n| Use case         | Work queue           | Fan-out notifications  |\n+------------------+----------------------+------------------------+\n\nCOMMON PATTERN: SNS + SQS fan-out:\n  OrderPlaced event -> SNS topic\n  SNS fans out to:\n    SQS queue 1 -> Email Lambda (send confirmation)\n    SQS queue 2 -> Inventory Lambda (reserve stock)\n    SQS queue 3 -> Analytics Lambda (record sale)\n  Each service gets its own queue, processes independently.\n  One service slow/down doesn't affect others.\n\nEventBridge vs SQS:\n  SQS: work queue, exact delivery, backpressure, retry, DLQ\n  EventBridge: event routing with rules, multiple targets, schema registry\n  Use SQS for work distribution, EventBridge for event-driven reactions\n```\n\n---\n\n## Mind Map\n\n```\nAWS SQS\n|\n+-- CORE CONCEPTS\n|   +-- Producer sends messages\n|   +-- Queue buffers messages\n|   +-- Consumer polls and deletes\n|   +-- Visibility timeout = processing lease\n|\n+-- QUEUE TYPES\n|   +-- Standard: high throughput, at-least-once, best-effort order\n|   +-- FIFO: strictly ordered, exactly-once, lower throughput\n|\n+-- KEY SETTINGS\n|   +-- Visibility timeout (>6x processing time)\n|   +-- Message retention (4 days default, 14 max)\n|   +-- Long polling (WaitTimeSeconds=20)\n|   +-- Delivery delay\n|\n+-- DLQ\n|   +-- maxReceiveCount retries then -> DLQ\n|   +-- Isolates poison pill messages\n|   +-- DLQ Redrive to replay fixed messages\n|\n+-- LAMBDA INTEGRATION\n|   +-- Event source mapping (auto-poll + scale)\n|   +-- Batch size (1-10000)\n|   +-- Partial batch failure response\n|\n+-- PATTERNS\n    +-- Work queue (producer -> SQS -> Lambda workers)\n    +-- Fan-out (SNS -> multiple SQS -> multiple Lambdas)\n    +-- Backpressure buffer (absorb traffic spikes)\n```\n\n---\n\n## How SQS Connects to Other Topics\n\n- **Lambda**: Lambda's event source mapping consumes SQS automatically.\n  Lambda + SQS is the most common async processing pattern in serverless.\n- **SNS**: SNS fan-out -> SQS queues = multiple independent consumers of same event.\n- **Serverless Patterns**: SQS absorbs traffic spikes, Lambda workers scale to drain queue.\n- **Kafka vs SQS**: Kafka retains messages for days and supports replay.\n  SQS is simpler (managed, no cluster), Kafka is more powerful for streaming.\n\n---\n\n## Common Beginner Mistakes\n\n1. **Visibility timeout too short** \u2014 message reappears while still being processed -> double processing.\n2. **No DLQ** \u2014 poison pill messages retry forever, filling logs and blocking workers.\n3. **Not using long polling** \u2014 short polling wastes API calls and costs more.\n4. **FIFO when not needed** \u2014 FIFO has lower throughput limits. Use Standard unless order/deduplication is required.\n5. **Large messages in SQS** \u2014 256KB limit. Store large payloads in S3, send S3 key in SQS.\n6. **Not handling partial batch failure** \u2014 one bad message in batch causes all messages to retry.\n7. **Assuming Standard queue deduplicates** \u2014 it does NOT. Your consumer must be idempotent.\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Amazon SQS Tutorial** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=CyYZ3adwboc\n  - 45 minutes. SQS concepts, demo, Lambda integration.\n- **SQS vs SNS vs EventBridge** by Be A Better Dev:\n  https://www.youtube.com/watch?v=RoKAEzdcr7k\n  - Clear comparison of the three AWS messaging services.\n\n### Free Books and Articles\n- **AWS SQS Developer Guide**: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/\n- **Lambda + SQS event source mapping**: https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html\n\n### Diagrams\n- **SNS + SQS fan-out diagram**: search 'AWS SNS SQS fan-out diagram' on Google Images\n\n### Practice\n- **AWS Free Tier**: SQS is free for first million requests/month. Build and test locally.\n- **LocalStack**: https://localstack.cloud/ \u2014 run AWS services locally including SQS.",
+  "guide": "# AWS SQS \u2014 Simple Queue Service\n\n## What Is a Message Queue? (Start From Zero)\n\nImagine a busy coffee shop. Customers walk in and place orders. If the barista had to\nserve each customer instantly with no waiting \u2014 one slow customer blocks everyone else.\nInstead: customers place orders at the register (a queue), the order ticket goes on a\nboard, and baristas pick up tickets when they are ready. The register does not wait\nfor the coffee to be made before taking the next order.\n\nA **message queue** does the same for software services.\n\n**Without a queue (tight coupling):**\n```\nUser clicks 'Place Order'\n    |\n    v\nOrder Service calls Payment Service directly\n    |\n    | (waits synchronously)\n    v\nPayment Service calls Email Service directly\n    |\n    | (waits synchronously)\n    v\nResponse returned to user\n\nProblem: if Email Service is slow or down, the user waits. If Payment Service is\noverwhelmed (Black Friday spike), Order Service fails too.\n```\n\n**With SQS (loose coupling):**\n```\nUser clicks 'Place Order'\n    |\n    v\nOrder Service puts message in SQS queue\n    |\n    v (immediate response to user: 'Order received!')\nUser gets response\n\nMeanwhile, asynchronously:\nSQS queue -> Payment Service picks up message, processes it\nSQS queue -> Email Service picks up message, sends confirmation\n\nIf Email Service crashes: message stays in queue, retried when it recovers.\nSpike of 10,000 orders: queue absorbs all of them, workers process at their pace.\n```\n\n---\n\n## SQS Core Concepts\n\n```\nPRODUCER:  Service that sends messages to the queue\n           (your Order Service)\n\nMESSAGE:   JSON payload, up to 256KB\n           {orderId: 'abc123', userId: 'u456', amount: 49.99}\n\nQUEUE:     Durable buffer storing messages until consumed\n           Messages can wait from seconds to 14 days\n\nCONSUMER:  Service that reads (polls) messages from the queue\n           (your Payment Service, Email Service)\n\nVISIBILITY TIMEOUT:\n   When consumer picks up a message, it becomes INVISIBLE to other consumers.\n   If consumer processes successfully: deletes the message (gone forever).\n   If consumer crashes (no delete): timeout expires, message reappears for retry.\n\nMessage lifecycle:\n  SENT -> [Queue] -> RECEIVED (invisible for 30s default) -> DELETED\n                                         |\n                              (crash, no delete)\n                                         v\n                              Reappears after visibility timeout\n                              Retried by another consumer\n```\n\n---\n\n## Standard Queue vs FIFO Queue\n\n```\n+------------------+----------------------------+----------------------------+\n| Feature          | Standard Queue             | FIFO Queue                 |\n+------------------+----------------------------+----------------------------+\n| Ordering         | Best-effort ordering       | Strict FIFO (guaranteed)   |\n| Delivery         | At-least-once (duplicates) | Exactly-once processing    |\n| Throughput       | Unlimited (~infinite)      | Up to 3000 msg/sec         |\n| Use case         | Most tasks (email, logs)   | Financial txns, ordering   |\n| Naming           | any-name                   | must end in .fifo          |\n+------------------+----------------------------+----------------------------+\n\nStandard: A message MIGHT be delivered twice (at-least-once).\n  Your consumer MUST be idempotent (safe to process twice).\n\nFIFO: Message delivered exactly once in the order sent.\n  Use for: bank transfers, inventory updates, anything where order matters.\n\nWhen to use which:\n  Standard: sending emails (duplicate = extra email, annoying but ok)\n  FIFO:     charging a credit card (duplicate = double charge, unacceptable)\n```\n\n---\n\n## Key SQS Settings\n\n```\nVISIBILITY TIMEOUT (default: 30 seconds):\n  Time a message is invisible after being received.\n  Set to > your max processing time.\n  If processing takes 2 min but timeout is 30s: message reappears, processed twice!\n  Rule: set visibility timeout = 6x your average processing time.\n\nMESSAGE RETENTION PERIOD (default: 4 days, max: 14 days):\n  How long unprocessed messages stay in the queue.\n  After this period, messages are automatically deleted.\n\nMESSAGE SIZE (max: 256KB):\n  For larger payloads: store data in S3, send only the S3 key in SQS.\n  SQS Extended Client Library (Java/Python) handles this pattern.\n\nDELIVERY DELAY (default: 0, max: 15 minutes):\n  Messages become invisible for N seconds after sent.\n  Use: delay an action (send invoice email 5 min after order).\n\nLONG POLLING vs SHORT POLLING:\n  Short polling: consumer calls ReceiveMessage, AWS checks a subset of servers.\n                 May return empty even if messages exist. More API calls = higher cost.\n  Long polling:  consumer waits up to 20 seconds for a message to arrive.\n                 Fewer empty responses. Lower cost. Use long polling (WaitTimeSeconds=20).\n```\n\n---\n\n## Dead Letter Queue (DLQ)\n\n```\nWHAT IS A DLQ?\n  A separate SQS queue for messages that fail processing repeatedly.\n  Instead of retrying forever, after N failures the message goes to the DLQ.\n\nWHY USE IT?\n  Without DLQ: a poison pill message (one your code cannot process) retries\n  forever, blocking other messages and generating noise in logs.\n  With DLQ: poison pill is isolated, other messages are unaffected.\n\nSETUP:\n  Create a separate SQS queue: my-queue-dlq\n  Set on main queue: Redrive Policy:\n    maxReceiveCount: 3   (fail 3 times -> move to DLQ)\n    deadLetterTargetArn: arn:...:my-queue-dlq\n\nWORKFLOW:\n  Message arrives -> Consumer processes -> FAILS\n  Message reappears (visibility timeout expires)\n  Consumer tries again -> FAILS (receive count = 2)\n  Consumer tries again -> FAILS (receive count = 3 = maxReceiveCount)\n  Message moves to DLQ -> alert fires -> engineer investigates\n\nWHAT TO DO WITH DLQ MESSAGES?\n  - Investigate root cause (bad data? bug in consumer?)\n  - Fix the bug\n  - Replay messages back to main queue\n  - AWS Console: DLQ Redrive feature does this automatically\n```\n\n---\n\n## Lambda + SQS \u2014 The Most Common Pattern\n\n```\nLambda can consume SQS messages as an event source mapping.\nLambda polls the queue automatically \u2014 you don't write polling code.\n\nArchitecture:\n  Producer -> SQS Queue -> Lambda (auto-scales with queue depth)\n\nEvent source mapping behaviour:\n  Lambda polls the queue in batches (default: 10 messages per invocation)\n  If Lambda succeeds: SQS deletes all messages in the batch\n  If Lambda fails: ALL messages in batch reappear (retry)\n\nBATCH SIZE:\n  Small batch (1): easy partial failure handling, more Lambda invocations\n  Large batch (10): fewer invocations (cheaper), harder partial failure\n\nPARTIAL BATCH FAILURE:\n  Lambda processes messages 1-10. Message 7 fails. Others succeed.\n  Without partial failure handling: all 10 retry (messages 1-6, 8-10 re-processed!)\n  With batchItemFailures response: return only failed message IDs to retry:\n\n  def handler(event, context):\n      failures = []\n      for record in event['Records']:\n          try:\n              process(record)\n          except Exception as e:\n              failures.append({'itemIdentifier': record['messageId']})\n      return {'batchItemFailures': failures}\n\nConcurrency:\n  Lambda scales one concurrent execution per active message group (FIFO)\n  or up to 1000 concurrency for standard queues.\n  Set Lambda reserved concurrency to cap downstream DB load.\n```\n\n---\n\n## SQS vs SNS vs EventBridge\n\n```\n+------------------+----------------------+------------------------+\n| Feature          | SQS                  | SNS                    |\n+------------------+----------------------+------------------------+\n| Model            | Queue (pull-based)   | Topic (push-based)     |\n| Consumers        | One consumer group   | Multiple subscribers   |\n| Persistence      | Messages wait        | Fire and forget        |\n| Retry            | Built-in (visibility)| No retry by default    |\n| Use case         | Work queue           | Fan-out notifications  |\n+------------------+----------------------+------------------------+\n\nCOMMON PATTERN: SNS + SQS fan-out:\n  OrderPlaced event -> SNS topic\n  SNS fans out to:\n    SQS queue 1 -> Email Lambda (send confirmation)\n    SQS queue 2 -> Inventory Lambda (reserve stock)\n    SQS queue 3 -> Analytics Lambda (record sale)\n  Each service gets its own queue, processes independently.\n  One service slow/down doesn't affect others.\n\nEventBridge vs SQS:\n  SQS: work queue, exact delivery, backpressure, retry, DLQ\n  EventBridge: event routing with rules, multiple targets, schema registry\n  Use SQS for work distribution, EventBridge for event-driven reactions\n```\n\n---\n\n## Mind Map\n\n```\nAWS SQS\n|\n+-- CORE CONCEPTS\n|   +-- Producer sends messages\n|   +-- Queue buffers messages\n|   +-- Consumer polls and deletes\n|   +-- Visibility timeout = processing lease\n|\n+-- QUEUE TYPES\n|   +-- Standard: high throughput, at-least-once, best-effort order\n|   +-- FIFO: strictly ordered, exactly-once, lower throughput\n|\n+-- KEY SETTINGS\n|   +-- Visibility timeout (>6x processing time)\n|   +-- Message retention (4 days default, 14 max)\n|   +-- Long polling (WaitTimeSeconds=20)\n|   +-- Delivery delay\n|\n+-- DLQ\n|   +-- maxReceiveCount retries then -> DLQ\n|   +-- Isolates poison pill messages\n|   +-- DLQ Redrive to replay fixed messages\n|\n+-- LAMBDA INTEGRATION\n|   +-- Event source mapping (auto-poll + scale)\n|   +-- Batch size (1-10000)\n|   +-- Partial batch failure response\n|\n+-- PATTERNS\n    +-- Work queue (producer -> SQS -> Lambda workers)\n    +-- Fan-out (SNS -> multiple SQS -> multiple Lambdas)\n    +-- Backpressure buffer (absorb traffic spikes)\n```\n\n---\n\n## How SQS Connects to Other Topics\n\n- **Lambda**: Lambda's event source mapping consumes SQS automatically.\n  Lambda + SQS is the most common async processing pattern in serverless.\n- **SNS**: SNS fan-out -> SQS queues = multiple independent consumers of same event.\n- **Serverless Patterns**: SQS absorbs traffic spikes, Lambda workers scale to drain queue.\n- **Kafka vs SQS**: Kafka retains messages for days and supports replay.\n  SQS is simpler (managed, no cluster), Kafka is more powerful for streaming.\n\n---\n\n## Common Beginner Mistakes\n\n1. **Visibility timeout too short** \u2014 message reappears while still being processed -> double processing.\n2. **No DLQ** \u2014 poison pill messages retry forever, filling logs and blocking workers.\n3. **Not using long polling** \u2014 short polling wastes API calls and costs more.\n4. **FIFO when not needed** \u2014 FIFO has lower throughput limits. Use Standard unless order/deduplication is required.\n5. **Large messages in SQS** \u2014 256KB limit. Store large payloads in S3, send S3 key in SQS.\n6. **Not handling partial batch failure** \u2014 one bad message in batch causes all messages to retry.\n7. **Assuming Standard queue deduplicates** \u2014 it does NOT. Your consumer must be idempotent.\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Amazon SQS Tutorial** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=CyYZ3adwboc\n  - 45 minutes. SQS concepts, demo, Lambda integration.\n- **SQS vs SNS vs EventBridge** by Be A Better Dev:\n  https://www.youtube.com/watch?v=RoKAEzdcr7k\n  - Clear comparison of the three AWS messaging services.\n\n### Free Books and Articles\n- **AWS SQS Developer Guide**: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/\n- **Lambda + SQS event source mapping**: https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html\n\n### Diagrams\n- **SNS + SQS fan-out diagram**: search 'AWS SNS SQS fan-out diagram' on Google Images\n\n### Practice\n- **AWS Free Tier**: SQS is free for first million requests/month. Build and test locally.\n- **LocalStack**: https://localstack.cloud/ \u2014 run AWS services locally including SQS.\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Cloudwatch** \u2014 SQS emits CloudWatch metrics: `ApproximateNumberOfMessagesVisible` (queue depth), `NumberOfMessagesSent`, and `ApproximateAgeOfOldestMessage`.\n\n**Configuration** \u2014 Key SQS settings: Visibility Timeout (how long a received message is hidden), Message Retention (1 min\u201314 days), Receive Message Wait Time (long poll).\n\n**Decoupling** \u2014 SQS decouples producers from consumers: the sender doesn't wait for the receiver; each side scales independently.\n\n**Idempotency** \u2014 Consumers should process messages idempotently because SQS delivers at-least-once; use a deduplication key or check a processed-IDs store.\n\n**Monitoring** \u2014 Set CloudWatch alarms on queue depth to trigger Auto Scaling of consumer instances or Lambda concurrency adjustments.\n\n**Scaling** \u2014 SQS throughput is unlimited; consumer scaling is the bottleneck\u2014use Auto Scaling based on queue depth to match consumer count to workload.",
   "questions": [
     {
       "id": "aws-sqs-q1-real",
@@ -273,94 +273,119 @@
       ]
     },
     {
-      "id": "aws-sqs-q16-real",
-      "type": "mcq",
-      "prompt": "What is the difference between SQS and Kafka for message queuing?",
-      "choices": [
-        "They are identical",
-        "SQS: fully managed, messages deleted after consumption, simpler ops. Kafka: self-managed cluster, messages retained for replay, supports multiple consumer groups reading same data independently",
-        "Kafka is always better",
-        "SQS handles more messages"
+      "id": "sqs-q21",
+      "type": "order",
+      "prompt": "Order the steps for a reliable SQS consumer with DLQ:",
+      "items": [
+        "Set maxReceiveCount on the source queue",
+        "Delete the message after successful processing",
+        "Receive message with long-poll (WaitTimeSeconds=20)",
+        "Move failed messages to DLQ after maxReceiveCount attempts"
       ],
-      "answerIndex": 1,
-      "explanation": "SQS: AWS manages everything, messages consumed and gone, great for work queues. Kafka: you run the cluster, messages persist for days/weeks enabling replay and multiple independent consumers reading the same stream. Choose Kafka for event streaming, SQS for task queues.",
+      "correctOrder": [
+        0,
+        2,
+        1,
+        3
+      ],
+      "explanation": "Configure DLQ first, then long-poll to receive, process and delete on success; SQS auto-moves to DLQ after max retries.",
       "tags": [
-        "sqs",
-        "kafka",
-        "comparison"
+        "configuration",
+        "idempotency"
       ]
     },
     {
-      "id": "aws-sqs-q17-real",
-      "type": "mcq",
-      "prompt": "What is partial batch failure response in Lambda + SQS?",
-      "choices": [
-        "Lambda rejecting the entire batch",
-        "Lambda returns a batchItemFailures list with only failed message IDs \u2014 SQS retries only those messages, successfully processed messages are deleted",
-        "Lambda deleting all messages in batch",
-        "Lambda sending failed messages to SNS"
+      "id": "sqs-q22",
+      "type": "fillBlank",
+      "prompt": "To prevent a consumer from processing the same SQS message twice, the handler must be ___.",
+      "accepted": [
+        "idempotent",
+        "idempotent handler",
+        "idempotency"
       ],
-      "answerIndex": 1,
-      "explanation": "Without partial failure: one bad message in a batch of 10 causes all 10 to retry \u2014 9 messages re-processed unnecessarily. With batchItemFailures response: return only the failed messageId(s). SQS retries only those while deleting successful ones.",
+      "explanation": "SQS is at-least-once; consumers must be idempotent because the same message can appear more than once.",
       "tags": [
-        "sqs",
-        "lambda",
-        "partial-failure"
+        "idempotency"
       ]
     },
     {
-      "id": "aws-sqs-q18-real",
-      "type": "mcq",
-      "prompt": "How does Lambda auto-scaling work with an SQS event source mapping?",
-      "choices": [
-        "Lambda doesn't auto-scale with SQS",
-        "Lambda scales one instance per message",
-        "Lambda poller scales Lambda concurrency based on queue depth \u2014 more messages in queue = more concurrent Lambda executions (up to account concurrency limit)",
-        "You must manually configure auto-scaling"
+      "id": "sqs-q23",
+      "type": "match",
+      "prompt": "Match each SQS queue type to its main use case:",
+      "left": [
+        "Standard queue",
+        "FIFO queue",
+        "DLQ (Dead Letter Queue)",
+        "Visibility timeout"
       ],
-      "answerIndex": 2,
-      "explanation": "SQS event source mapping automatically scales Lambda. As queue depth grows, Lambda concurrency scales up to drain messages faster. As queue empties, concurrency scales back down. Scales to zero when queue is empty.",
+      "right": [
+        "Inspect messages that failed processing N times",
+        "Hide a message from other consumers while it's being processed",
+        "Exactly-once ordered processing",
+        "Maximum throughput, at-least-once delivery"
+      ],
+      "pairs": [
+        [
+          0,
+          3
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "explanation": "Standard=high-throughput; FIFO=ordered+dedup; DLQ=failed messages; visibility timeout=processing lease.",
       "tags": [
-        "sqs",
-        "lambda",
+        "configuration",
         "scaling"
       ]
     },
     {
-      "id": "aws-sqs-q19-real",
-      "type": "mcq",
-      "prompt": "What is the recommended way to monitor SQS queue health in production?",
+      "id": "sqs-q24",
+      "type": "multi",
+      "prompt": "Which CloudWatch metrics should you alarm on for SQS health? (Select all that apply)",
       "choices": [
-        "Check AWS Console manually",
-        "Configure CloudWatch alarm on ApproximateNumberOfMessagesNotVisible and ApproximateAgeOfOldestMessage \u2014 alert if queue backs up or messages age too long",
-        "Log every message",
-        "Use AWS X-Ray only"
+        "ApproximateNumberOfMessagesVisible",
+        "NumberOfMessagesSent",
+        "ApproximateAgeOfOldestMessage",
+        "CPUUtilization",
+        "DynamoDB ReadCapacityUnits"
       ],
-      "answerIndex": 1,
-      "explanation": "Key SQS CloudWatch metrics: ApproximateNumberOfMessages (depth), ApproximateAgeOfOldestMessage (how stale is oldest unprocessed message). Stale messages = consumer is stuck or dead. Set alarms on both for production queues.",
+      "answerIndexes": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Queue depth, send rate, and oldest-message age all indicate SQS health. CPU and DynamoDB metrics are unrelated to SQS.",
       "tags": [
-        "sqs",
-        "monitoring",
-        "cloudwatch"
+        "cloudwatch",
+        "monitoring"
       ]
     },
     {
-      "id": "aws-sqs-q20-real",
-      "type": "mcq",
-      "prompt": "Why should you set Lambda reserved concurrency when using SQS as event source?",
+      "id": "sqs-q25",
+      "type": "codeOutput",
+      "prompt": "What behaviour does this SQS consumer configuration produce?",
+      "code": "response = sqs.receive_message(\n    QueueUrl=QUEUE_URL,\n    MaxNumberOfMessages=10,\n    WaitTimeSeconds=20,\n    VisibilityTimeout=90\n)",
       "choices": [
-        "To make Lambda run faster",
-        "Lambda can scale to account limits consuming SQS \u2014 without reserved concurrency, a spike could create thousands of Lambda executions that overwhelm downstream databases or APIs",
-        "Required by SQS FIFO",
-        "To reduce costs only"
+        "Short-poll that returns immediately",
+        "Long-poll that waits up to 20s, hides messages for 90s",
+        "Deletes messages automatically after 20s",
+        "Sends batch of 10 messages to the queue"
       ],
       "answerIndex": 1,
-      "explanation": "Unconstrained Lambda + SQS = Lambda scales to 1000+ concurrent executions during a spike. Your RDS database has 100 connection limit. Result: connection pool exhaustion, database crash. Set reserved concurrency = your downstream capacity.",
+      "explanation": "WaitTimeSeconds=20 enables long-polling; VisibilityTimeout=90 hides each received message for 90s while the consumer processes it.",
       "tags": [
-        "sqs",
-        "lambda",
-        "concurrency",
-        "backpressure"
+        "configuration",
+        "decoupling"
       ]
     }
   ],

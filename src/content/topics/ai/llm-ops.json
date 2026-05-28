@@ -8,7 +8,7 @@
     "agents",
     "rag"
   ],
-  "guide": "# LLM Ops\n\n## What Is LLMOps?\n\nLLMOps = MLOps principles applied to LLM-powered applications.\nIt covers: observability, evaluation, versioning, A/B testing,\ncost management, and production monitoring of AI systems.\n\n```\nTraditional API:  request \u2192 code \u2192 response   (deterministic)\nLLM API:          prompt \u2192 LLM \u2192 response      (probabilistic, expensive, variable)\n\nNew problems LLMOps solves:\n  - Did the LLM hallucinate? (evaluation)\n  - Which prompt version performs better? (A/B testing)\n  - Why did this user get a bad response? (tracing)\n  - Are costs spiralling? (cost monitoring)\n  - Did a model update break our product? (regression testing)\n```\n\n---\n\n## LangSmith \u2014 Tracing and Evaluation\n\n```\nLangSmith (by LangChain) records every LLM call in your application.\n\nWhat gets recorded per call:\n  - Input messages (full prompt)\n  - Output response\n  - Model used, temperature, tokens\n  - Latency (time-to-first-token, total)\n  - Cost (input tokens \u00d7 price + output tokens \u00d7 price)\n  - Errors and retries\n  - Parent/child traces (for chains and agents)\n\nWhy this matters:\n  User reports 'the AI gave me wrong information'\n  Without LangSmith: 'we can't reproduce it, we don't know what happened'\n  With LangSmith: find the specific trace, see exact prompt + response,\n                  add it to eval dataset to prevent regression\n\nSetup (Python):\n  import os\n  os.environ['LANGCHAIN_TRACING_V2'] = 'true'\n  os.environ['LANGCHAIN_API_KEY'] = 'ls-...'\n  # All LangChain calls now auto-traced\n\n  # Manual annotation with LangSmith:\n  from langsmith import traceable\n\n  @traceable(name='classify_ticket')\n  def classify_ticket(ticket: str) -> str:\n      return llm.invoke(ticket)\n```\n\n---\n\n## Evaluation Framework\n\n```\nLLM evaluation types:\n\nAUTOMATED METRICS:\n  Exact match:   response == expected_answer (good for structured output)\n  Regex match:   does response contain required pattern?\n  LLM-as-judge:  use a second LLM to evaluate quality (scalable, nuanced)\n\nLLM-AS-JUDGE pattern:\n  prompt = f'''\n  Rate the following response on a scale 1-5 for accuracy:\n  Question: {question}\n  Expected: {ground_truth}\n  Response: {llm_response}\n  Return JSON: {{score: int, reason: str}}\n  '''\n  judge_response = gpt4.invoke(prompt)  # GPT-4 as judge for cheaper model\n\nLangSmith evaluators:\n  from langsmith.evaluation import evaluate\n\n  results = evaluate(\n      target=my_app,           # function to evaluate\n      data='my-eval-dataset',  # dataset in LangSmith\n      evaluators=[             # evaluation functions\n          exact_match,\n          llm_as_judge,\n      ],\n  )\n  print(results.aggregate_feedback)\n\nGOLDEN DATASET:\n  A curated set of question \u2192 expected answer pairs.\n  Run before every deployment: must score \u2265 X% on golden set.\n  Add new failure cases to golden set as they're discovered.\n  Treat like a test suite.\n```\n\n---\n\n## Model Versioning and A/B Testing\n\n```\nPROBLEM: You want to switch from GPT-3.5 to GPT-4o-mini.\n  Will quality improve? Degrade for some users?\n  Can't tell without testing on real traffic.\n\nPROMPT VERSIONING:\n  Store prompts in version control (Git or LangSmith Hub).\n  Tag versions: v1.0, v1.1, v2.0\n  Each deployment uses a specific prompt version.\n  Rollback: deploy previous version if regression detected.\n\nA/B TESTING LLM responses:\n  Traffic split: 90% users get prompt_v1 + gpt-3.5\n                 10% users get prompt_v2 + gpt-4o-mini\n  Measure: user ratings, thumbs up/down, task completion\n  Statistical significance: need enough samples before concluding\n\nGradual rollout:\n  1% \u2192 5% \u2192 20% \u2192 50% \u2192 100%\n  Monitor metrics at each stage.\n  Rollback if: error rate increases, user ratings drop, cost spikes.\n\nCanary deployment for LLM:\n  New model version deployed to 5% of requests.\n  Auto-compare response quality with judge LLM.\n  Promote if quality \u2265 baseline. Rollback if worse.\n```\n\n---\n\n## Cost Optimisation\n\n```\nLLM COST FORMULA:\n  cost = (input_tokens \u00d7 price_in) + (output_tokens \u00d7 price_out)\n\n  GPT-4o: $5 / 1M input tokens, $15 / 1M output tokens\n  GPT-4o-mini: $0.15 / 1M input, $0.60 / 1M output (33x cheaper!)\n  Claude 3.5 Sonnet: $3 / 1M input, $15 / 1M output\n\nCOST REDUCTION STRATEGIES:\n\n1. Right-size model:\n   Use GPT-4o only where quality difference is justified.\n   Classification/extraction \u2192 GPT-4o-mini (same quality, 30x cheaper)\n   Complex reasoning \u2192 GPT-4o\n\n2. Prompt compression:\n   LLMLingua: compress 10K token prompt to 2K tokens with minimal quality loss\n   Remove unnecessary examples, redundant instructions\n\n3. Caching:\n   Semantic cache: store (prompt_embedding \u2192 response)\n   Similar questions hit cache. Langchain GPTCache integration.\n   Especially effective for: FAQ bots, repeated similar queries\n\n4. Batch API:\n   OpenAI Batch API: 50% cost reduction, processes within 24 hours\n   Use for: async processing, embeddings, bulk classification\n\n5. Output length control:\n   max_tokens parameter: cap output to expected length\n   Instruct conciseness: 'respond in 2 sentences'\n   Output tokens are 3-5x more expensive than input tokens\n\n6. Context pruning:\n   Don't send entire chat history every time\n   Summarise old context, send only last 3 messages + summary\n```\n\n---\n\n## Arize Phoenix \u2014 Open-Source LLM Observability\n\n```\nArize Phoenix: free, open-source LLM tracing and evaluation.\n   Runs locally: no data sent to cloud.\n\n  import phoenix as px\n  from phoenix.otel import register\n\n  session = px.launch_app()  # starts local UI at http://localhost:6006\n  tracer = register()        # integrates with OpenTelemetry\n\n  # With OpenAI:\n  from openinference.instrumentation.openai import OpenAIInstrumentor\n  OpenAIInstrumentor().instrument()\n  # All OpenAI calls now traced in Phoenix UI\n\nWhat Phoenix shows:\n  - All LLM calls with inputs/outputs\n  - Token usage and estimated cost\n  - Latency distribution\n  - Evaluation scores on each response\n  - Root span and child spans for complex chains\n\nArize AI (cloud): enterprise version, real-time monitors for:\n  Drift: did input/output distribution change? (model update detection)\n  Guardrails: detect PII, toxicity, off-topic responses\n  User feedback: correlate ratings with traces\n```\n\n---\n\n## Production Guardrails\n\n```\nGUARDRAILS: checks that run before/after LLM calls to ensure safety and quality.\n\nINPUT guardrails:\n  - PII detection: don't send SSNs, credit cards to LLM API\n  - Prompt injection detection: flag suspicious inputs\n  - Topic restriction: 'is this on-topic for our use case?'\n  - Length limit: reject unusually long inputs\n\nOUTPUT guardrails:\n  - Toxicity detection: refuse to pass toxic responses to user\n  - Hallucination check: does response cite non-existent sources?\n  - Format validation: is it valid JSON if expected?\n  - Confidence check: does model express uncertainty? (flag for human review)\n\nTools: Guardrails AI, NVIDIA NeMo Guardrails, Llama Guard\n\nCost-effective guardrail pattern:\n  Fast cheap model (GPT-4o-mini or on-device) \u2192 classify input\n  If risky \u2192 block or route to human\n  If safe  \u2192 proceed to main model\n  Cost: tiny classifier call + main call (vs main call + post-hoc check)\n```\n\n---\n\n## Mind Map\n\n```\nLLMOPS\n|\n+-- TRACING\n|   +-- LangSmith: full trace per call\n|   +-- Arize Phoenix: open-source local\n|   +-- OpenTelemetry: OTel spans for LLM calls\n|\n+-- EVALUATION\n|   +-- Golden dataset (test suite)\n|   +-- LLM-as-judge\n|   +-- Automated metrics (exact match, regex)\n|\n+-- VERSIONING & A/B\n|   +-- Prompt versions in Git / LangSmith Hub\n|   +-- Traffic splitting by %, gradual rollout\n|   +-- Statistical significance before promoting\n|\n+-- COST\n    +-- Right-size model\n    +-- Semantic cache\n    +-- Batch API (50% discount)\n    +-- Context pruning + compression\n    +-- Track token usage per endpoint\n```\n\n---\n\n## References\n\n### Videos\n- **LangSmith Introduction** by LangChain: https://www.youtube.com/watch?v=tFXm5ijih98\n- **LLMOps Full Course** by DeepLearning.AI: https://www.deeplearning.ai/short-courses/llmops/\n\n### Articles\n- **Arize Phoenix docs**: https://docs.arize.com/phoenix\n- **LangSmith docs**: https://docs.smith.langchain.com/\n- **OpenAI Cost Calculator**: https://openai.com/api/pricing",
+  "guide": "# LLM Ops\n\n## What Is LLMOps?\n\nLLMOps = MLOps principles applied to LLM-powered applications.\nIt covers: observability, evaluation, versioning, A/B testing,\ncost management, and production monitoring of AI systems.\n\n```\nTraditional API:  request \u2192 code \u2192 response   (deterministic)\nLLM API:          prompt \u2192 LLM \u2192 response      (probabilistic, expensive, variable)\n\nNew problems LLMOps solves:\n  - Did the LLM hallucinate? (evaluation)\n  - Which prompt version performs better? (A/B testing)\n  - Why did this user get a bad response? (tracing)\n  - Are costs spiralling? (cost monitoring)\n  - Did a model update break our product? (regression testing)\n```\n\n---\n\n## LangSmith \u2014 Tracing and Evaluation\n\n```\nLangSmith (by LangChain) records every LLM call in your application.\n\nWhat gets recorded per call:\n  - Input messages (full prompt)\n  - Output response\n  - Model used, temperature, tokens\n  - Latency (time-to-first-token, total)\n  - Cost (input tokens \u00d7 price + output tokens \u00d7 price)\n  - Errors and retries\n  - Parent/child traces (for chains and agents)\n\nWhy this matters:\n  User reports 'the AI gave me wrong information'\n  Without LangSmith: 'we can't reproduce it, we don't know what happened'\n  With LangSmith: find the specific trace, see exact prompt + response,\n                  add it to eval dataset to prevent regression\n\nSetup (Python):\n  import os\n  os.environ['LANGCHAIN_TRACING_V2'] = 'true'\n  os.environ['LANGCHAIN_API_KEY'] = 'ls-...'\n  # All LangChain calls now auto-traced\n\n  # Manual annotation with LangSmith:\n  from langsmith import traceable\n\n  @traceable(name='classify_ticket')\n  def classify_ticket(ticket: str) -> str:\n      return llm.invoke(ticket)\n```\n\n---\n\n## Evaluation Framework\n\n```\nLLM evaluation types:\n\nAUTOMATED METRICS:\n  Exact match:   response == expected_answer (good for structured output)\n  Regex match:   does response contain required pattern?\n  LLM-as-judge:  use a second LLM to evaluate quality (scalable, nuanced)\n\nLLM-AS-JUDGE pattern:\n  prompt = f'''\n  Rate the following response on a scale 1-5 for accuracy:\n  Question: {question}\n  Expected: {ground_truth}\n  Response: {llm_response}\n  Return JSON: {{score: int, reason: str}}\n  '''\n  judge_response = gpt4.invoke(prompt)  # GPT-4 as judge for cheaper model\n\nLangSmith evaluators:\n  from langsmith.evaluation import evaluate\n\n  results = evaluate(\n      target=my_app,           # function to evaluate\n      data='my-eval-dataset',  # dataset in LangSmith\n      evaluators=[             # evaluation functions\n          exact_match,\n          llm_as_judge,\n      ],\n  )\n  print(results.aggregate_feedback)\n\nGOLDEN DATASET:\n  A curated set of question \u2192 expected answer pairs.\n  Run before every deployment: must score \u2265 X% on golden set.\n  Add new failure cases to golden set as they're discovered.\n  Treat like a test suite.\n```\n\n---\n\n## Model Versioning and A/B Testing\n\n```\nPROBLEM: You want to switch from GPT-3.5 to GPT-4o-mini.\n  Will quality improve? Degrade for some users?\n  Can't tell without testing on real traffic.\n\nPROMPT VERSIONING:\n  Store prompts in version control (Git or LangSmith Hub).\n  Tag versions: v1.0, v1.1, v2.0\n  Each deployment uses a specific prompt version.\n  Rollback: deploy previous version if regression detected.\n\nA/B TESTING LLM responses:\n  Traffic split: 90% users get prompt_v1 + gpt-3.5\n                 10% users get prompt_v2 + gpt-4o-mini\n  Measure: user ratings, thumbs up/down, task completion\n  Statistical significance: need enough samples before concluding\n\nGradual rollout:\n  1% \u2192 5% \u2192 20% \u2192 50% \u2192 100%\n  Monitor metrics at each stage.\n  Rollback if: error rate increases, user ratings drop, cost spikes.\n\nCanary deployment for LLM:\n  New model version deployed to 5% of requests.\n  Auto-compare response quality with judge LLM.\n  Promote if quality \u2265 baseline. Rollback if worse.\n```\n\n---\n\n## Cost Optimisation\n\n```\nLLM COST FORMULA:\n  cost = (input_tokens \u00d7 price_in) + (output_tokens \u00d7 price_out)\n\n  GPT-4o: $5 / 1M input tokens, $15 / 1M output tokens\n  GPT-4o-mini: $0.15 / 1M input, $0.60 / 1M output (33x cheaper!)\n  Claude 3.5 Sonnet: $3 / 1M input, $15 / 1M output\n\nCOST REDUCTION STRATEGIES:\n\n1. Right-size model:\n   Use GPT-4o only where quality difference is justified.\n   Classification/extraction \u2192 GPT-4o-mini (same quality, 30x cheaper)\n   Complex reasoning \u2192 GPT-4o\n\n2. Prompt compression:\n   LLMLingua: compress 10K token prompt to 2K tokens with minimal quality loss\n   Remove unnecessary examples, redundant instructions\n\n3. Caching:\n   Semantic cache: store (prompt_embedding \u2192 response)\n   Similar questions hit cache. Langchain GPTCache integration.\n   Especially effective for: FAQ bots, repeated similar queries\n\n4. Batch API:\n   OpenAI Batch API: 50% cost reduction, processes within 24 hours\n   Use for: async processing, embeddings, bulk classification\n\n5. Output length control:\n   max_tokens parameter: cap output to expected length\n   Instruct conciseness: 'respond in 2 sentences'\n   Output tokens are 3-5x more expensive than input tokens\n\n6. Context pruning:\n   Don't send entire chat history every time\n   Summarise old context, send only last 3 messages + summary\n```\n\n---\n\n## Arize Phoenix \u2014 Open-Source LLM Observability\n\n```\nArize Phoenix: free, open-source LLM tracing and evaluation.\n   Runs locally: no data sent to cloud.\n\n  import phoenix as px\n  from phoenix.otel import register\n\n  session = px.launch_app()  # starts local UI at http://localhost:6006\n  tracer = register()        # integrates with OpenTelemetry\n\n  # With OpenAI:\n  from openinference.instrumentation.openai import OpenAIInstrumentor\n  OpenAIInstrumentor().instrument()\n  # All OpenAI calls now traced in Phoenix UI\n\nWhat Phoenix shows:\n  - All LLM calls with inputs/outputs\n  - Token usage and estimated cost\n  - Latency distribution\n  - Evaluation scores on each response\n  - Root span and child spans for complex chains\n\nArize AI (cloud): enterprise version, real-time monitors for:\n  Drift: did input/output distribution change? (model update detection)\n  Guardrails: detect PII, toxicity, off-topic responses\n  User feedback: correlate ratings with traces\n```\n\n---\n\n## Production Guardrails\n\n```\nGUARDRAILS: checks that run before/after LLM calls to ensure safety and quality.\n\nINPUT guardrails:\n  - PII detection: don't send SSNs, credit cards to LLM API\n  - Prompt injection detection: flag suspicious inputs\n  - Topic restriction: 'is this on-topic for our use case?'\n  - Length limit: reject unusually long inputs\n\nOUTPUT guardrails:\n  - Toxicity detection: refuse to pass toxic responses to user\n  - Hallucination check: does response cite non-existent sources?\n  - Format validation: is it valid JSON if expected?\n  - Confidence check: does model express uncertainty? (flag for human review)\n\nTools: Guardrails AI, NVIDIA NeMo Guardrails, Llama Guard\n\nCost-effective guardrail pattern:\n  Fast cheap model (GPT-4o-mini or on-device) \u2192 classify input\n  If risky \u2192 block or route to human\n  If safe  \u2192 proceed to main model\n  Cost: tiny classifier call + main call (vs main call + post-hoc check)\n```\n\n---\n\n## Mind Map\n\n```\nLLMOPS\n|\n+-- TRACING\n|   +-- LangSmith: full trace per call\n|   +-- Arize Phoenix: open-source local\n|   +-- OpenTelemetry: OTel spans for LLM calls\n|\n+-- EVALUATION\n|   +-- Golden dataset (test suite)\n|   +-- LLM-as-judge\n|   +-- Automated metrics (exact match, regex)\n|\n+-- VERSIONING & A/B\n|   +-- Prompt versions in Git / LangSmith Hub\n|   +-- Traffic splitting by %, gradual rollout\n|   +-- Statistical significance before promoting\n|\n+-- COST\n    +-- Right-size model\n    +-- Semantic cache\n    +-- Batch API (50% discount)\n    +-- Context pruning + compression\n    +-- Track token usage per endpoint\n```\n\n---\n\n## References\n\n### Videos\n- **LangSmith Introduction** by LangChain: https://www.youtube.com/watch?v=tFXm5ijih98\n- **LLMOps Full Course** by DeepLearning.AI: https://www.deeplearning.ai/short-courses/llmops/\n\n### Articles\n- **Arize Phoenix docs**: https://docs.arize.com/phoenix\n- **LangSmith docs**: https://docs.smith.langchain.com/\n- **OpenAI Cost Calculator**: https://openai.com/api/pricing\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Allocation** \u2014 Token budgeting allocates the context window: system prompt, conversation history, retrieved context, and completion headroom must all fit.\n\n**Cicd** \u2014 LLM CI/CD pipelines gate deployments on regression evals: a new model version only goes live if benchmark scores stay above a threshold.\n\n**Compliance** \u2014 LLMOps compliance tracks data residency, PII redaction in logs, and model-card documentation for audit trails.\n\n**Evals** \u2014 Evals (evaluations) are automated test suites that score model outputs on correctness, safety, style, and latency for a frozen task set.\n\n**Ragas** \u2014 RAGAS is an open-source framework for evaluating RAG pipelines on faithfulness, answer relevancy, context recall, and context precision.\n\n**Rlhf** \u2014 Reinforcement Learning from Human Feedback (RLHF) fine-tunes a model using a reward model trained on human preference labels.\n\n**Statistics** \u2014 Key LLMOps stats: p50/p95/p99 latency, token throughput, cost-per-query, hallucination rate, and task-completion rate.",
   "questions": [
     {
       "id": "llops-q1",
@@ -271,93 +271,124 @@
       ]
     },
     {
-      "id": "llops-q16",
-      "type": "mcq",
-      "prompt": "What is 'evals as CI/CD' in LLMOps?",
-      "choices": [
-        "Running tests in containers",
-        "Running automatic evaluation suite as part of the deployment pipeline. Before any prompt change, model upgrade, or application update: run eval on golden dataset. Block deployment if score drops below threshold. Treat LLM quality like test coverage.",
-        "Continuous log collection",
-        "Caching strategy"
+      "id": "llmops-q21",
+      "type": "order",
+      "prompt": "Put these LLMOps pipeline stages in the correct order:",
+      "items": [
+        "Ship to production",
+        "Define eval harness with test cases",
+        "Fine-tune or prompt-engineer the model",
+        "Monitor p99 latency and hallucination rate in prod",
+        "Baseline the model on the eval harness"
       ],
-      "answerIndex": 1,
-      "explanation": "Traditional CI/CD: run unit/integration tests \u2192 block deploy on failure. LLM CI/CD: run eval suite (golden dataset) \u2192 block deploy if quality/accuracy drops >5% from baseline. Also: run eval after model provider updates. This prevents silent degradation from reaching users.",
+      "correctOrder": [
+        1,
+        4,
+        2,
+        0,
+        3
+      ],
+      "explanation": "Define evals first so you have an objective; baseline to know where you start; iterate model; deploy; then monitor live.",
       "tags": [
         "cicd",
-        "evals",
-        "deployment"
+        "evals"
       ]
     },
     {
-      "id": "llops-q17",
-      "type": "mcq",
-      "prompt": "Cost allocation per feature \u2014 why does it matter?",
-      "choices": [
-        "For accounting only",
-        "Track which product feature uses how many tokens. Feature A: $2/1000 users. Feature B: $50/1000 users. Stops surprise cost spikes, enables: kill expensive features, optimise high-cost features, charge users proportionally, compare ROI of each AI feature.",
-        "LLM costs are always low",
-        "Only relevant for large companies"
+      "id": "llmops-q22",
+      "type": "fillBlank",
+      "prompt": "The metric that measures how many true nearest neighbours appear in the top-k ANN results is called ___.",
+      "accepted": [
+        "recall@k",
+        "recall at k",
+        "recall"
       ],
-      "answerIndex": 1,
-      "explanation": "Without per-feature tracking: $10K LLM bill this month, no idea which feature caused growth. With tracking: Feature B jumped from $5K to $8K = investigate. Add LangSmith metadata tags per feature, or token counting middleware. Monthly cost \u00d7 feature = ROI calculation per AI feature.",
-      "tags": [
-        "cost",
-        "monitoring",
-        "allocation"
-      ]
-    },
-    {
-      "id": "llops-q18",
-      "type": "mcq",
-      "prompt": "What does the 'thumbs up/down' feedback loop enable in LLMOps?",
-      "choices": [
-        "Direct model fine-tuning",
-        "Collect human preference data on specific LLM responses. Enables: 1) Identify worst responses for manual review. 2) Build human-preference eval dataset. 3) Correlate with automatic metrics to validate evals. 4) Fine-tune with RLHF if enough data collected.",
-        "Billing adjustment",
-        "Only visual feedback"
-      ],
-      "answerIndex": 1,
-      "explanation": "User feedback is ground truth. Thumbs down on a specific response: investigate that trace in LangSmith. Find pattern: 'questions about returns always get downvotes' \u2192 improve that prompt. Aggregate thumbs: correlate with prompt version, model version, time of day. Fine-tuning: 1000+ preference pairs \u2192 RLHF/DPO fine-tune.",
-      "tags": [
-        "feedback",
-        "human-preference",
-        "rlhf"
-      ]
-    },
-    {
-      "id": "llops-q19",
-      "type": "mcq",
-      "prompt": "Token counting before sending \u2014 why should you implement this?",
-      "choices": [
-        "Pure curiosity",
-        "Prevent context window exceeded errors (request fails silently or truncates), predict cost before sending, trigger summarisation when history is too long, alert on unusually large requests (possible injection or abuse).",
-        "Required by all LLM APIs",
-        "Only for enterprise"
-      ],
-      "answerIndex": 1,
-      "explanation": "tiktoken (OpenAI tokeniser) counts tokens client-side before API call. Use: if total_tokens > 0.9 \u00d7 max_context \u2192 summarise history. if total_tokens > 100K \u2192 flag as unusual (possible injection). if daily_token_count > budget \u2192 alert ops. Prevents: 413 errors, runaway costs, silent context truncation.",
-      "tags": [
-        "tokens",
-        "cost",
-        "context-window"
-      ]
-    },
-    {
-      "id": "llops-q20",
-      "type": "mcq",
-      "prompt": "What is RAGAS and what does it measure?",
-      "choices": [
-        "A database optimization tool",
-        "Framework for evaluating RAG (Retrieval-Augmented Generation) pipelines. Metrics: faithfulness (is answer grounded in retrieved context?), answer relevance (does answer address the question?), context recall (did retrieval find relevant chunks?), context precision (are retrieved chunks relevant?).",
-        "A model architecture",
-        "A prompt engineering method"
-      ],
-      "answerIndex": 1,
-      "explanation": "RAGAS: RAG Assessment. Key metrics: Faithfulness = what fraction of answer claims are supported by retrieved context (hallucination detection). Answer relevance = does the answer address the question asked. Context recall = were all relevant docs retrieved? Use RAGAS in CI/CD to gate RAG system deployments.",
+      "explanation": "recall@k measures retrieval quality; target > 0.9 in production RAG systems.",
       "tags": [
         "ragas",
-        "rag",
-        "evaluation"
+        "statistics"
+      ]
+    },
+    {
+      "id": "llmops-q23",
+      "type": "match",
+      "prompt": "Match each LLMOps concern to its tool or technique:",
+      "left": [
+        "Token budget tracking",
+        "Output validation",
+        "Prompt regression testing",
+        "Cost per query monitoring"
+      ],
+      "right": [
+        "Eval harness with golden dataset",
+        "LangSmith / OpenTelemetry cost spans",
+        "JSON schema enforcement",
+        "Context-window allocation strategy"
+      ],
+      "pairs": [
+        [
+          0,
+          3
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "explanation": "Each concern has a specific mitigation: token budgets managed via allocation strategy, validation via schema, regression via evals, cost via tracing.",
+      "tags": [
+        "allocation",
+        "evals",
+        "statistics"
+      ]
+    },
+    {
+      "id": "llmops-q24",
+      "type": "multi",
+      "prompt": "Which of these are valid LLMOps practices? (Select all that apply)",
+      "choices": [
+        "Run evals before every model version change",
+        "Store raw PII in prompt logs for debugging",
+        "Use tail-based sampling to capture slow/error traces",
+        "Gate prod deployments on eval benchmark thresholds",
+        "Share one IAM role across all Lambda functions"
+      ],
+      "answerIndexes": [
+        0,
+        2,
+        3
+      ],
+      "explanation": "Running evals, tail-sampling traces, and gating deployments are best practices. Storing PII in logs is a compliance violation; sharing IAM roles is a security risk.",
+      "tags": [
+        "compliance",
+        "cicd",
+        "evals"
+      ]
+    },
+    {
+      "id": "llmops-q25",
+      "type": "codeOutput",
+      "prompt": "What does this OpenTelemetry span record?",
+      "code": "with tracer.start_as_current_span('llm.call') as span:\n    span.set_attribute('llm.tokens.prompt', 512)\n    span.set_attribute('llm.tokens.completion', 128)\n    span.set_attribute('llm.cost_usd', 0.0032)",
+      "choices": [
+        "An HTTP request span",
+        "An LLM call span with token counts and cost",
+        "A database query span",
+        "A background task span"
+      ],
+      "answerIndex": 1,
+      "explanation": "The span name 'llm.call' and attributes (prompt tokens, completion tokens, cost_usd) record a single LLM inference call for cost and usage tracking.",
+      "tags": [
+        "statistics",
+        "cicd"
       ]
     }
   ],
