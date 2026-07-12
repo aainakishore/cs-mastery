@@ -3,6 +3,7 @@ import { getTopicById } from '../content'
 import { useProgress } from '../state/ProgressContext'
 import { FlashcardDeck } from '../components/FlashcardDeck'
 import { Layout } from '../components/Layout'
+import { recordEngagementEvent } from '../lib/engagement'
 
 export function Flashcards() {
   const { id } = useParams<{ id: string }>()
@@ -27,6 +28,7 @@ export function Flashcards() {
             cards={topic.flashcards}
             onComplete={(results) => {
               results.forEach(({ cardId, score }) => updateFlashcard(cardId, score))
+              recordEngagementEvent({ type: 'flashcardsCompleted', topicId: topic.id })
               navigate(`/topic/${id}`)
             }}
           />

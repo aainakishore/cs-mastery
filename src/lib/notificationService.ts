@@ -56,7 +56,11 @@ export async function scheduleWeeklyVideoReminder(): Promise<void> {
   } catch { /* ignore */ }
 }
 
-export async function scheduleDailyStudyReminder(): Promise<void> {
+export async function scheduleDailyStudyReminder(options?: {
+  title?: string
+  body?: string
+  url?: string
+}): Promise<void> {
   if (!('serviceWorker' in navigator)) return
   const reg = await navigator.serviceWorker.ready
   const lastKey = 'csm:lastDailyReminder'
@@ -65,13 +69,13 @@ export async function scheduleDailyStudyReminder(): Promise<void> {
   if (last && Date.now() - Number(last) < dayMs) return
   localStorage.setItem(lastKey, String(Date.now()))
   try {
-    await reg.showNotification('🎯 CS Mastery Daily Goal', {
-      body: "You have cards due for review! Keep your streak alive. 5 minutes is enough.",
+    await reg.showNotification(options?.title ?? '🎯 CS Mastery Daily Goal', {
+      body: options?.body ?? 'You have cards due for review. Keep your streak alive with 5 minutes today.',
       icon: '/cs-mastery/icon-192.png',
       badge: '/cs-mastery/icon-192.png',
       tag: 'csm-daily',
       requireInteraction: false,
-      data: { url: '/cs-mastery/review' },
+      data: { url: `/cs-mastery${options?.url ?? '/review'}` },
     } as NotificationOptions)
   } catch { /* ignore */ }
 }

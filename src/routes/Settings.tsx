@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { Download, Upload, Trash2, Bell, Volume2, VolumeX, Sun, Moon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Download, Upload, Trash2, Bell, Volume2, VolumeX, Sun, Moon, Shield } from 'lucide-react'
 import { exportProgress, importProgress, resetProgress } from '../lib/sync'
 import { useProgress } from '../state/ProgressContext'
 import { Layout } from '../components/Layout'
@@ -11,11 +11,14 @@ import {
   sendAntiBoredomeNudge,
 } from '../lib/notificationService'
 import type { AppSettings } from '../content/schema'
+import { getLearnerTitle } from '../lib/progression'
+import { getAuditLog, clearAuditLog, type AuditEvent } from '../lib/security'
 
 export function Settings() {
-  const { xp, streak, topicProgress } = useProgress()
+  const { xp, streak, topicProgress, freezeTokens } = useProgress()
   const fileRef = useRef<HTMLInputElement>(null)
   const learnedCount = topicProgress.filter((p) => p.status === 'learned').length
+  const learner = getLearnerTitle(xp)
 
   const [settings, setLocalSettings] = useState<AppSettings>(() => getSettings())
   const [notifPermission, setNotifPermission] = useState<NotificationPermission>(() =>
@@ -79,12 +82,40 @@ export function Settings() {
     }
   }
 
+  // ── Security panel state ──────────────────────────────────────────────
+  const [auditLog, setAuditLog] = useState<AuditEvent[]>([])
+  const [allowPublicAI, setAllowPublicAI] = useState<boolean>(() => {
+    try { return localStorage.getItem('csm:allowPublicAIUrl') === '1' } catch { return false }
+  })
+
+  useEffect(() => {
+    setAuditLog(getAuditLog())
+    const id = setInterval(() => setAuditLog(getAuditLog()), 5000)
+    return () => clearInterval(id)
+  }, [])
+
+  const toggleAllowPublicAI = () => {
+    const next = !allowPublicAI
+    setAllowPublicAI(next)
+    try {
+      if (next) localStorage.setItem('csm:allowPublicAIUrl', '1')
+      else localStorage.removeItem('csm:allowPublicAIUrl')
+    } catch { /* ignore */ }
+  }
+
+  const handleClearAudit = () => {
+    if (confirm('Clear the security audit log?')) {
+      clearAuditLog()
+      setAuditLog([])
+    }
+  }
+
   return (
     <Layout title="Settings" back="/">
       <div className="w-full px-4 py-6 lg:px-8">
         <div className="max-w-2xl mx-auto space-y-6">
         {/* Stats */}
-        <div className="rounded-2xl p-5 grid grid-cols-3 gap-4 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+        <div className="rounded-2xl p-5 grid grid-cols-2 md:grid-cols-4 gap-4 text-center" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
           <div>
             <div className="text-2xl font-black text-indigo-300">{xp}</div>
             <div className="text-xs text-slate-400">Total XP</div>
@@ -97,6 +128,17 @@ export function Settings() {
             <div className="text-2xl font-black text-emerald-300">{learnedCount}</div>
             <div className="text-xs text-slate-400">Topics learned</div>
           </div>
+          <div>
+            <div className="text-2xl font-black text-cyan-300">{freezeTokens}</div>
+            <div className="text-xs text-slate-400">Freeze tokens</div>
+          </div>
+        </div>
+        <div className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <p className="text-xs uppercase tracking-wider font-bold text-violet-300">Learner identity</p>
+          <p className="text-lg font-black text-white mt-1">Level {learner.level} - {learner.title}</p>
+          <p className="text-xs text-slate-400 mt-1">
+            {learner.nextXp ? `${Math.max(0, learner.nextXp - xp)} XP to next title` : 'Maximum title reached'}
+          </p>
         </div>
 
         {/* Preferences */}
@@ -216,6 +258,60 @@ export function Settings() {
           </button>
         </div>
 
+        {/* Security */}
+        <div className="rounded-2xl p-5 space-y-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <div className="flex items-center gap-2">
+            <Shield size={16} className="text-emerald-400" />
+            <h3 className="font-bold text-slate-200">Security &amp; privacy</h3>
+          </div>
+          <ul className="text-xs text-slate-400 space-y-1">
+            <li>• Content Security Policy blocks external scripts.</li>
+            <li>• Markdown rendering disables raw HTML.</li>
+            <li>• Imports use checksum + key allow-list + size limits.</li>
+            <li>• AI tutor calls are rate-limited and stripped of injection prefixes.</li>
+            <li>• Local AI URL is restricted to loopback/LAN by default.</li>
+          </ul>
+
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-sm text-slate-200 font-medium">Allow public AI URL</div>
+              <div className="text-xs text-slate-500">Only enable when you trust the remote endpoint.</div>
+            </div>
+            <button
+              onClick={toggleAllowPublicAI}
+              className={`w-12 h-6 rounded-full transition-colors relative ${allowPublicAI ? 'bg-amber-600' : 'bg-slate-700'}`}
+            >
+              <div className={`w-5 h-5 rounded-full bg-white absolute top-0.5 transition-all ${allowPublicAI ? 'left-6' : 'left-0.5'}`} />
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-slate-700 bg-slate-900/60 p-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs uppercase tracking-wider font-bold text-slate-400">Audit log</p>
+              <button onClick={handleClearAudit} className="text-xs text-slate-500 hover:text-slate-300">Clear</button>
+            </div>
+            {auditLog.length === 0 ? (
+              <p className="mt-2 text-xs text-slate-500">No events recorded yet.</p>
+            ) : (
+              <ul className="mt-2 space-y-1 max-h-48 overflow-y-auto">
+                {auditLog.slice(0, 20).map((event, idx) => (
+                  <li key={idx} className="text-[11px] text-slate-300 flex justify-between gap-2">
+                    <span className="truncate">
+                      <span className={`mr-1 font-semibold ${
+                        event.kind.startsWith('security') ? 'text-rose-400'
+                        : event.kind.startsWith('ai.blocked') ? 'text-amber-400'
+                        : 'text-indigo-300'
+                      }`}>{event.kind}</span>
+                      <span className="text-slate-500">{event.detail ?? ''}</span>
+                    </span>
+                    <span className="text-slate-600 shrink-0">{new Date(event.at).toLocaleTimeString()}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
         {/* Danger zone */}
         <div className="bg-red-950/40 border border-red-800 rounded-2xl p-5 space-y-3">
           <h3 className="font-bold text-red-300">Danger zone</h3>
@@ -231,3 +327,4 @@ export function Settings() {
     </Layout>
   )
 }
+

@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { getTopicById } from '../content'
 import { useProgress } from '../state/ProgressContext'
 import { useHearts } from '../state/HeartsContext'
-import { scoreQuiz } from '../lib/scorer'
+import { scoreQuestion, scoreQuiz } from '../lib/scorer'
 import { QuizCard } from '../components/QuizCard'
 import { GuideView } from '../components/GuideView'
 import { Layout } from '../components/Layout'
@@ -15,8 +15,18 @@ import { getSettings } from '../lib/storage'
 import { topics } from '../content'
 import type { Question } from '../content/schema'
 import type { Achievement } from '../lib/achievements'
+import { recordEngagementEvent } from '../lib/engagement'
+import { addMistakeEntry } from '../lib/learning'
+import { recordLearningSession } from '../lib/learningAnalytics'
 
 const TIMED_SECONDS = 30
+
+interface MissedQuestionSummary {
+  question: string
+  correctAnswer: string
+  userAnswer: string
+  explanation: string
+}
 
 function sampleQuestions(questions: Question[], count: number, failedTags: string[] = []): Question[] {
   if (questions.length === 0) return []
@@ -28,6 +38,63 @@ function sampleQuestions(questions: Question[], count: number, failedTags: strin
   const shuffleFailed = [...failed].sort(() => Math.random() - 0.5)
   const shuffleRest = [...rest].sort(() => Math.random() - 0.5)
   return [...shuffleFailed, ...shuffleRest].slice(0, n)
+}
+
+function formatAnswer(question: Question, answer: unknown): string {
+  if (answer === null || typeof answer === 'undefined') return 'No answer'
+
+  switch (question.type) {
+    case 'mcq':
+    case 'codeOutput': {
+      const idx = typeof answer === 'number' ? answer : -1
+      return idx >= 0 && idx < question.choices.length ? question.choices[idx] : 'Invalid choice'
+    }
+    case 'multi': {
+      const selected = Array.isArray(answer) ? answer as number[] : []
+      const labels = selected
+        .filter((idx) => typeof idx === 'number' && idx >= 0 && idx < question.choices.length)
+        .map((idx) => question.choices[idx])
+      return labels.length > 0 ? labels.join(', ') : 'No options selected'
+    }
+    case 'order': {
+      const order = Array.isArray(answer) ? answer as number[] : []
+      const labels = order
+        .filter((idx) => typeof idx === 'number' && idx >= 0 && idx < question.items.length)
+        .map((idx) => question.items[idx])
+      return labels.length > 0 ? labels.join(' -> ') : 'No order provided'
+    }
+    case 'match': {
+      const pairs = Array.isArray(answer) ? answer as [number, number][] : []
+      const labels = pairs
+        .filter(([left, right]) => left >= 0 && left < question.left.length && right >= 0 && right < question.right.length)
+        .map(([left, right]) => `${question.left[left]} -> ${question.right[right]}`)
+      return labels.length > 0 ? labels.join('; ') : 'No matches provided'
+    }
+    case 'fillBlank':
+      return String(answer).trim() || 'No answer'
+    default:
+      return 'No answer'
+  }
+}
+
+function formatCorrectAnswer(question: Question): string {
+  switch (question.type) {
+    case 'mcq':
+    case 'codeOutput':
+      return question.choices[question.answerIndex]
+    case 'multi':
+      return question.answerIndexes.map((idx) => question.choices[idx]).join(', ')
+    case 'order':
+      return question.correctOrder.map((idx) => question.items[idx]).join(' -> ')
+    case 'match':
+      return question.pairs
+        .map(([left, right]) => `${question.left[left]} -> ${question.right[right]}`)
+        .join('; ')
+    case 'fillBlank':
+      return question.accepted.join(' / ')
+    default:
+      return 'Unknown'
+  }
 }
 
 export function Quiz() {
@@ -48,12 +115,19 @@ export function Quiz() {
   const [timeLeft, setTimeLeft] = useState(TIMED_SECONDS)
   const [newAchievement, setNewAchievement] = useState<Achievement | null>(null)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const sessionStartRef = useRef<number>(Date.now())
+  const firstCorrectAtSecRef = useRef<number | null>(null)
 
   const questions = useMemo(
     () => sampleQuestions(topic?.questions ?? [], 5, retryTags),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [topic?.id, retryTags.join(',')],
   )
+
+  useEffect(() => {
+    sessionStartRef.current = Date.now()
+    firstCorrectAtSecRef.current = null
+  }, [topic?.id, retryTags])
 
   // Timed mode countdown
   useEffect(() => {
@@ -133,6 +207,13 @@ export function Quiz() {
 
     const newAnswers = [...answers, answer]
     setAnswers(newAnswers)
+    const currentQuestion = questions[currentIdx]
+    if (firstCorrectAtSecRef.current === null) {
+      const currentResult = scoreQuestion(currentQuestion, answer)
+      if (currentResult.correct) {
+        firstCorrectAtSecRef.current = Math.round((Date.now() - sessionStartRef.current) / 1000)
+      }
+    }
 
     if (currentIdx + 1 < questions.length) {
       setCurrentIdx((i) => i + 1)
@@ -140,8 +221,48 @@ export function Quiz() {
     } else {
       const result = scoreQuiz(questions, newAnswers)
       recordQuizResult(topic.id, result.score, result.failedTags)
+      const tagRollup = new Map<string, { correct: number; total: number }>()
+      questions.forEach((question, idx) => {
+        const perQuestion = result.results[idx]
+        question.tags.forEach((tag) => {
+          const current = tagRollup.get(tag) ?? { correct: 0, total: 0 }
+          tagRollup.set(tag, {
+            correct: current.correct + (perQuestion.correct ? 1 : 0),
+            total: current.total + 1,
+          })
+        })
+      })
+      recordLearningSession({
+        kind: 'quiz',
+        timeToFirstCorrectSec: firstCorrectAtSecRef.current,
+        tags: [...tagRollup.entries()].map(([tag, stats]) => ({
+          tag,
+          correct: stats.correct,
+          total: stats.total,
+        })),
+      })
+      const missedQuestions: MissedQuestionSummary[] = result.results.flatMap((entry, idx) => {
+        if (entry.correct) return []
+        const question = questions[idx]
+        addMistakeEntry({
+          topicId: topic.id,
+          questionId: question.id,
+          questionPrompt: question.prompt,
+          userAnswer: formatAnswer(question, newAnswers[idx]),
+          correctAnswer: formatCorrectAnswer(question),
+          explanation: question.explanation,
+          tags: question.tags,
+        })
+        return [{
+          question: question.prompt,
+          correctAnswer: formatCorrectAnswer(question),
+          userAnswer: formatAnswer(question, newAnswers[idx]),
+          explanation: question.explanation,
+        }]
+      })
 
       if (result.passed) {
+        recordEngagementEvent({ type: 'quizCompleted', topicId: topic.id, passed: true })
         if (settings.sound) { playCoin(); setTimeout(playFanfare, 200) }
         haptic('heavy')
         const progress = getTopicProgress(topic.id)
@@ -167,12 +288,18 @@ export function Quiz() {
 
         navigate(`/result/${topic.id}`, { state: { passed: true, score: result.score } })
       } else {
+        recordEngagementEvent({ type: 'quizCompleted', topicId: topic.id, passed: false })
         if (settings.sound) playWrong()
         haptic('error')
         loseHeart()
         setLastFailedTags(result.failedTags)
         navigate(`/result/${topic.id}`, {
-          state: { passed: false, score: result.score, failedTags: result.failedTags },
+          state: {
+            passed: false,
+            score: result.score,
+            failedTags: result.failedTags,
+            missedQuestions,
+          },
         })
       }
     }

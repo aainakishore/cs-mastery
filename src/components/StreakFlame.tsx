@@ -3,7 +3,7 @@ import { Flame } from 'lucide-react'
 import { useProgress } from '../state/ProgressContext'
 
 export function StreakFlame() {
-  const { streak } = useProgress()
+  const { streak, freezeConsumedToday } = useProgress()
 
   return (
     <motion.div
@@ -15,6 +15,14 @@ export function StreakFlame() {
       <span className={`text-sm font-bold ${streak.count > 0 ? 'text-orange-300' : 'text-slate-500'}`}>
         {streak.count}
       </span>
+      {freezeConsumedToday && (
+        <span
+          className="rounded-full bg-cyan-900/50 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200"
+          title="A streak freeze protected your streak today"
+        >
+          ❄
+        </span>
+      )}
     </motion.div>
   )
 }

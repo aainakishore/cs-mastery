@@ -316,11 +316,27 @@ scripts/gen_system_design_batch2.py → (next: event-driven-architecture, micros
 | Animation | Framer Motion 12 |
 | Icons | Lucide React |
 | Markdown | react-markdown + remark-gfm |
+| Diagram rendering in guides | mermaid (from fenced ` ```mermaid ` blocks) |
 | PWA | vite-plugin-pwa + Workbox |
 | Storage | localStorage (small keys) + idb (IndexedDB) |
 | Testing | Vitest |
 
 All content is bundled as static JSON under `src/content/topics/`. No runtime LLM calls, ever.
+
+### Mermaid in topic guides
+
+Guides can now embed diagrams directly using fenced Mermaid blocks:
+
+```markdown
+```mermaid
+flowchart LR
+  A[Guide concept] --> B[Practice challenge]
+  B --> C[Quiz transfer]
+  C --> D[Project application]
+```
+```
+
+Supported examples include `flowchart`, `sequenceDiagram`, and `stateDiagram-v2`.
 
 ---
 

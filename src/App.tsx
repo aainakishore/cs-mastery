@@ -1,9 +1,11 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { useEffect, useRef, useState, Component, type ReactNode } from 'react'
 import { ProgressProvider, useProgress } from './state/ProgressContext'
 import { HeartsProvider } from './state/HeartsContext'
 import { BreakModal } from './components/BreakModal'
 import { AchievementToast } from './components/AchievementToast'
+import { RewardToast } from './components/RewardToast'
+import { RewardBurst } from './components/RewardBurst'
 import { Home } from './routes/Home'
 import { Topic } from './routes/Topic'
 import { Quiz } from './routes/Quiz'
@@ -15,10 +17,17 @@ import { Settings } from './routes/Settings'
 import { MindMapRoute } from './routes/MindMapRoute'
 import { Stats } from './routes/Stats'
 import { Practice } from './routes/Practice'
+import { SundayBoss } from './routes/SundayBoss'
+import { DailyMission } from './routes/DailyMission'
+import { Comeback } from './routes/Comeback'
+import { MistakeNotebook } from './routes/MistakeNotebook'
+import { WeaknessDrill } from './routes/WeaknessDrill'
 import { getSettings } from './lib/storage'
 import { getDueTopicIds } from './lib/scheduler'
 import type { Achievement } from './lib/achievements'
 import { requestPermission, scheduleNudges, scheduleDailyStudyReminder, scheduleWeeklyVideoReminder } from './lib/notificationService'
+import { getDailyQuestCompletion, setLastPath } from './lib/engagement'
+import { REWARD_EVENT_NAME, type RewardNotice } from './lib/rewards'
 
 const BREAK_INTERVAL_MS = 20 * 60 * 1000 // 20 minutes of VISIBLE use
 
@@ -58,8 +67,10 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: string |
 
 function AppShell() {
   const { grantStreakBoost, reviewSchedules, flashcardSchedules } = useProgress()
+  const location = useLocation()
   const [showBreak, setShowBreak] = useState(false)
   const [pendingAchievement, setPendingAchievement] = useState<Achievement | null>(null)
+  const [rewardNotice, setRewardNotice] = useState<RewardNotice | null>(null)
   const sessionStartRef = useRef<number | null>(null)
 
   // Apply saved theme on mount
@@ -70,11 +81,34 @@ function AppShell() {
 
   // Nudge notifications — request permission after 10s, then check every 30 min
   useEffect(() => {
+    const path = location.pathname
+    if (path.startsWith('/topic/') || path.startsWith('/quiz/') || path === '/review' || path.startsWith('/flashcards/')) {
+      setLastPath(path)
+    }
+  }, [location.pathname])
+
+  useEffect(() => {
+    const onReward = (event: Event) => {
+      const custom = event as CustomEvent<RewardNotice>
+      if (custom.detail) setRewardNotice(custom.detail)
+    }
+    window.addEventListener(REWARD_EVENT_NAME, onReward)
+    return () => window.removeEventListener(REWARD_EVENT_NAME, onReward)
+  }, [])
+
+  useEffect(() => {
     const initTimer = setTimeout(async () => {
       await requestPermission()
       scheduleNudges()
+      const daily = getDailyQuestCompletion()
+      const body = daily.nextQuest
+        ? `${daily.nextQuest.title}: ${daily.nextQuest.description}`
+        : 'You completed all daily quests. Do a quick review to extend your streak.'
       // Schedule SW-based notifications (work when app is closed, show on iPhone home screen)
-      scheduleDailyStudyReminder()
+      scheduleDailyStudyReminder({
+        body,
+        url: daily.nextQuest?.route ?? '/review',
+      })
       scheduleWeeklyVideoReminder()
     }, 10_000)
     const nudgeInterval = setInterval(scheduleNudges, 30 * 60 * 1000)
@@ -157,18 +191,25 @@ function AppShell() {
         />
       )}
       <AchievementToast achievement={pendingAchievement} onDone={() => setPendingAchievement(null)} />
+      <RewardToast reward={rewardNotice} onDone={() => setRewardNotice(null)} />
+      <RewardBurst reward={rewardNotice} onDone={() => setRewardNotice(null)} />
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/mission" element={<DailyMission />} />
+        <Route path="/comeback" element={<Comeback />} />
         <Route path="/topic/:id" element={<Topic />} />
         <Route path="/quiz/:id" element={<Quiz />} />
         <Route path="/result/:id" element={<Result />} />
         <Route path="/project/:id" element={<Project />} />
         <Route path="/review" element={<Review />} />
+        <Route path="/mistakes" element={<MistakeNotebook />} />
+        <Route path="/weakness-drill" element={<WeaknessDrill />} />
         <Route path="/flashcards/:id" element={<Flashcards />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/mindmap" element={<MindMapRoute />} />
         <Route path="/stats" element={<Stats />} />
         <Route path="/practice/:id" element={<Practice />} />
+        <Route path="/boss" element={<SundayBoss />} />
       </Routes>
     </>
   )

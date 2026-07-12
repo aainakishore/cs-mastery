@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { BookOpen, Brain, Layers, Terminal } from 'lucide-react'
 import { getTopicById } from '../content'
@@ -6,7 +7,10 @@ import { useHearts } from '../state/HeartsContext'
 import { GuideView } from '../components/GuideView'
 import { Layout } from '../components/Layout'
 import { TopicNotes } from '../components/TopicNotes'
+import { AITutor } from '../components/AITutor'
+import { TopicSnapshot } from '../components/TopicSnapshot'
 import { hasPractice } from '../content/practice'
+import { recordEngagementEvent } from '../lib/engagement'
 
 export function Topic() {
   const { id } = useParams<{ id: string }>()
@@ -28,6 +32,10 @@ export function Topic() {
   const readingTimeMatch = topic.guide.match(/~(\d+)\s*min/)
   const readingTime = readingTimeMatch ? parseInt(readingTimeMatch[1]) : null
 
+  useEffect(() => {
+    recordEngagementEvent({ type: 'topicVisited', topicId: topic.id })
+  }, [topic.id])
+
   return (
     <Layout title={topic.title} back="/">
       <div className="max-w-2xl mx-auto px-4 py-4 space-y-4">
@@ -43,6 +51,7 @@ export function Topic() {
           )}
         </div>
         <p className="text-slate-400 text-sm">{topic.summary}</p>
+        <TopicSnapshot topic={topic} />
         {hasGuide ? (
           <GuideView markdown={topic.guide} />
         ) : (
@@ -53,6 +62,7 @@ export function Topic() {
         )}
 
         <TopicNotes topicId={topic.id} />
+        <AITutor topicGuide={topic.guide} topicTitle={topic.title} />
       </div>
 
       {/* Sticky CTA bar */}

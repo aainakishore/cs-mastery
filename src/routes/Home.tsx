@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { topics, UNIT_LABELS, UNIT_DIFFICULTY, getTopicsByUnit } from '../content'
 import { useProgress } from '../state/ProgressContext'
@@ -7,6 +7,16 @@ import { DueTodayCard } from '../components/DueTodayCard'
 import { Layout } from '../components/Layout'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { Unit } from '../content/schema'
+import {
+  getDailyQuestCompletion,
+  getLastPath,
+  getWeeklyLeagueStatus,
+  getWeeklyChestStatus,
+} from '../lib/engagement'
+import { showRewardNotice } from '../lib/rewards'
+import { getLearnerTitle } from '../lib/progression'
+import { getTopMisconceptionsThisWeek } from '../lib/learning'
+import { getLearningAnalyticsSummary } from '../lib/learningAnalytics'
 
 // ── Colours ───────────────────────────────────────────────────────────────────
 const UNIT_COLORS: Record<number, string> = {
@@ -217,10 +227,41 @@ function SuggestionBanner({ recentUnit, onNavigate }: { recentUnit:number; onNav
   )
 }
 
+function findWeakSpotTopicId(
+  statuses: ReturnType<typeof useProgress>['topicProgress'],
+  getTopicProgress: ReturnType<typeof useProgress>['getTopicProgress'],
+): string | null {
+  const failedTagCount = new Map<string, number>()
+  for (const progress of statuses) {
+    for (const quiz of progress.quizHistory) {
+      for (const tag of quiz.failedTags) {
+        failedTagCount.set(tag, (failedTagCount.get(tag) ?? 0) + 1)
+      }
+    }
+  }
+
+  const topTags = [...failedTagCount.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([tag]) => tag)
+
+  for (const topic of topics) {
+    const status = getTopicProgress(topic.id).status
+    if (status === 'locked') continue
+    const hasWeakTag = topic.questions.some((question) =>
+      question.tags.some((tag) => topTags.includes(tag)),
+    )
+    if (hasWeakTag) return topic.id
+  }
+
+  const fallback = topics.find((topic) => getTopicProgress(topic.id).status !== 'locked')
+  return fallback?.id ?? null
+}
+
 // ── Main Home component ────────────────────────────────────────────────────────
 export function Home() {
   const navigate = useNavigate()
-  const { getTopicProgress } = useProgress()
+  const { getTopicProgress, topicProgress, freezeTokens, weeklyChestClaimedWeek, claimWeeklyChest, xp } = useProgress()
 
   // Default: first unit of each column open
   const [openUnits, setOpenUnits] = useState<Set<number>>(
@@ -241,9 +282,158 @@ export function Home() {
     .filter(t => getTopicProgress(t.id).status === 'learned')
     .sort((a, b) => b.order - a.order)[0]
 
+  const daily = getDailyQuestCompletion()
+  const weeklyLeague = getWeeklyLeagueStatus()
+  const weeklyChest = getWeeklyChestStatus(weeklyChestClaimedWeek)
+  const continuePath = getLastPath()
+  const learner = getLearnerTitle(xp)
+  const misconceptions = getTopMisconceptionsThisWeek(3)
+  const analytics = getLearningAnalyticsSummary(7)
+  const weakSpotTopicId = useMemo(
+    () => findWeakSpotTopicId(topicProgress, getTopicProgress),
+    [topicProgress, getTopicProgress],
+  )
+
   return (
     <Layout title="CS Mastery">
       <div className="w-full px-3 py-4 lg:px-6">
+
+        {/* Daily mission card */}
+        <div className="rounded-2xl p-4 mb-4" style={{ background: 'linear-gradient(135deg, #312e81 0%, #1e1b4b 100%)', border: '1px solid #6366f155' }}>
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-xs font-bold uppercase tracking-wider text-indigo-200">Daily Quest</p>
+            <p className="text-xs text-indigo-100">{daily.completed}/{daily.total}</p>
+          </div>
+          <p className="text-sm text-indigo-100 mb-3">
+            {daily.done ? 'All quests complete. Bonus review keeps your streak hot.' : 'Do these quick wins to build daily consistency.'}
+          </p>
+          <p className="mb-3 text-xs font-semibold text-violet-200">
+            Level {learner.level} - {learner.title}
+            {learner.nextXp ? ` - ${Math.max(0, learner.nextXp - xp)} XP to next title` : ' - Max title unlocked'}
+          </p>
+          <div className="space-y-2 mb-3">
+            {daily.quests.map((quest) => {
+              const complete = quest.count >= quest.target
+              return (
+                <div key={quest.id} className="flex items-center justify-between rounded-lg px-3 py-2" style={{ background: complete ? '#065f4666' : '#0f172a66' }}>
+                  <div>
+                    <p className="text-xs font-semibold text-white">{complete ? '✓ ' : ''}{quest.title}</p>
+                    <p className="text-[11px] text-slate-300">{quest.description}</p>
+                  </div>
+                  <span className="text-[11px] text-slate-300">{Math.min(quest.count, quest.target)}/{quest.target}</span>
+                </div>
+              )
+            })}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => navigate('/mission')}
+              className="bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-bold px-4 py-2 rounded-xl"
+            >
+              Start today (5 min)
+            </button>
+            {continuePath && (
+              <button
+                onClick={() => navigate(continuePath)}
+                className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold px-4 py-2 rounded-xl"
+              >
+                Continue where I left off
+              </button>
+            )}
+            {weakSpotTopicId && (
+              <button
+                onClick={() => navigate('/weakness-drill')}
+                className="bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold px-4 py-2 rounded-xl"
+              >
+                2-min weak drill
+              </button>
+            )}
+            <button
+              onClick={() => navigate('/mistakes')}
+              className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold px-4 py-2 rounded-xl"
+            >
+              Mistake notebook
+            </button>
+          </div>
+        </div>
+
+        {/* Weekly solo league */}
+        <div className="rounded-2xl p-4 mb-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+          <div className="flex items-center justify-between">
+            <p className="text-xs uppercase tracking-wider font-bold" style={{ color: 'var(--text-subtle)' }}>Weekly League</p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{weeklyLeague.points} pts</p>
+          </div>
+          <p className="text-lg font-black mt-1" style={{ color: 'var(--text-primary)' }}>{weeklyLeague.tier}</p>
+          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+            {weeklyLeague.nextTierAt
+              ? `${Math.max(0, weeklyLeague.nextTierAt - weeklyLeague.points)} pts to next tier`
+              : 'Top tier reached this week. Maintain momentum.'}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-cyan-900/40 px-2.5 py-1 text-xs font-semibold text-cyan-200">
+              ❄ Freeze tokens: {freezeTokens}
+            </span>
+            <button
+              onClick={() => {
+                const reward = claimWeeklyChest()
+                if (!reward) return
+                showRewardNotice({
+                  icon: '🎁',
+                  title: `${reward.rarity} Chest`,
+                  message: `+${reward.xp} XP${reward.freezeTokens > 0 ? ` and +${reward.freezeTokens} freeze token${reward.freezeTokens > 1 ? 's' : ''}` : ''}`,
+                })
+              }}
+              disabled={!weeklyChest.unlocked}
+              className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {weeklyChest.unlocked ? 'Open weekly chest' : 'Chest locked'}
+            </button>
+            <button
+              onClick={() => navigate('/boss')}
+              className="rounded-xl bg-violet-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-600"
+            >
+              Sunday Boss Challenge
+            </button>
+          </div>
+        </div>
+
+        {/* Learning insights */}
+        <div className="grid gap-3 mb-4 lg:grid-cols-2">
+          <div className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+            <p className="text-xs uppercase tracking-wider font-bold" style={{ color: 'var(--text-subtle)' }}>Top misconceptions (7d)</p>
+            {misconceptions.length === 0 ? (
+              <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
+                No repeated misconceptions yet. Keep quizzing to build targeted weak-tag insights.
+              </p>
+            ) : (
+              <div className="mt-2 space-y-2">
+                {misconceptions.map((item) => (
+                  <div key={item.tag} className="flex items-center justify-between rounded-lg bg-slate-900/50 px-3 py-2">
+                    <span className="text-xs text-slate-200">{item.tag}</span>
+                    <span className="text-xs font-semibold text-rose-300">{item.count} misses</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl p-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+            <p className="text-xs uppercase tracking-wider font-bold" style={{ color: 'var(--text-subtle)' }}>Short-session analytics</p>
+            <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
+              Time to first correct answer: {analytics.avgTimeToFirstCorrectSec ? `${analytics.avgTimeToFirstCorrectSec}s` : 'Not enough data yet'}
+            </p>
+            {analytics.correctionRateByTag.length > 0 && (
+              <div className="mt-2 space-y-1">
+                {analytics.correctionRateByTag.slice(0, 3).map((item) => (
+                  <div key={item.tag} className="flex items-center justify-between text-xs">
+                    <span className="text-slate-300">{item.tag}</span>
+                    <span className="text-amber-300">{Math.round(item.rate * 100)}% correct</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
 
         {/* Overall progress */}
         <div className="rounded-2xl p-4 mb-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>

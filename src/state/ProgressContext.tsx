@@ -21,20 +21,40 @@ import {
   getFlashcardSchedules,
   setFlashcardSchedules,
   setLastStudied,
+  getFreezeTokens,
+  setFreezeTokens,
+  getWeeklyChestClaimedWeek,
+  setWeeklyChestClaimedWeek,
+  getLastFreezeConsumedOn,
+  setLastFreezeConsumedOn,
 } from '../lib/storage'
 
 function resetNudgeTierOnStudy() {
   try { sessionStorage.removeItem('csm:nudgeTierFired') } catch { /* ignore */ }
 }
 import { topics } from '../content'
+import { getCurrentWeekKey, getWeeklyLeagueStatus } from '../lib/engagement'
+
+const DAY_MS = 24 * 60 * 60 * 1000
 
 interface ProgressState {
   topicProgress: TopicProgress[]
   xp: number
   streak: { count: number; lastDate: string }
+  freezeTokens: number
+  freezeConsumedToday: boolean
+  weeklyChestClaimedWeek: string | null
   reviewSchedules: Record<string, ReviewRecord>
   flashcardSchedules: Record<string, ReviewRecord>
   streakBoosted: boolean
+}
+
+type ChestRarity = 'Common' | 'Rare' | 'Epic' | 'Legendary'
+
+interface WeeklyChestReward {
+  rarity: ChestRarity
+  xp: number
+  freezeTokens: number
 }
 
 interface ProgressContextValue extends ProgressState {
@@ -43,8 +63,10 @@ interface ProgressContextValue extends ProgressState {
   markLearned: (topicId: string) => void
   recordQuizResult: (topicId: string, score: number, failedTags: string[]) => void
   markProjectComplete: (topicId: string, score: number) => void
-  updateReview: (topicId: string, score: number) => void
+  updateReview: (topicId: string, score: number, confidence?: number) => void
   updateFlashcard: (cardId: string, score: number) => void
+  grantBonusXP: (amount: number) => void
+  claimWeeklyChest: () => WeeklyChestReward | null
   grantStreakBoost: () => void
 }
 
@@ -61,58 +83,136 @@ function defaultProgress(topicId: string): TopicProgress {
 }
 
 function computeStatuses(progress: TopicProgress[]): TopicProgress[] {
-  const learnedSet = new Set(
-    progress.filter((p) => p.status === 'learned').map((p) => p.topicId),
-  )
-
   // Sort all topics globally by order
   const sorted = [...topics].sort((a, b) => a.order - b.order)
-
-  // Build per-unit sorted arrays
-  const unitGroups: Record<number, typeof topics> = {}
-  sorted.forEach((t) => {
-    if (!unitGroups[t.unit]) unitGroups[t.unit] = []
-    unitGroups[t.unit].push(t)
-  })
-  const units = Object.keys(unitGroups).map(Number).sort((a, b) => a - b)
-
-  // Last topic id per unit (must be learned to unlock next unit's first topic)
-  const lastOfUnit: Record<number, string> = {}
-  units.forEach((u) => {
-    const grp = unitGroups[u]
-    lastOfUnit[u] = grp[grp.length - 1].id
-  })
 
   return sorted.map((topic) => {
     const existing = progress.find((p) => p.topicId === topic.id) ?? defaultProgress(topic.id)
     if (existing.status === 'learned') return existing
 
-    const unitTopics = unitGroups[topic.unit] ?? []
-    const posInUnit = unitTopics.findIndex((t) => t.id === topic.id)
-    units.indexOf(topic.unit);
-    let available = false
-
-    if (posInUnit === 0) {
-      // First topic of EVERY unit is always available immediately
-      available = true
-    } else {
-      // Strictly sequential: previous topic in unit must be learned
-      const prevTopic = unitTopics[posInUnit - 1]
-      available = learnedSet.has(prevTopic.id)
-    }
-
-    return { ...existing, status: available ? 'available' : ('locked' as TopicStatus) }
+    // Materials are fully unlocked: everything can be studied in any order.
+    return { ...existing, status: 'available' as TopicStatus }
   })
+}
+
+function startOfDay(date: Date): Date {
+  const d = new Date(date)
+  d.setHours(0, 0, 0, 0)
+  return d
+}
+
+function todayKey(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+function reconcileStreakWithFreeze(
+  streak: { count: number; lastDate: string },
+  freezeTokens: number,
+): { streak: { count: number; lastDate: string }; freezeTokens: number; consumedFreeze: boolean } {
+  if (!streak.lastDate) return { streak, freezeTokens, consumedFreeze: false }
+
+  const last = new Date(streak.lastDate)
+  if (Number.isNaN(last.getTime())) {
+    return { streak: { count: 0, lastDate: '' }, freezeTokens, consumedFreeze: false }
+  }
+
+  const today = startOfDay(new Date())
+  const daysBetween = Math.floor((today.getTime() - startOfDay(last).getTime()) / DAY_MS)
+  if (daysBetween <= 1) return { streak, freezeTokens, consumedFreeze: false }
+
+  const missedDays = daysBetween - 1
+  if (freezeTokens >= missedDays) {
+    return {
+      streak: {
+        ...streak,
+        // Move streak anchor to yesterday so we do not consume repeatedly.
+        lastDate: new Date(today.getTime() - DAY_MS).toDateString(),
+      },
+      freezeTokens: freezeTokens - missedDays,
+      consumedFreeze: true,
+    }
+  }
+
+  return {
+    streak: { count: 0, lastDate: '' },
+    freezeTokens: 0,
+    consumedFreeze: freezeTokens > 0,
+  }
+}
+
+function advanceStreak(
+  streak: { count: number; lastDate: string },
+  freezeTokens: number,
+): {
+  streak: { count: number; lastDate: string }
+  freezeTokens: number
+  consumedFreeze: boolean
+  earnedFreeze: boolean
+} {
+  const reconciled = reconcileStreakWithFreeze(streak, freezeTokens)
+  const today = new Date().toDateString()
+  if (reconciled.streak.lastDate === today) {
+    return { ...reconciled, earnedFreeze: false }
+  }
+
+  const nextCount = reconciled.streak.lastDate ? reconciled.streak.count + 1 : 1
+  let nextTokens = reconciled.freezeTokens
+  let earnedFreeze = false
+  if (nextCount > 0 && nextCount % 5 === 0) {
+    nextTokens += 1
+    earnedFreeze = true
+  }
+
+  return {
+    streak: { count: nextCount, lastDate: today },
+    freezeTokens: nextTokens,
+    consumedFreeze: reconciled.consumedFreeze,
+    earnedFreeze,
+  }
+}
+
+function rollWeeklyChestReward(rand: number = Math.random()): WeeklyChestReward {
+  if (rand < 0.58) {
+    return { rarity: 'Common', xp: 35, freezeTokens: 0 }
+  }
+  if (rand < 0.84) {
+    return { rarity: 'Rare', xp: 60, freezeTokens: 1 }
+  }
+  if (rand < 0.97) {
+    return { rarity: 'Epic', xp: 90, freezeTokens: 2 }
+  }
+  return { rarity: 'Legendary', xp: 120, freezeTokens: 2 }
 }
 
 export function ProgressProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ProgressState>(() => {
     const raw = getProgress()
     const computed = computeStatuses(raw)
+    const rawStreak = getStreak()
+    const rawFreezeTokens = getFreezeTokens()
+    const lastFreezeConsumedOn = getLastFreezeConsumedOn()
+    const today = todayKey()
+    const reconciled = reconcileStreakWithFreeze(rawStreak, rawFreezeTokens)
+    if (
+      reconciled.streak.count !== rawStreak.count ||
+      reconciled.streak.lastDate !== rawStreak.lastDate
+    ) {
+      setStreak(reconciled.streak)
+    }
+    if (reconciled.freezeTokens !== rawFreezeTokens) {
+      setFreezeTokens(reconciled.freezeTokens)
+    }
+    if (reconciled.consumedFreeze && lastFreezeConsumedOn !== today) {
+      setLastFreezeConsumedOn(today)
+    }
+
     return {
       topicProgress: computed,
       xp: getXP(),
-      streak: getStreak(),
+      streak: reconciled.streak,
+      freezeTokens: reconciled.freezeTokens,
+      freezeConsumedToday: (reconciled.consumedFreeze && lastFreezeConsumedOn !== today) || lastFreezeConsumedOn === today,
+      weeklyChestClaimedWeek: getWeeklyChestClaimedWeek(),
       reviewSchedules: getReviewSchedules(),
       flashcardSchedules: getFlashcardSchedules(),
       streakBoosted: false,
@@ -123,6 +223,13 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     setProgress(next.topicProgress)
     setXP(next.xp)
     setStreak(next.streak)
+    setFreezeTokens(next.freezeTokens)
+    if (next.freezeConsumedToday) {
+      setLastFreezeConsumedOn(todayKey())
+    }
+    if (next.weeklyChestClaimedWeek) {
+      setWeeklyChestClaimedWeek(next.weeklyChestClaimedWeek)
+    }
     setReviewSchedules(next.reviewSchedules)
     setFlashcardSchedules(next.flashcardSchedules)
   }, [])
@@ -141,12 +248,6 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     [state.topicProgress],
   )
 
-  const tryIncrementStreak = (streak: { count: number; lastDate: string }) => {
-    const today = new Date().toDateString()
-    if (streak.lastDate === today) return streak
-    return { count: streak.count + 1, lastDate: today }
-  }
-
   const markLearned = useCallback(
     (topicId: string) => {
       setState((prev) => {
@@ -157,12 +258,14 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
         )
         const recomputed = computeStatuses(updated)
         const newReview = { ...prev.reviewSchedules, [topicId]: createDefaultReview() }
-        const newStreak = tryIncrementStreak(prev.streak)
+        const streakAdvance = advanceStreak(prev.streak, prev.freezeTokens)
         const next: ProgressState = {
           ...prev,
           topicProgress: recomputed,
           xp: prev.xp + 20,
-          streak: newStreak,
+          streak: streakAdvance.streak,
+          freezeTokens: streakAdvance.freezeTokens,
+          freezeConsumedToday: prev.freezeConsumedToday || streakAdvance.consumedFreeze,
           reviewSchedules: newReview,
         }
         save(next)
@@ -213,15 +316,67 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   )
 
   const updateReview = useCallback(
-    (topicId: string, score: number) => {
+    (topicId: string, score: number, confidence: number = 0.5) => {
       setState((prev) => {
         const existing =
           prev.reviewSchedules[topicId] ?? createDefaultReview()
-        const updated = updateSchedule(existing, score)
+        const updated = updateSchedule(existing, score, confidence)
         const newSchedules = { ...prev.reviewSchedules, [topicId]: updated }
-        const newStreak =
-          score >= 0.8 ? tryIncrementStreak(prev.streak) : prev.streak
-        const next = { ...prev, reviewSchedules: newSchedules, streak: newStreak }
+        const streakAdvance = score >= 0.8
+          ? advanceStreak(prev.streak, prev.freezeTokens)
+          : {
+            streak: prev.streak,
+            freezeTokens: prev.freezeTokens,
+            consumedFreeze: false,
+            earnedFreeze: false,
+          }
+        const next = {
+          ...prev,
+          reviewSchedules: newSchedules,
+          streak: streakAdvance.streak,
+          freezeTokens: streakAdvance.freezeTokens,
+          freezeConsumedToday: prev.freezeConsumedToday || streakAdvance.consumedFreeze,
+        }
+        save(next)
+        return next
+      })
+    },
+    [save],
+  )
+
+  const claimWeeklyChest = useCallback(() => {
+    let reward: WeeklyChestReward | null = null
+    setState((prev) => {
+      const weekKey = getCurrentWeekKey()
+      if (prev.weeklyChestClaimedWeek === weekKey) {
+        return prev
+      }
+
+      const league = getWeeklyLeagueStatus()
+      if (league.points < 120) {
+        return prev
+      }
+
+      reward = rollWeeklyChestReward()
+
+      const next: ProgressState = {
+        ...prev,
+        xp: prev.xp + reward.xp,
+        freezeTokens: prev.freezeTokens + reward.freezeTokens,
+        weeklyChestClaimedWeek: weekKey,
+      }
+      save(next)
+      return next
+    })
+    return reward
+  }, [save])
+
+  const grantBonusXP = useCallback(
+    (amount: number) => {
+      const safeAmount = Math.max(0, Math.round(amount))
+      if (safeAmount <= 0) return
+      setState((prev) => {
+        const next = { ...prev, xp: prev.xp + safeAmount }
         save(next)
         return next
       })
@@ -255,11 +410,15 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     const handler = () => {
       const raw = getProgress()
       const computed = computeStatuses(raw)
+      const consumedToday = getLastFreezeConsumedOn() === todayKey()
       setState((prev) => ({
         ...prev,
         topicProgress: computed,
         xp: getXP(),
         streak: getStreak(),
+        freezeTokens: getFreezeTokens(),
+        freezeConsumedToday: consumedToday,
+        weeklyChestClaimedWeek: getWeeklyChestClaimedWeek(),
         reviewSchedules: getReviewSchedules(),
         flashcardSchedules: getFlashcardSchedules(),
       }))
@@ -277,6 +436,8 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     markProjectComplete,
     updateReview,
     updateFlashcard,
+    grantBonusXP,
+    claimWeeklyChest,
     grantStreakBoost,
   }
 

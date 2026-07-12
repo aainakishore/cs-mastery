@@ -8,6 +8,7 @@ import { QuizCard } from '../components/QuizCard'
 import { FlashcardDeck } from '../components/FlashcardDeck'
 import { Layout } from '../components/Layout'
 import type { Question } from '../content/schema'
+import { recordEngagementEvent } from '../lib/engagement'
 
 type QueueItem =
   | { kind: 'topic'; topicId: string }
@@ -42,6 +43,7 @@ export function Review() {
   const [queueIdx, setQueueIdx] = useState(0)
   const [answers, setAnswers] = useState<unknown[]>([])
   const [questionIdx, setQuestionIdx] = useState(0)
+  const [pendingReview, setPendingReview] = useState<{ topicId: string; score: number } | null>(null)
 
   if (queue.length === 0) {
     return (
@@ -99,6 +101,10 @@ export function Review() {
             cards={dueCards}
             onComplete={(results) => {
               results.forEach(({ cardId, score }) => updateFlashcard(cardId, score))
+              recordEngagementEvent({ type: 'flashcardsCompleted', topicId: topic.id })
+              if (queueIdx + 1 >= queue.length) {
+                recordEngagementEvent({ type: 'reviewCompleted', topicId: topic.id })
+              }
               advance()
             }}
           />
@@ -123,9 +129,36 @@ export function Review() {
       setQuestionIdx((i) => i + 1)
     } else {
       const result = scoreQuiz(questions, newAnswers)
-      updateReview(topic.id, result.score)
+      setPendingReview({ topicId: topic.id, score: result.score })
+    }
+  }
+
+  if (pendingReview) {
+    const submitConfidence = (confidence: number) => {
+      updateReview(pendingReview.topicId, pendingReview.score, confidence)
+      if (queueIdx + 1 >= queue.length) {
+        recordEngagementEvent({ type: 'reviewCompleted', topicId: pendingReview.topicId })
+      }
+      setPendingReview(null)
       advance()
     }
+
+    return (
+      <Layout title={`Review — ${topic.title}`} back="/">
+        <div className="mx-auto max-w-xl space-y-4 px-4 py-8 text-center">
+          <div className="text-4xl">🧠</div>
+          <h2 className="text-2xl font-black text-white">How confident are you now?</h2>
+          <p className="text-sm text-slate-300">
+            This helps schedule the next review at the right time.
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            <button onClick={() => submitConfidence(0.35)} className="rounded-xl bg-red-700 py-3 text-xs font-bold text-white hover:bg-red-600">Low</button>
+            <button onClick={() => submitConfidence(0.6)} className="rounded-xl bg-amber-600 py-3 text-xs font-bold text-white hover:bg-amber-500">Medium</button>
+            <button onClick={() => submitConfidence(0.9)} className="rounded-xl bg-emerald-600 py-3 text-xs font-bold text-white hover:bg-emerald-500">High</button>
+          </div>
+        </div>
+      </Layout>
+    )
   }
 
   return (

@@ -127,3 +127,24 @@ export function setActiveMinutes(n: number): void {
   set('activeMinutes', n)
 }
 
+export function getFreezeTokens(): number {
+  return get<number>('freezeTokens') ?? 0
+}
+export function setFreezeTokens(n: number): void {
+  set('freezeTokens', Math.max(0, n))
+}
+
+export function getWeeklyChestClaimedWeek(): string | null {
+  return get<string>('weeklyChestClaimedWeek') ?? null
+}
+export function setWeeklyChestClaimedWeek(weekKey: string): void {
+  set('weeklyChestClaimedWeek', weekKey)
+}
+
+export function getLastFreezeConsumedOn(): string | null {
+  return get<string>('lastFreezeConsumedOn') ?? null
+}
+export function setLastFreezeConsumedOn(dayKey: string): void {
+  set('lastFreezeConsumedOn', dayKey)
+}
+
