@@ -7,7 +7,7 @@
   "prereqs": [
     "relational-databases"
   ],
-  "guide": "# SQL Advanced\n\n## Why Advanced SQL?\n\nBasic SQL (SELECT, WHERE, JOIN, GROUP BY) handles most queries.\nBut production databases run complex reporting, analytics, and hierarchical queries\nthat beginners solve with multiple queries + application code \u2014 when SQL itself\ncan do it in one optimised statement.\n\nAdvanced SQL = less code, less round-trips, better performance.\n\n---\n\n## CTEs \u2014 Common Table Expressions\n\n```sql\n-- CTE: a named temporary result set you can reference like a table\n-- Think of it as a named subquery at the top of your SQL statement\n\nWITH monthly_sales AS (\n  SELECT\n    DATE_TRUNC('month', order_date) AS month,\n    SUM(amount)                      AS total\n  FROM orders\n  GROUP BY 1\n),\nranked_months AS (\n  SELECT\n    month,\n    total,\n    RANK() OVER (ORDER BY total DESC) AS rank\n  FROM monthly_sales\n)\nSELECT * FROM ranked_months WHERE rank <= 3;\n-- Get top 3 revenue months\n\n-- CTE benefits:\n--   Readable: name each logical step\n--   Reusable: reference the same CTE multiple times\n--   Debuggable: test each CTE independently\n\n-- RECURSIVE CTE: self-referencing CTE for hierarchical data\nWITH RECURSIVE employee_tree AS (\n  -- Anchor: start with CEO (no manager)\n  SELECT id, name, manager_id, 0 AS level\n  FROM employees WHERE manager_id IS NULL\n\n  UNION ALL\n\n  -- Recursive: join employees to their managers\n  SELECT e.id, e.name, e.manager_id, et.level + 1\n  FROM employees e\n  JOIN employee_tree et ON e.manager_id = et.id\n)\nSELECT name, level FROM employee_tree ORDER BY level;\n-- Shows entire org chart with depth\n```\n\n---\n\n## Window Functions\n\n```\nWindow functions operate on a 'window' of rows related to the current row\nWITHOUT collapsing them (unlike GROUP BY which collapses rows into one).\n\nGROUP BY:   many rows \u2192 one row per group   (aggregates, loses detail)\nWindow fn:  every row kept + window computed value added beside it\n```\n\n```sql\nSELECT\n  salesperson,\n  region,\n  sales,\n  -- Rank within each region (restarts at 1 for each region)\n  RANK()        OVER (PARTITION BY region ORDER BY sales DESC) AS region_rank,\n  -- Row number (no ties)\n  ROW_NUMBER()  OVER (PARTITION BY region ORDER BY sales DESC) AS row_num,\n  -- Dense rank (no gaps: 1,2,2,3 not 1,2,2,4)\n  DENSE_RANK()  OVER (PARTITION BY region ORDER BY sales DESC) AS dense_rank,\n  -- Running total of sales within region\n  SUM(sales)    OVER (PARTITION BY region ORDER BY sales DESC\n                      ROWS UNBOUNDED PRECEDING)               AS running_total,\n  -- Previous row's sales value\n  LAG(sales, 1) OVER (PARTITION BY region ORDER BY sales DESC) AS prev_sales,\n  -- Next row's sales value\n  LEAD(sales, 1) OVER (PARTITION BY region ORDER BY sales DESC) AS next_sales\nFROM sales_data;\n\n-- Get only top earner per region:\nSELECT * FROM (\n  SELECT *,\n    RANK() OVER (PARTITION BY region ORDER BY sales DESC) AS rk\n  FROM sales_data\n) sub WHERE rk = 1;\n```\n\n```\nWindow function anatomy:\n\n  FUNCTION_NAME(expression)\n  OVER (\n    PARTITION BY column   -- like GROUP BY but doesn't collapse rows\n    ORDER BY column       -- sort order for window frame\n    ROWS/RANGE BETWEEN    -- how many rows back/forward to include\n  )\n\nCommon window functions:\n  ROW_NUMBER()  : unique sequential number (no ties)\n  RANK()        : rank with gaps on ties (1,2,2,4)\n  DENSE_RANK()  : rank without gaps (1,2,2,3)\n  LAG(col, n)   : value of col n rows before current\n  LEAD(col, n)  : value of col n rows after current\n  SUM/AVG/COUNT : running aggregate over window\n  FIRST_VALUE() : first value in window\n  LAST_VALUE()  : last value in window\n```\n\n---\n\n## EXPLAIN and Query Optimisation\n\n```sql\n-- Always EXPLAIN before trusting a slow query\nEXPLAIN SELECT * FROM orders WHERE user_id = 42;\n\n-- PostgreSQL: use EXPLAIN ANALYZE for actual run times\nEXPLAIN ANALYZE SELECT * FROM orders WHERE user_id = 42;\n\n-- Output to look for:\n--  Seq Scan   = full table scan (BAD for large tables if selective)\n--  Index Scan = using an index (GOOD)\n--  Nested Loop, Hash Join, Merge Join = different join strategies\n--  rows=1 (estimate) vs actual rows=100 \u2192 bad statistics (run ANALYZE)\n\nExample EXPLAIN output (PostgreSQL):\n  Index Scan using orders_user_id_idx on orders\n    (cost=0.43..8.45 rows=1 width=128)\n    (actual time=0.026..0.027 rows=1 loops=1)\n    Index Cond: (user_id = 42)\n  Planning Time: 0.1 ms\n  Execution Time: 0.05 ms\n```\n\n```sql\n-- Index design:\n-- Create index for high-cardinality WHERE and JOIN columns\nCREATE INDEX idx_orders_user_id ON orders(user_id);\nCREATE INDEX idx_orders_created_at ON orders(created_at DESC);\n\n-- Composite index: column ORDER matters!\n-- Query: WHERE status = 'shipped' AND created_at > '2024-01-01'\n-- Index: (status, created_at) is better than (created_at, status)\n-- because status is equality (more selective filter first)\nCREATE INDEX idx_orders_status_date ON orders(status, created_at);\n\n-- Covering index: index contains all columns query needs\n-- No heap lookup needed \u2014 index IS the answer\nCREATE INDEX idx_orders_covering ON orders(user_id) INCLUDE (amount, status);\n-- SELECT amount, status FROM orders WHERE user_id=42\n-- Never touches the actual table rows!\n```\n\n---\n\n## Transactions and Isolation Levels\n\n```sql\nBEGIN;\n  UPDATE accounts SET balance = balance - 100 WHERE id = 1;\n  UPDATE accounts SET balance = balance + 100 WHERE id = 2;\n  -- Both or neither \u2014 ACID guarantees\nCOMMIT;  -- or ROLLBACK;\n\n-- ISOLATION LEVELS (PostgreSQL):\nSET TRANSACTION ISOLATION LEVEL READ COMMITTED;  -- default\n-- READ UNCOMMITTED: see uncommitted changes (dirty reads) \u2014 not used\n-- READ COMMITTED:   see only committed data. Default in PostgreSQL.\n-- REPEATABLE READ:  same query returns same rows within transaction\n-- SERIALIZABLE:     transactions behave as if run one at a time\n\n-- PHANTOM READS: a new row that matches your WHERE appears mid-transaction\n-- Transaction 1: SELECT COUNT(*) FROM orders WHERE amount > 1000 \u2192 5\n-- Transaction 2: INSERT order with amount=1500, COMMIT\n-- Transaction 1: SELECT COUNT(*) FROM orders WHERE amount > 1000 \u2192 6 (phantom!)\n-- Fix: use SERIALIZABLE isolation level\n```\n\n---\n\n## N+1 Problem and Lateral Joins\n\n```sql\n-- N+1: load 100 users, then for each user load their orders\n-- = 1 query + 100 queries = 101 DB round trips (TERRIBLE)\n\n-- Fix: eager load with JOIN\nSELECT u.id, u.name, o.id AS order_id, o.amount\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE u.id IN (1,2,3,...100);\n-- 1 query, returns all data\n\n-- LATERAL JOIN: like a correlated subquery that can reference outer table\n-- Get 3 most recent orders per user:\nSELECT u.name, recent.amount\nFROM users u\nCROSS JOIN LATERAL (\n  SELECT amount FROM orders\n  WHERE user_id = u.id\n  ORDER BY created_at DESC\n  LIMIT 3\n) AS recent;\n```\n\n---\n\n## Mind Map\n\n```\nSQL ADVANCED\n|\n+-- CTEs\n|   +-- WITH name AS (query) SELECT ... FROM name\n|   +-- Multiple CTEs chained\n|   +-- RECURSIVE CTE for trees/hierarchies\n|\n+-- WINDOW FUNCTIONS\n|   +-- OVER (PARTITION BY ... ORDER BY ...)\n|   +-- RANK / ROW_NUMBER / DENSE_RANK\n|   +-- LAG / LEAD (prev/next row)\n|   +-- Running SUM / AVG\n|\n+-- EXPLAIN / OPTIMISATION\n|   +-- Seq Scan = no index (investigate)\n|   +-- Index Scan = good\n|   +-- Create indexes on WHERE / JOIN columns\n|   +-- Composite index column order matters\n|\n+-- TRANSACTIONS\n    +-- BEGIN / COMMIT / ROLLBACK\n    +-- Isolation levels\n    +-- Phantom reads \u2192 SERIALIZABLE\n```\n\n---\n\n## References\n\n### Videos\n- **SQL Window Functions Tutorial** by techTFQ:\n  https://www.youtube.com/watch?v=Ww71knvhQ-s\n- **Advanced SQL** by Fireship:\n  https://www.youtube.com/watch?v=zsjvFFKOm3c\n\n### Practice\n- **Mode SQL Tutorial**: https://mode.com/sql-tutorial/sql-window-functions/\n- **LeetCode SQL**: https://leetcode.com/study-plan/sql/ \u2014 50 practical SQL problems\n- **pgexercises**: https://pgexercises.com \u2014 PostgreSQL exercises from beginner to advanced\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Ranking** \u2014 Window functions like `RANK()`, `DENSE_RANK()`, and `ROW_NUMBER()` assign ordinal positions within a partition without collapsing rows.",
+  "guide": "# SQL Advanced\n\n## Why Advanced SQL?\n\nBasic SQL (SELECT, WHERE, JOIN, GROUP BY) handles most queries.\nBut production databases run complex reporting, analytics, and hierarchical queries\nthat beginners solve with multiple queries + application code — when SQL itself\ncan do it in one optimised statement.\n\nAdvanced SQL = less code, less round-trips, better performance.\n\n---\n\n## CTEs — Common Table Expressions\n\n```sql\n-- CTE: a named temporary result set you can reference like a table\n-- Think of it as a named subquery at the top of your SQL statement\n\nWITH monthly_sales AS (\n  SELECT\n    DATE_TRUNC('month', order_date) AS month,\n    SUM(amount)                      AS total\n  FROM orders\n  GROUP BY 1\n),\nranked_months AS (\n  SELECT\n    month,\n    total,\n    RANK() OVER (ORDER BY total DESC) AS rank\n  FROM monthly_sales\n)\nSELECT * FROM ranked_months WHERE rank <= 3;\n-- Get top 3 revenue months\n\n-- CTE benefits:\n--   Readable: name each logical step\n--   Reusable: reference the same CTE multiple times\n--   Debuggable: test each CTE independently\n\n-- RECURSIVE CTE: self-referencing CTE for hierarchical data\nWITH RECURSIVE employee_tree AS (\n  -- Anchor: start with CEO (no manager)\n  SELECT id, name, manager_id, 0 AS level\n  FROM employees WHERE manager_id IS NULL\n\n  UNION ALL\n\n  -- Recursive: join employees to their managers\n  SELECT e.id, e.name, e.manager_id, et.level + 1\n  FROM employees e\n  JOIN employee_tree et ON e.manager_id = et.id\n)\nSELECT name, level FROM employee_tree ORDER BY level;\n-- Shows entire org chart with depth\n```\n\n---\n\n## Window Functions\n\n```\nWindow functions operate on a 'window' of rows related to the current row\nWITHOUT collapsing them (unlike GROUP BY which collapses rows into one).\n\nGROUP BY:   many rows → one row per group   (aggregates, loses detail)\nWindow fn:  every row kept + window computed value added beside it\n```\n\n```sql\nSELECT\n  salesperson,\n  region,\n  sales,\n  -- Rank within each region (restarts at 1 for each region)\n  RANK()        OVER (PARTITION BY region ORDER BY sales DESC) AS region_rank,\n  -- Row number (no ties)\n  ROW_NUMBER()  OVER (PARTITION BY region ORDER BY sales DESC) AS row_num,\n  -- Dense rank (no gaps: 1,2,2,3 not 1,2,2,4)\n  DENSE_RANK()  OVER (PARTITION BY region ORDER BY sales DESC) AS dense_rank,\n  -- Running total of sales within region\n  SUM(sales)    OVER (PARTITION BY region ORDER BY sales DESC\n                      ROWS UNBOUNDED PRECEDING)               AS running_total,\n  -- Previous row's sales value\n  LAG(sales, 1) OVER (PARTITION BY region ORDER BY sales DESC) AS prev_sales,\n  -- Next row's sales value\n  LEAD(sales, 1) OVER (PARTITION BY region ORDER BY sales DESC) AS next_sales\nFROM sales_data;\n\n-- Get only top earner per region:\nSELECT * FROM (\n  SELECT *,\n    RANK() OVER (PARTITION BY region ORDER BY sales DESC) AS rk\n  FROM sales_data\n) sub WHERE rk = 1;\n```\n\n```\nWindow function anatomy:\n\n  FUNCTION_NAME(expression)\n  OVER (\n    PARTITION BY column   -- like GROUP BY but doesn't collapse rows\n    ORDER BY column       -- sort order for window frame\n    ROWS/RANGE BETWEEN    -- how many rows back/forward to include\n  )\n\nCommon window functions:\n  ROW_NUMBER()  : unique sequential number (no ties)\n  RANK()        : rank with gaps on ties (1,2,2,4)\n  DENSE_RANK()  : rank without gaps (1,2,2,3)\n  LAG(col, n)   : value of col n rows before current\n  LEAD(col, n)  : value of col n rows after current\n  SUM/AVG/COUNT : running aggregate over window\n  FIRST_VALUE() : first value in window\n  LAST_VALUE()  : last value in window\n```\n\n---\n\n## EXPLAIN and Query Optimisation\n\n```sql\n-- Always EXPLAIN before trusting a slow query\nEXPLAIN SELECT * FROM orders WHERE user_id = 42;\n\n-- PostgreSQL: use EXPLAIN ANALYZE for actual run times\nEXPLAIN ANALYZE SELECT * FROM orders WHERE user_id = 42;\n\n-- Output to look for:\n--  Seq Scan   = full table scan (BAD for large tables if selective)\n--  Index Scan = using an index (GOOD)\n--  Nested Loop, Hash Join, Merge Join = different join strategies\n--  rows=1 (estimate) vs actual rows=100 → bad statistics (run ANALYZE)\n\nExample EXPLAIN output (PostgreSQL):\n  Index Scan using orders_user_id_idx on orders\n    (cost=0.43..8.45 rows=1 width=128)\n    (actual time=0.026..0.027 rows=1 loops=1)\n    Index Cond: (user_id = 42)\n  Planning Time: 0.1 ms\n  Execution Time: 0.05 ms\n```\n\n```sql\n-- Index design:\n-- Create index for high-cardinality WHERE and JOIN columns\nCREATE INDEX idx_orders_user_id ON orders(user_id);\nCREATE INDEX idx_orders_created_at ON orders(created_at DESC);\n\n-- Composite index: column ORDER matters!\n-- Query: WHERE status = 'shipped' AND created_at > '2024-01-01'\n-- Index: (status, created_at) is better than (created_at, status)\n-- because status is equality (more selective filter first)\nCREATE INDEX idx_orders_status_date ON orders(status, created_at);\n\n-- Covering index: index contains all columns query needs\n-- No heap lookup needed — index IS the answer\nCREATE INDEX idx_orders_covering ON orders(user_id) INCLUDE (amount, status);\n-- SELECT amount, status FROM orders WHERE user_id=42\n-- Never touches the actual table rows!\n```\n\n---\n\n## Transactions and Isolation Levels\n\n```sql\nBEGIN;\n  UPDATE accounts SET balance = balance - 100 WHERE id = 1;\n  UPDATE accounts SET balance = balance + 100 WHERE id = 2;\n  -- Both or neither — ACID guarantees\nCOMMIT;  -- or ROLLBACK;\n\n-- ISOLATION LEVELS (PostgreSQL):\nSET TRANSACTION ISOLATION LEVEL READ COMMITTED;  -- default\n-- READ UNCOMMITTED: see uncommitted changes (dirty reads) — not used\n-- READ COMMITTED:   see only committed data. Default in PostgreSQL.\n-- REPEATABLE READ:  same query returns same rows within transaction\n-- SERIALIZABLE:     transactions behave as if run one at a time\n\n-- PHANTOM READS: a new row that matches your WHERE appears mid-transaction\n-- Transaction 1: SELECT COUNT(*) FROM orders WHERE amount > 1000 → 5\n-- Transaction 2: INSERT order with amount=1500, COMMIT\n-- Transaction 1: SELECT COUNT(*) FROM orders WHERE amount > 1000 → 6 (phantom!)\n-- Fix: use SERIALIZABLE isolation level\n```\n\n---\n\n## N+1 Problem and Lateral Joins\n\n```sql\n-- N+1: load 100 users, then for each user load their orders\n-- = 1 query + 100 queries = 101 DB round trips (TERRIBLE)\n\n-- Fix: eager load with JOIN\nSELECT u.id, u.name, o.id AS order_id, o.amount\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE u.id IN (1,2,3,...100);\n-- 1 query, returns all data\n\n-- LATERAL JOIN: like a correlated subquery that can reference outer table\n-- Get 3 most recent orders per user:\nSELECT u.name, recent.amount\nFROM users u\nCROSS JOIN LATERAL (\n  SELECT amount FROM orders\n  WHERE user_id = u.id\n  ORDER BY created_at DESC\n  LIMIT 3\n) AS recent;\n```\n\n---\n\n## Mind Map\n\n```\nSQL ADVANCED\n|\n+-- CTEs\n|   +-- WITH name AS (query) SELECT ... FROM name\n|   +-- Multiple CTEs chained\n|   +-- RECURSIVE CTE for trees/hierarchies\n|\n+-- WINDOW FUNCTIONS\n|   +-- OVER (PARTITION BY ... ORDER BY ...)\n|   +-- RANK / ROW_NUMBER / DENSE_RANK\n|   +-- LAG / LEAD (prev/next row)\n|   +-- Running SUM / AVG\n|\n+-- EXPLAIN / OPTIMISATION\n|   +-- Seq Scan = no index (investigate)\n|   +-- Index Scan = good\n|   +-- Create indexes on WHERE / JOIN columns\n|   +-- Composite index column order matters\n|\n+-- TRANSACTIONS\n    +-- BEGIN / COMMIT / ROLLBACK\n    +-- Isolation levels\n    +-- Phantom reads → SERIALIZABLE\n```\n\n---\n\n## References\n\n### Videos\n- **SQL Window Functions Tutorial** by techTFQ:\n  https://www.youtube.com/watch?v=Ww71knvhQ-s\n- **Advanced SQL** by Fireship:\n  https://www.youtube.com/watch?v=zsjvFFKOm3c\n\n### Practice\n- **Mode SQL Tutorial**: https://mode.com/sql-tutorial/sql-window-functions/\n- **LeetCode SQL**: https://leetcode.com/study-plan/sql/ — 50 practical SQL problems\n- **pgexercises**: https://pgexercises.com — PostgreSQL exercises from beginner to advanced\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Ranking** — Window functions like `RANK()`, `DENSE_RANK()`, and `ROW_NUMBER()` assign ordinal positions within a partition without collapsing rows.",
   "questions": [
     {
       "id": "sqladv-q1",
@@ -15,7 +15,7 @@
       "prompt": "What is a CTE and how is it different from a subquery?",
       "choices": [
         "CTE is faster than a subquery",
-        "CTE (WITH clause) is a named temporary result set \u2014 more readable, can be referenced multiple times, supports recursion. Subquery is embedded inline. Both often optimised similarly.",
+        "CTE (WITH clause) is a named temporary result set — more readable, can be referenced multiple times, supports recursion. Subquery is embedded inline. Both often optimised similarly.",
         "CTE is stored permanently",
         "CTE must return one row"
       ],
@@ -32,7 +32,7 @@
       "prompt": "What makes a RECURSIVE CTE different from a regular CTE?",
       "choices": [
         "Faster performance",
-        "It references itself \u2014 has an anchor member (base case) + recursive member (joins back to CTE). Used for hierarchical data: org charts, file systems, bill of materials.",
+        "It references itself — has an anchor member (base case) + recursive member (joins back to CTE). Used for hierarchical data: org charts, file systems, bill of materials.",
         "It runs in parallel",
         "Recursive CTEs use cursors"
       ],
@@ -46,15 +46,15 @@
     {
       "id": "sqladv-q3",
       "type": "mcq",
-      "prompt": "Window function vs GROUP BY \u2014 key difference?",
+      "prompt": "Window function vs GROUP BY — key difference?",
       "choices": [
         "Window functions are faster",
-        "GROUP BY collapses many rows into one per group (loses individual row detail). Window functions add a computed column to EVERY row without collapsing \u2014 all original rows preserved.",
+        "GROUP BY collapses many rows into one per group (loses individual row detail). Window functions add a computed column to EVERY row without collapsing — all original rows preserved.",
         "GROUP BY is deprecated",
         "They are identical"
       ],
       "answerIndex": 1,
-      "explanation": "GROUP BY: 100 rows \u2192 5 groups \u2192 5 result rows. Window: 100 rows \u2192 still 100 rows, each with an extra column like rank_within_group. This lets you answer 'show me all employees AND their rank within their department' in one query.",
+      "explanation": "GROUP BY: 100 rows → 5 groups → 5 result rows. Window: 100 rows → still 100 rows, each with an extra column like rank_within_group. This lets you answer 'show me all employees AND their rank within their department' in one query.",
       "tags": [
         "window-functions",
         "group-by"
@@ -80,10 +80,10 @@
     {
       "id": "sqladv-q5",
       "type": "mcq",
-      "prompt": "LAG(sales, 1) OVER (ORDER BY month) \u2014 what does this compute?",
+      "prompt": "LAG(sales, 1) OVER (ORDER BY month) — what does this compute?",
       "choices": [
         "Next month's sales",
-        "Previous month's sales \u2014 the value of the sales column from 1 row before the current row in the window order",
+        "Previous month's sales — the value of the sales column from 1 row before the current row in the window order",
         "Rolling average",
         "Percent change"
       ],
@@ -100,7 +100,7 @@
       "prompt": "EXPLAIN shows 'Seq Scan' on a large table. What does this mean?",
       "choices": [
         "The query is optimised",
-        "PostgreSQL is reading every row in the table linearly \u2014 no index is being used. For a 10M row table this could mean millions of disk reads instead of a targeted index lookup.",
+        "PostgreSQL is reading every row in the table linearly — no index is being used. For a 10M row table this could mean millions of disk reads instead of a targeted index lookup.",
         "Sequential is always fast",
         "Seq Scan means the table is sorted"
       ],
@@ -135,7 +135,7 @@
       "prompt": "What is the N+1 query problem?",
       "choices": [
         "A query with N joins",
-        "Load a list of N records, then for EACH record make a separate query to load related data \u2014 results in 1+N database round trips instead of 1",
+        "Load a list of N records, then for EACH record make a separate query to load related data — results in 1+N database round trips instead of 1",
         "A table with N+1 columns",
         "Recursive query depth"
       ],
@@ -153,7 +153,7 @@
       "prompt": "What does PARTITION BY do in a window function?",
       "choices": [
         "Splits the table into physical partitions",
-        "Divides rows into groups for the window function to operate on independently \u2014 like GROUP BY but rows aren't collapsed. RANK() OVER (PARTITION BY dept ORDER BY salary) ranks within each department.",
+        "Divides rows into groups for the window function to operate on independently — like GROUP BY but rows aren't collapsed. RANK() OVER (PARTITION BY dept ORDER BY salary) ranks within each department.",
         "Partitions the disk",
         "Creates a new table"
       ],
@@ -170,7 +170,7 @@
       "prompt": "EXPLAIN ANALYZE shows estimated rows=1 but actual rows=10000. What is the problem?",
       "choices": [
         "Query is wrong",
-        "Table statistics are stale \u2014 PostgreSQL estimated 1 row but found 10000 at runtime. This causes the planner to choose a suboptimal execution plan. Fix: ANALYZE tablename to refresh statistics.",
+        "Table statistics are stale — PostgreSQL estimated 1 row but found 10000 at runtime. This causes the planner to choose a suboptimal execution plan. Fix: ANALYZE tablename to refresh statistics.",
         "Index is missing",
         "The query timeout"
       ],
@@ -188,7 +188,7 @@
       "prompt": "What does a COVERING INDEX eliminate?",
       "choices": [
         "Need for ORDER BY",
-        "Heap lookup \u2014 all columns the query needs are in the index itself, so PostgreSQL never reads the actual table rows. Makes the query purely index-based.",
+        "Heap lookup — all columns the query needs are in the index itself, so PostgreSQL never reads the actual table rows. Makes the query purely index-based.",
         "Need for WHERE clause",
         "UPDATE operations"
       ],
@@ -202,10 +202,10 @@
     {
       "id": "sqladv-q12",
       "type": "mcq",
-      "prompt": "READ COMMITTED vs REPEATABLE READ isolation level \u2014 key difference?",
+      "prompt": "READ COMMITTED vs REPEATABLE READ isolation level — key difference?",
       "choices": [
         "Speed",
-        "READ COMMITTED: each statement sees latest committed data (non-repeatable reads possible). REPEATABLE READ: a transaction sees the same snapshot of data throughout \u2014 same query returns same rows even if others commit between reads.",
+        "READ COMMITTED: each statement sees latest committed data (non-repeatable reads possible). REPEATABLE READ: a transaction sees the same snapshot of data throughout — same query returns same rows even if others commit between reads.",
         "REPEATABLE READ prevents phantom reads in PostgreSQL",
         "READ COMMITTED is deprecated"
       ],
@@ -243,7 +243,7 @@
       "prompt": "How does LATERAL JOIN differ from a regular JOIN?",
       "choices": [
         "LATERAL runs in parallel",
-        "LATERAL subquery can reference columns from the outer table (left side) \u2014 enables per-row subqueries. e.g., for each user, get their last 3 orders (can't do this with regular JOIN without complex window function).",
+        "LATERAL subquery can reference columns from the outer table (left side) — enables per-row subqueries. e.g., for each user, get their last 3 orders (can't do this with regular JOIN without complex window function).",
         "LATERAL is deprecated",
         "Same as CROSS JOIN"
       ],
@@ -260,12 +260,12 @@
       "prompt": "UNION vs UNION ALL in SQL:",
       "choices": [
         "Identical",
-        "UNION removes duplicate rows (sorts and deduplicates \u2014 slower). UNION ALL keeps all rows including duplicates (no sort \u2014 faster). Use UNION ALL unless you specifically need deduplication.",
+        "UNION removes duplicate rows (sorts and deduplicates — slower). UNION ALL keeps all rows including duplicates (no sort — faster). Use UNION ALL unless you specifically need deduplication.",
         "UNION ALL is deprecated",
         "UNION is for different schemas"
       ],
       "answerIndex": 1,
-      "explanation": "UNION internally sorts results to find duplicates \u2014 O(n log n). UNION ALL just concatenates \u2014 O(n). If you know results won't have relevant duplicates (different filters, different tables) always use UNION ALL for better performance.",
+      "explanation": "UNION internally sorts results to find duplicates — O(n log n). UNION ALL just concatenates — O(n). If you know results won't have relevant duplicates (different filters, different tables) always use UNION ALL for better performance.",
       "tags": [
         "union",
         "performance"
@@ -300,7 +300,7 @@
         "actual time is approximate"
       ],
       "answerIndex": 1,
-      "explanation": "Cost is a dimensionless unit used by the planner to compare plans (1.0 = reading one disk page sequential). Actual time is real wall-clock milliseconds measured during EXPLAIN ANALYZE execution. Large cost/time mismatch \u2192 investigate.",
+      "explanation": "Cost is a dimensionless unit used by the planner to compare plans (1.0 = reading one disk page sequential). Actual time is real wall-clock milliseconds measured during EXPLAIN ANALYZE execution. Large cost/time mismatch → investigate.",
       "tags": [
         "explain",
         "query-planning"
@@ -313,7 +313,7 @@
       "choices": [
         "Full table scan",
         "Seq scan then sort",
-        "Index-only fast path: uses index to find user 42's rows already in desc order, takes first 10 \u2014 O(log n + 10) with no sort step needed",
+        "Index-only fast path: uses index to find user 42's rows already in desc order, takes first 10 — O(log n + 10) with no sort step needed",
         "Hash join required"
       ],
       "answerIndex": 2,
@@ -330,7 +330,7 @@
       "prompt": "CTE WITH RECURSIVE: what prevents infinite recursion?",
       "choices": [
         "SQL has no infinite loop risk",
-        "The recursive member must eventually produce no new rows \u2014 typically by joining only on rows not yet seen. Also: CYCLE detection clause in PostgreSQL 14+ and maximum recursion depth settings.",
+        "The recursive member must eventually produce no new rows — typically by joining only on rows not yet seen. Also: CYCLE detection clause in PostgreSQL 14+ and maximum recursion depth settings.",
         "A time limit",
         "Number of rows limit"
       ],
@@ -358,6 +358,60 @@
       "tags": [
         "window-functions",
         "running-total"
+      ]
+    },
+    {
+      "id": "sql-advanced-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain SQL Advanced in your own words. What problem does it solve, what trade-off does it introduce, and when would you use it?",
+      "sampleAnswer": "SQL Advanced matters because CTEs, window functions, EXPLAIN query plans, index optimisation, and transaction isolation levels for production databases. A strong answer names the problem it solves, the constraints it responds to, and the trade-off it creates. In practice, use it when the system or learner goal needs sql, ctes, window, functions; avoid applying it mechanically when a simpler approach already satisfies the constraints.",
+      "criteria": [
+        {
+          "id": "sql-advanced-sa1-c1",
+          "concept": "Names the core SQL Advanced idea",
+          "keywords": [
+            "sql",
+            "ctes",
+            "window",
+            "functions",
+            "sql advanced"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "sql-advanced-sa1-c2",
+          "concept": "Explains the problem or constraint it solves",
+          "keywords": [
+            "problem",
+            "constraint",
+            "use",
+            "solve",
+            "need"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "sql-advanced-sa1-c3",
+          "concept": "Mentions a trade-off or practical consequence",
+          "keywords": [
+            "tradeoff",
+            "trade-off",
+            "cost",
+            "risk",
+            "complexity",
+            "performance"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "SQL Advanced should be explained through the problem, the constraint, and the trade-off rather than as a memorized definition.",
+      "tags": [
+        "sql-advanced",
+        "sql",
+        "sql",
+        "ctes",
+        "window"
       ]
     }
   ],
@@ -389,8 +443,8 @@
     },
     {
       "id": "sqladv-fc4",
-      "front": "Fix missing index \u2014 steps",
-      "back": "1. EXPLAIN ANALYZE query. 2. Find Seq Scan on large table with selective filter. 3. CREATE INDEX ON table(filter_col). 4. Re-run EXPLAIN \u2014 should show Index Scan. 5. ANALYZE if estimates still wrong.",
+      "front": "Fix missing index — steps",
+      "back": "1. EXPLAIN ANALYZE query. 2. Find Seq Scan on large table with selective filter. 3. CREATE INDEX ON table(filter_col). 4. Re-run EXPLAIN — should show Index Scan. 5. ANALYZE if estimates still wrong.",
       "tags": [
         "indexes",
         "explain"
@@ -434,7 +488,7 @@
     }
   ],
   "project": {
-    "brief": "## Project: Optimise a Slow Reporting Query\n\nYou have a PostgreSQL reporting query that joins `orders`, `order_items`, and `products` and runs an aggregation \u2014 it takes 8 seconds on 10M rows.\n\n**Your task:** Analyse the query, identify the bottlenecks using EXPLAIN ANALYZE, and propose a comprehensive optimisation plan. Include window functions where appropriate and document the expected performance impact of each change.",
+    "brief": "## Project: Optimise a Slow Reporting Query\n\nYou have a PostgreSQL reporting query that joins `orders`, `order_items`, and `products` and runs an aggregation — it takes 8 seconds on 10M rows.\n\n**Your task:** Analyse the query, identify the bottlenecks using EXPLAIN ANALYZE, and propose a comprehensive optimisation plan. Include window functions where appropriate and document the expected performance impact of each change. Explain one design trade-off and justify why your approach fits the topic constraints.",
     "checklist": [
       {
         "id": "proj-sqla-1",
@@ -463,7 +517,7 @@
       }
     ],
     "hints": [
-      "Start with EXPLAIN ANALYZE \u2014 the plan shows exactly where time is lost.",
+      "Start with EXPLAIN ANALYZE — the plan shows exactly where time is lost.",
       "A covering index includes all columns the query reads so the DB never touches the main table.",
       "Window functions can replace self-JOINs; RANK() partitioned by category replaces GROUP BY + correlated subquery."
     ]
@@ -473,7 +527,7 @@
     "labs": [
       {
         "id": "window-fns",
-        "title": "\ud83e\ude9f Lab 1 \u00b7 Window functions",
+        "title": "🪟 Lab 1 · Window functions",
         "description": "## Goal\nGrep OVER / PARTITION / LAG / LEAD.\n\n**Commands:** `cat`, `grep`, `grep -c`",
         "setup": {
           "scratchDir": "/home/student/sql-adv",
@@ -531,7 +585,7 @@
       },
       {
         "id": "ctes",
-        "title": "\ud83e\ude9c Lab 2 \u00b7 CTEs (incl. recursive)",
+        "title": "🪜 Lab 2 · CTEs (incl. recursive)",
         "description": "## Goal\nGrep WITH / RECURSIVE / MATERIALIZED.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/sql-adv",
@@ -571,7 +625,7 @@
       },
       {
         "id": "explain",
-        "title": "\ud83d\udd2c Lab 3 \u00b7 EXPLAIN plan",
+        "title": "🔬 Lab 3 · EXPLAIN plan",
         "description": "## Goal\nFind scans + planning notes.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/sql-adv",
@@ -612,6 +666,122 @@
             "prompt": "Find the TODO suggesting an index.",
             "expectCommand": "grep\\s+.*TODO.*explain\\.txt"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze how SQL Advanced changes a real SQL query plan.",
+    "items": [
+      {
+        "id": "sql-advanced-cc1",
+        "prompt": "Compare a naive approach with a SQL Advanced-aware approach for a SQL query plan.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Naive approach",
+          "content": "Pulling raw rows into application code and looping to compute aggregates."
+        },
+        "dimensions": [
+          "query performance",
+          "correctness",
+          "maintainability",
+          "data volume"
+        ],
+        "expectedFindings": [
+          "The SQL Advanced-aware approach is stronger when its constraints match the problem.",
+          "The naive approach may be simpler, but it hides risk once scale, correctness, or collaboration pressure increases.",
+          "A strong analysis should name the trade-off, not just declare one option better."
+        ],
+        "explanation": "SQL Advanced is an Analyze-tier topic when you compare when it helps, when it adds cost, and which constraints justify it.",
+        "tags": [
+          "sql-advanced",
+          "sql",
+          "sql",
+          "ctes",
+          "window"
+        ],
+        "optionB": {
+          "label": "SQL Advanced-aware approach",
+          "content": "Using SQL features such as joins, indexes, CTEs, windows, and query plans to compute close to the data."
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate candidate decisions that use SQL Advanced.",
+    "items": [
+      {
+        "id": "sql-advanced-sj1",
+        "prompt": "Which option is the better use of SQL Advanced for a realistic SQL query plan?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Naive option",
+            "content": "Pulling raw rows into application code and looping to compute aggregates."
+          },
+          {
+            "id": "b",
+            "label": "SQL Advanced-aware option",
+            "content": "Using SQL features such as joins, indexes, CTEs, windows, and query plans to compute close to the data."
+          }
+        ],
+        "criteria": [
+          "set-based reasoning",
+          "performance",
+          "correctness"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "sql-advanced-sj1-j1",
+            "concept": "Connects the choice to SQL Advanced",
+            "keywords": [
+              "sql",
+              "ctes",
+              "window",
+              "functions",
+              "SQL",
+              "index",
+              "join",
+              "window",
+              "query"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "sql-advanced-sj1-j2",
+            "concept": "Explains constraint or risk reduction",
+            "keywords": [
+              "constraint",
+              "risk",
+              "scale",
+              "failure",
+              "cost",
+              "correct"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "sql-advanced-sj1-j3",
+            "concept": "Acknowledges trade-offs",
+            "keywords": [
+              "tradeoff",
+              "trade-off",
+              "complexity",
+              "cost",
+              "overhead"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "The better choice applies SQL Advanced because it reasons from constraints and trade-offs instead of relying on a toy-case implementation.",
+        "tags": [
+          "sql-advanced",
+          "sql",
+          "sql",
+          "ctes",
+          "window"
         ]
       }
     ]

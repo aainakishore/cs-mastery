@@ -7,7 +7,7 @@
   "prereqs": [
     "react-rendering"
   ],
-  "guide": "# React Router v6+\n\n## The Mental Model \u2014 Router as Component Tree\n\nReact Router maps URL paths to component trees. Think of routes like a directory structure: the URL `/dashboard/settings` maps to a nested component tree `<App> \u2192 <Dashboard> \u2192 <Settings>`.\n\n```\nURL: /dashboard/settings\n\nComponent tree rendered:\n  <RouterProvider>\n    <Root>\n      <Nav />\n      <Outlet />           \u2190 renders matched child route\n        <Dashboard>\n          <Outlet />       \u2190 renders matched grandchild route\n            <Settings />\n        </Dashboard>\n    </Root>\n  </RouterProvider>\n```\n\n## Setting Up Routes (v6 data router style)\n\n```tsx\nimport { createBrowserRouter, RouterProvider } from 'react-router-dom';\n\nconst router = createBrowserRouter([\n  {\n    path: '/',\n    element: <Root />,\n    errorElement: <ErrorBoundary />,\n    children: [\n      { index: true, element: <Home /> },          // /\n      {\n        path: 'dashboard',\n        element: <Dashboard />,\n        children: [\n          { index: true, element: <DashHome /> },  // /dashboard\n          { path: 'settings', element: <Settings /> },  // /dashboard/settings\n          { path: 'user/:id', element: <UserDetail /> }, // /dashboard/user/42\n        ],\n      },\n      { path: '*', element: <NotFound /> },          // catch-all 404\n    ],\n  },\n]);\n\nfunction App() {\n  return <RouterProvider router={router} />;\n}\n```\n\n## Outlet \u2014 where child routes render\n\n```tsx\n// Parent route component must render <Outlet />\n// where it wants its child route to appear\n\nfunction Dashboard() {\n  return (\n    <div className=\"dashboard-layout\">\n      <DashboardNav />\n      <main>\n        <Outlet />  {/* /dashboard renders DashHome, /dashboard/settings renders Settings */}\n      </main>\n    </div>\n  );\n}\n```\n\n## Route Parameters and URL Search Params\n\n```tsx\n// Route: path: 'user/:id'\nfunction UserDetail() {\n  const { id } = useParams();           // 'id' from URL segment\n  const [searchParams, setSearchParams] = useSearchParams();\n  const tab = searchParams.get('tab') ?? 'profile'; // ?tab=orders\n\n  return (\n    <div>\n      <h1>User {id}</h1>\n      <Tabs current={tab} onChange={tab => setSearchParams({ tab })} />\n    </div>\n  );\n}\n```\n\n## Loaders \u2014 data fetching before render\n\nLoaders run before the component renders, so the component always has data \u2014 no loading spinners needed in the component itself.\n\n```tsx\n// Define loader alongside route\nconst router = createBrowserRouter([\n  {\n    path: 'dashboard/user/:id',\n    element: <UserDetail />,\n    loader: async ({ params }) => {\n      const user = await fetch(`/api/users/${params.id}`).then(r => r.json());\n      if (!user) throw new Response('Not Found', { status: 404 });\n      return user;\n    },\n  },\n]);\n\n// Component reads loader data \u2014 always defined, no loading state\nfunction UserDetail() {\n  const user = useLoaderData() as User;\n  return <div>{user.name}</div>;\n}\n```\n\n```\nNavigation lifecycle with loader:\n  User clicks link to /dashboard/user/42\n           \u2502\n           \u25bc\n  Router calls loader({ params: { id: '42' } })\n           \u2502\n           \u25bc\n  Loader fetches data\n           \u2502\n       \u250c\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2510\n    success   error\n       \u2502          \u2514\u2500\u2500\u25ba errorElement renders\n       \u25bc\n  Component renders with useLoaderData()\n  Navigation URL changes to /dashboard/user/42\n```\n\n## Navigation \u2014 Link, NavLink, useNavigate\n\n```tsx\nimport { Link, NavLink, useNavigate } from 'react-router-dom';\n\n// Declarative navigation\n<Link to='/dashboard'>Dashboard</Link>\n\n// NavLink adds active class when URL matches\n<NavLink to='/dashboard' className={({ isActive }) => isActive ? 'active' : ''}>\n  Dashboard\n</NavLink>\n\n// Programmatic navigation\nfunction LoginForm() {\n  const navigate = useNavigate();\n\n  async function handleSubmit(data: LoginData) {\n    await login(data);\n    navigate('/dashboard', { replace: true }); // replace history entry\n  }\n}\n```\n\n## Protected Routes Pattern\n\n```tsx\n// Pattern 1: wrapper component\nfunction ProtectedRoute({ children }: { children: React.ReactNode }) {\n  const { user } = useAuth();\n  if (!user) return <Navigate to='/login' replace />;\n  return <>{children}</>;\n}\n\n// Pattern 2: loader-based (preferred in v6.4+)\nconst router = createBrowserRouter([\n  {\n    path: 'dashboard',\n    loader: async () => {\n      const user = await getUser();\n      if (!user) throw redirect('/login'); // redirects in loader\n      return user;\n    },\n    element: <Dashboard />,\n  },\n]);\n```\n\n## useLocation and useMatch\n\n```tsx\nfunction NavItem({ to }: { to: string }) {\n  const location = useLocation();\n  // location.pathname, location.search, location.hash, location.state\n\n  const match = useMatch({ path: to, end: true });\n  // match is non-null when URL matches\n\n  return <a className={match ? 'active' : ''} href={to}>{to}</a>;\n}\n\n// Pass state between routes\nnavigate('/confirm', { state: { orderId: 42 } });\nconst { state } = useLocation(); // { orderId: 42 } on the target page\n```\n\n## Route Methods Summary\n\n```\n| Feature        | Hook / API          | Purpose                        |\n|----------------|---------------------|--------------------------------|\n| URL params     | useParams()         | :id segments                   |\n| Query string   | useSearchParams()   | ?key=value pairs               |\n| Navigate       | useNavigate()       | Programmatic navigation        |\n| Current URL    | useLocation()       | Path, search, hash, state      |\n| Loader data    | useLoaderData()     | Access pre-fetched route data  |\n| Match check    | useMatch()          | Does URL match pattern?        |\n| Nested render  | <Outlet />          | Render matched child route     |\n```\n\n## Common Pitfalls\n- Forgetting `<Outlet />` in parent layout components \u2014 child routes render nowhere\n- Using `window.location.href` instead of `navigate()` \u2014 causes full page reload, loses React state\n- Not adding `replace: true` on post-login navigate \u2014 back button returns to login\n- Loader errors: always handle 404/401 by throwing a Response and using errorElement\n- Nesting routes incorrectly \u2014 a path without required parent path prefix won't match\n\n## Connections\n- **react-state-effects** \u2014 loader pattern replaces useEffect data fetching in routes\n- **react-context** \u2014 protected routes use auth context to decide redirect\n- **react-performance** \u2014 lazy loading route components with React.lazy + Suspense\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Code Splitting** \u2014 Code split routes with `React.lazy(() => import('./Page'))` inside a `Suspense` boundary; the bundle for that route is only downloaded when navigated to.\n\n**Hooks** \u2014 React Router hooks: `useParams` (URL params), `useSearchParams` (query string), `useNavigate` (programmatic nav), `useLocation` (full location object).\n\n**Routing** \u2014 Routing modes: `createBrowserRouter` (HTML5 history API, clean URLs), `createHashRouter` (hash-based, works without server config), `createMemoryRouter` (testing).\n\n**Usenavigation** \u2014 `useNavigation` (React Router v6.4+) returns the navigation state (`idle | loading | submitting`) for showing loading indicators during route transitions.",
+  "guide": "# React Router v6+\n\n## The Mental Model — Router as Component Tree\n\nReact Router maps URL paths to component trees. Think of routes like a directory structure: the URL `/dashboard/settings` maps to a nested component tree `<App> → <Dashboard> → <Settings>`.\n\n```\nURL: /dashboard/settings\n\nComponent tree rendered:\n  <RouterProvider>\n    <Root>\n      <Nav />\n      <Outlet />           ← renders matched child route\n        <Dashboard>\n          <Outlet />       ← renders matched grandchild route\n            <Settings />\n        </Dashboard>\n    </Root>\n  </RouterProvider>\n```\n\n## Setting Up Routes (v6 data router style)\n\n```tsx\nimport { createBrowserRouter, RouterProvider } from 'react-router-dom';\n\nconst router = createBrowserRouter([\n  {\n    path: '/',\n    element: <Root />,\n    errorElement: <ErrorBoundary />,\n    children: [\n      { index: true, element: <Home /> },          // /\n      {\n        path: 'dashboard',\n        element: <Dashboard />,\n        children: [\n          { index: true, element: <DashHome /> },  // /dashboard\n          { path: 'settings', element: <Settings /> },  // /dashboard/settings\n          { path: 'user/:id', element: <UserDetail /> }, // /dashboard/user/42\n        ],\n      },\n      { path: '*', element: <NotFound /> },          // catch-all 404\n    ],\n  },\n]);\n\nfunction App() {\n  return <RouterProvider router={router} />;\n}\n```\n\n## Outlet — where child routes render\n\n```tsx\n// Parent route component must render <Outlet />\n// where it wants its child route to appear\n\nfunction Dashboard() {\n  return (\n    <div className=\"dashboard-layout\">\n      <DashboardNav />\n      <main>\n        <Outlet />  {/* /dashboard renders DashHome, /dashboard/settings renders Settings */}\n      </main>\n    </div>\n  );\n}\n```\n\n## Route Parameters and URL Search Params\n\n```tsx\n// Route: path: 'user/:id'\nfunction UserDetail() {\n  const { id } = useParams();           // 'id' from URL segment\n  const [searchParams, setSearchParams] = useSearchParams();\n  const tab = searchParams.get('tab') ?? 'profile'; // ?tab=orders\n\n  return (\n    <div>\n      <h1>User {id}</h1>\n      <Tabs current={tab} onChange={tab => setSearchParams({ tab })} />\n    </div>\n  );\n}\n```\n\n## Loaders — data fetching before render\n\nLoaders run before the component renders, so the component always has data — no loading spinners needed in the component itself.\n\n```tsx\n// Define loader alongside route\nconst router = createBrowserRouter([\n  {\n    path: 'dashboard/user/:id',\n    element: <UserDetail />,\n    loader: async ({ params }) => {\n      const user = await fetch(`/api/users/${params.id}`).then(r => r.json());\n      if (!user) throw new Response('Not Found', { status: 404 });\n      return user;\n    },\n  },\n]);\n\n// Component reads loader data — always defined, no loading state\nfunction UserDetail() {\n  const user = useLoaderData() as User;\n  return <div>{user.name}</div>;\n}\n```\n\n```\nNavigation lifecycle with loader:\n  User clicks link to /dashboard/user/42\n           │\n           ▼\n  Router calls loader({ params: { id: '42' } })\n           │\n           ▼\n  Loader fetches data\n           │\n       ┌───┴───┐\n    success   error\n       │          └──► errorElement renders\n       ▼\n  Component renders with useLoaderData()\n  Navigation URL changes to /dashboard/user/42\n```\n\n## Navigation — Link, NavLink, useNavigate\n\n```tsx\nimport { Link, NavLink, useNavigate } from 'react-router-dom';\n\n// Declarative navigation\n<Link to='/dashboard'>Dashboard</Link>\n\n// NavLink adds active class when URL matches\n<NavLink to='/dashboard' className={({ isActive }) => isActive ? 'active' : ''}>\n  Dashboard\n</NavLink>\n\n// Programmatic navigation\nfunction LoginForm() {\n  const navigate = useNavigate();\n\n  async function handleSubmit(data: LoginData) {\n    await login(data);\n    navigate('/dashboard', { replace: true }); // replace history entry\n  }\n}\n```\n\n## Protected Routes Pattern\n\n```tsx\n// Pattern 1: wrapper component\nfunction ProtectedRoute({ children }: { children: React.ReactNode }) {\n  const { user } = useAuth();\n  if (!user) return <Navigate to='/login' replace />;\n  return <>{children}</>;\n}\n\n// Pattern 2: loader-based (preferred in v6.4+)\nconst router = createBrowserRouter([\n  {\n    path: 'dashboard',\n    loader: async () => {\n      const user = await getUser();\n      if (!user) throw redirect('/login'); // redirects in loader\n      return user;\n    },\n    element: <Dashboard />,\n  },\n]);\n```\n\n## useLocation and useMatch\n\n```tsx\nfunction NavItem({ to }: { to: string }) {\n  const location = useLocation();\n  // location.pathname, location.search, location.hash, location.state\n\n  const match = useMatch({ path: to, end: true });\n  // match is non-null when URL matches\n\n  return <a className={match ? 'active' : ''} href={to}>{to}</a>;\n}\n\n// Pass state between routes\nnavigate('/confirm', { state: { orderId: 42 } });\nconst { state } = useLocation(); // { orderId: 42 } on the target page\n```\n\n## Route Methods Summary\n\n```\n| Feature        | Hook / API          | Purpose                        |\n|----------------|---------------------|--------------------------------|\n| URL params     | useParams()         | :id segments                   |\n| Query string   | useSearchParams()   | ?key=value pairs               |\n| Navigate       | useNavigate()       | Programmatic navigation        |\n| Current URL    | useLocation()       | Path, search, hash, state      |\n| Loader data    | useLoaderData()     | Access pre-fetched route data  |\n| Match check    | useMatch()          | Does URL match pattern?        |\n| Nested render  | <Outlet />          | Render matched child route     |\n```\n\n## Common Pitfalls\n- Forgetting `<Outlet />` in parent layout components — child routes render nowhere\n- Using `window.location.href` instead of `navigate()` — causes full page reload, loses React state\n- Not adding `replace: true` on post-login navigate — back button returns to login\n- Loader errors: always handle 404/401 by throwing a Response and using errorElement\n- Nesting routes incorrectly — a path without required parent path prefix won't match\n\n## Connections\n- **react-state-effects** — loader pattern replaces useEffect data fetching in routes\n- **react-context** — protected routes use auth context to decide redirect\n- **react-performance** — lazy loading route components with React.lazy + Suspense\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Code Splitting** — Code split routes with `React.lazy(() => import('./Page'))` inside a `Suspense` boundary; the bundle for that route is only downloaded when navigated to.\n\n**Hooks** — React Router hooks: `useParams` (URL params), `useSearchParams` (query string), `useNavigate` (programmatic nav), `useLocation` (full location object).\n\n**Routing** — Routing modes: `createBrowserRouter` (HTML5 history API, clean URLs), `createHashRouter` (hash-based, works without server config), `createMemoryRouter` (testing).\n\n**Usenavigation** — `useNavigation` (React Router v6.4+) returns the navigation state (`idle | loading | submitting`) for showing loading indicators during route transitions.",
   "questions": [
     {
       "id": "rrtr-q1",
@@ -33,12 +33,12 @@
       "prompt": "How does a loader improve on data fetching in useEffect?",
       "choices": [
         "Loaders run faster due to server-side execution",
-        "Loader fetches data before the component renders \u2014 no loading spinner needed in the component; the component always has its data when it first renders",
+        "Loader fetches data before the component renders — no loading spinner needed in the component; the component always has its data when it first renders",
         "Loaders cache data in localStorage",
         "Loaders prevent errors"
       ],
       "answerIndex": 1,
-      "explanation": "useEffect runs after render \u2014 so the component renders once without data (showing a loader), then re-renders with data. React Router's loader runs before navigation completes. The component receives data on its first render via useLoaderData() \u2014 eliminating the empty-state flash.",
+      "explanation": "useEffect runs after render — so the component renders once without data (showing a loader), then re-renders with data. React Router's loader runs before navigation completes. The component receives data on its first render via useLoaderData() — eliminating the empty-state flash.",
       "tags": [
         "routing",
         "loader",
@@ -56,7 +56,7 @@
         "The route configuration object"
       ],
       "answerIndex": 1,
-      "explanation": "useParams() returns an object with all dynamic path segments as keys. For path `user/:id` at URL `/user/42`, it returns `{ id: '42' }`. Note: always a string \u2014 parse to number if needed with `Number(params.id)`.",
+      "explanation": "useParams() returns an object with all dynamic path segments as keys. For path `user/:id` at URL `/user/42`, it returns `{ id: '42' }`. Note: always a string — parse to number if needed with `Number(params.id)`.",
       "tags": [
         "routing",
         "useParams",
@@ -68,13 +68,13 @@
       "type": "mcq",
       "prompt": "The difference between `<Link to='/page'>` and `window.location.href = '/page'` is:",
       "choices": [
-        "No difference \u2014 both navigate to the same URL",
+        "No difference — both navigate to the same URL",
         "Link triggers client-side navigation (no page reload, React state preserved). window.location.href triggers a full browser page load (React app restarts, state lost)",
         "Link requires a server; href is client-only",
         "Link only works on iOS"
       ],
       "answerIndex": 1,
-      "explanation": "React Router intercepts Link clicks to update the URL via the History API \u2014 no reload. JavaScript continues running, React state is preserved, only the matched route changes. `window.location.href` is a full navigation \u2014 the browser tears down and reloads the entire app.",
+      "explanation": "React Router intercepts Link clicks to update the URL via the History API — no reload. JavaScript continues running, React state is preserved, only the matched route changes. `window.location.href` is a full navigation — the browser tears down and reloads the entire app.",
       "tags": [
         "routing",
         "navigation",
@@ -92,7 +92,7 @@
         "Required when using TypeScript"
       ],
       "answerIndex": 1,
-      "explanation": "Without replace: history is [/, /login, /dashboard]. Back button goes to /login \u2014 the user is already logged in, so they get bounced to /dashboard again (frustrating). With replace: history is [/, /dashboard]. Back goes to home. Always use replace after authentication redirects.",
+      "explanation": "Without replace: history is [/, /login, /dashboard]. Back button goes to /login — the user is already logged in, so they get bounced to /dashboard again (frustrating). With replace: history is [/, /dashboard]. Back goes to home. Always use replace after authentication redirects.",
       "tags": [
         "routing",
         "navigation",
@@ -105,7 +105,7 @@
       "prompt": "An `index: true` route matches when:",
       "choices": [
         "The URL is exactly /index",
-        "The parent path matches exactly \u2014 the index route is the default child when no other child segment matches",
+        "The parent path matches exactly — the index route is the default child when no other child segment matches",
         "It's the first route in the array",
         "Only on the server"
       ],
@@ -162,12 +162,12 @@
       "code": "// Route config:\n{ path: 'dashboard', element: <Dashboard />,\n  children: [{ path: 'settings', element: <Settings /> }]\n}\n// Dashboard component:\nfunction Dashboard() { return <div>Dashboard</div>; }",
       "choices": [
         "Settings renders below Dashboard",
-        "Dashboard renders normally but Settings is invisible \u2014 there's no Outlet slot for it",
+        "Dashboard renders normally but Settings is invisible — there's no Outlet slot for it",
         "An error is thrown",
         "Settings replaces Dashboard content"
       ],
       "answerIndex": 1,
-      "explanation": "Child routes need an Outlet in the parent to render. Without `<Outlet />` in Dashboard, React Router has nowhere to insert Settings. The URL changes to /dashboard/settings but the UI only shows 'Dashboard' \u2014 Settings is matched but never rendered. This is a common silent bug.",
+      "explanation": "Child routes need an Outlet in the parent to render. Without `<Outlet />` in Dashboard, React Router has nowhere to insert Settings. The URL changes to /dashboard/settings but the UI only shows 'Dashboard' — Settings is matched but never rendered. This is a common silent bug.",
       "tags": [
         "routing",
         "outlet",
@@ -180,12 +180,12 @@
       "prompt": "Protecting a route with loader-based redirect (`throw redirect('/login')`) is better than a wrapper component because:",
       "choices": [
         "It's shorter to write",
-        "The redirect happens before navigation completes \u2014 the protected component never renders, so no protected data flashes",
+        "The redirect happens before navigation completes — the protected component never renders, so no protected data flashes",
         "It avoids using Context",
         "It's required by TypeScript"
       ],
       "answerIndex": 1,
-      "explanation": "A wrapper ProtectedRoute component renders first, then redirects \u2014 the protected component briefly renders before redirect. A loader throws before navigation completes, so the component never renders at all. For data-sensitive pages, the loader approach is more secure.",
+      "explanation": "A wrapper ProtectedRoute component renders first, then redirects — the protected component briefly renders before redirect. A loader throws before navigation completes, so the component never renders at all. For data-sensitive pages, the loader approach is more secure.",
       "tags": [
         "routing",
         "protected-routes",
@@ -238,7 +238,7 @@
         "It's the last route defined"
       ],
       "answerIndex": 1,
-      "explanation": "`path: '*'` matches any URL that no other route has matched \u2014 it's the 404 fallback. React Router evaluates routes in specificity order (not definition order) and `*` has the lowest specificity, so it only wins when nothing else matches.",
+      "explanation": "`path: '*'` matches any URL that no other route has matched — it's the 404 fallback. React Router evaluates routes in specificity order (not definition order) and `*` has the lowest specificity, so it only wins when nothing else matches.",
       "tags": [
         "routing",
         "catch-all",
@@ -270,12 +270,12 @@
       "code": "const [searchParams, setSearchParams] = useSearchParams();\nconst tab = searchParams.get('tab');",
       "choices": [
         "tab is an array",
-        "tab is 'orders' (string) \u2014 or null if not present",
+        "tab is 'orders' (string) — or null if not present",
         "tab is a URLSearchParams object",
         "tab is the full search string '?tab=orders'"
       ],
       "answerIndex": 1,
-      "explanation": "useSearchParams returns a tuple: [URLSearchParams, setFn]. `.get('tab')` returns the string value of the `tab` param or null. To update: `setSearchParams({ tab: 'profile' })` \u2014 this updates the URL query string reactively without a page reload.",
+      "explanation": "useSearchParams returns a tuple: [URLSearchParams, setFn]. `.get('tab')` returns the string value of the `tab` param or null. To update: `setSearchParams({ tab: 'profile' })` — this updates the URL query string reactively without a page reload.",
       "tags": [
         "routing",
         "useSearchParams",
@@ -350,7 +350,7 @@
         "Route-level `loading` property"
       ],
       "answerIndex": 1,
-      "explanation": "`React.lazy(() => import('./Dashboard'))` creates a lazily loaded component. Wrapping the Outlet (or the Router) in `<Suspense fallback={<Spinner />}>` handles the loading state. This code-splits the route's bundle \u2014 Dashboard's JS is only downloaded when that route is first visited.",
+      "explanation": "`React.lazy(() => import('./Dashboard'))` creates a lazily loaded component. Wrapping the Outlet (or the Router) in `<Suspense fallback={<Spinner />}>` handles the loading state. This code-splits the route's bundle — Dashboard's JS is only downloaded when that route is first visited.",
       "tags": [
         "routing",
         "lazy-loading",
@@ -368,11 +368,60 @@
         "The full path string"
       ],
       "answerIndex": 1,
-      "explanation": "useParams() returns a key-value object for every named segment (`:name`). For path `user/:id/details/:section` at `/user/42/details/bio`: `{ id: '42', section: 'bio' }`. Static segments (user, details) are not in the params object \u2014 only the dynamic `:segments`.",
+      "explanation": "useParams() returns a key-value object for every named segment (`:name`). For path `user/:id/details/:section` at `/user/42/details/bio`: `{ id: '42', section: 'bio' }`. Static segments (user, details) are not in the params object — only the dynamic `:segments`.",
       "tags": [
         "routing",
         "useParams",
         "dynamic-routes"
+      ]
+    },
+    {
+      "id": "react-router-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between client-side routing and server-side routing in a React app?",
+      "sampleAnswer": "Server-side routing: the browser makes a full HTTP request for each URL; the server returns a complete HTML page. Client-side routing (React Router): after the initial load, navigation is handled entirely in JavaScript by updating the URL via the History API and re-rendering components without a server request. Client-side routing is faster (no round-trip) for subsequent navigation but requires the server to return the React app for all routes (e.g., Nginx 'try_files' fallback to index.html) to handle direct URL access.",
+      "criteria": [
+        {
+          "id": "react-router-sa1-c1",
+          "concept": "server-side: full HTTP request per navigation, server returns HTML",
+          "keywords": [
+            "server-side",
+            "HTTP request",
+            "full page",
+            "server returns"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "react-router-sa1-c2",
+          "concept": "client-side: JavaScript handles navigation via History API, no request",
+          "keywords": [
+            "client-side",
+            "History API",
+            "JavaScript",
+            "no request"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "react-router-sa1-c3",
+          "concept": "client-side needs server fallback to index.html for direct URL access",
+          "keywords": [
+            "fallback",
+            "index.html",
+            "direct URL",
+            "try_files",
+            "404"
+          ],
+          "weight": 25
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Client-side routing is faster after initial load; requires server configuration to handle direct deep links.",
+      "tags": [
+        "react",
+        "routing",
+        "client-side"
       ]
     }
   ],
@@ -389,7 +438,7 @@
     {
       "id": "rrtr-fc2",
       "front": "Loader vs useEffect for data",
-      "back": "Loader runs before navigation completes \u2014 component always has data on first render. useEffect runs after render \u2014 causes loading state flash. Prefer loaders for route-level data.",
+      "back": "Loader runs before navigation completes — component always has data on first render. useEffect runs after render — causes loading state flash. Prefer loaders for route-level data.",
       "tags": [
         "routing",
         "loader"
@@ -415,7 +464,7 @@
     },
     {
       "id": "rrtr-fc5",
-      "front": "Protected route \u2014 loader pattern",
+      "front": "Protected route — loader pattern",
       "back": "`throw redirect('/login')` inside loader if unauthorized. Component never renders. More secure than wrapper component which renders briefly before redirect.",
       "tags": [
         "routing",
@@ -443,7 +492,7 @@
     {
       "id": "rrtr-fc8",
       "front": "NavLink isActive",
-      "back": "`className={({ isActive }) => isActive ? 'active' : ''}` \u2014 auto-applies active class when URL matches. No manual location check needed.",
+      "back": "`className={({ isActive }) => isActive ? 'active' : ''}` — auto-applies active class when URL matches. No manual location check needed.",
       "tags": [
         "routing",
         "NavLink"
@@ -481,9 +530,9 @@
     ],
     "hints": [
       "Nest authenticated routes under a layout route that has a loader with the auth check.",
-      "Admin routes are a second nested layer \u2014 another route with its own admin-check loader.",
-      "Dashboard component: `<DashNav /><Outlet />` \u2014 orders render inside the same layout.",
-      "Loader throw redirect returns a Response \u2014 React Router catches it and navigates automatically."
+      "Admin routes are a second nested layer — another route with its own admin-check loader.",
+      "Dashboard component: `<DashNav /><Outlet />` — orders render inside the same layout.",
+      "Loader throw redirect returns a Response — React Router catches it and navigates automatically."
     ]
   },
   "practice": {
@@ -491,7 +540,7 @@
     "labs": [
       {
         "id": "find-routes",
-        "title": "\ud83e\udded Lab 1 \u00b7 Find the routes",
+        "title": "🧭 Lab 1 · Find the routes",
         "description": "## Goal\nGrep every route entry & router hook.\n\n**Commands:** `grep`, `grep -n`",
         "setup": {
           "scratchDir": "/home/student/react-router",
@@ -532,7 +581,7 @@
       },
       {
         "id": "add-404",
-        "title": "\ud83d\uded1 Lab 2 \u00b7 Add a 404 route",
+        "title": "🛑 Lab 2 · Add a 404 route",
         "description": "## Goal\nAppend `{ path: \"*\", element: <p>404</p> }` to the children array.\n\n**Commands:** `echo >>`",
         "setup": {
           "scratchDir": "/home/student/react-router",
@@ -550,6 +599,111 @@
               "matches": "path:\\s*[\\\"']\\*[\\\"']"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare nested routes vs flat routes in React Router.",
+    "items": [
+      {
+        "id": "react-router-cc1",
+        "prompt": "A dashboard app has /dashboard, /dashboard/settings, /dashboard/profile. Compare nested vs flat route structure.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Flat routes",
+          "content": "// All routes at the same level\n<Routes>\n  <Route path='/dashboard' element={<Dashboard/>}/>\n  <Route path='/dashboard/settings' element={<Settings/>}/>\n  <Route path='/dashboard/profile' element={<Profile/>}/>\n</Routes>\n// Simple but no shared layout\n// Must repeat layout code or use HOC per route"
+        },
+        "dimensions": [
+          "code reuse",
+          "layout sharing",
+          "URL structure"
+        ],
+        "expectedFindings": [
+          "Nested routes enable shared layout (navbar, sidebar) rendered once via <Outlet/>",
+          "Flat routes require repeating layout code in each component or using a wrapper",
+          "Nested routes map naturally to the URL hierarchy and UI composition",
+          "React Router v6 made nested routes more ergonomic with the Outlet component"
+        ],
+        "explanation": "Nested routes are the idiomatic React Router v6 pattern for shared layouts.",
+        "tags": [
+          "react",
+          "router",
+          "nested-routes"
+        ],
+        "optionB": {
+          "label": "Nested routes",
+          "content": "<Routes>\n  <Route path='/dashboard' element={<DashboardLayout/>}>\n    <Route index element={<Dashboard/>}/>\n    <Route path='settings' element={<Settings/>}/>\n    <Route path='profile' element={<Profile/>}/>\n  </Route>\n</Routes>\n// DashboardLayout renders <Outlet/>\n// Shared layout (nav, sidebar) rendered once\n// Clean URL matching"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate React Router vs Next.js routing.",
+    "items": [
+      {
+        "id": "react-router-sj1",
+        "prompt": "A new project needs routing. When should you choose React Router vs Next.js file-based routing?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "React Router",
+            "content": "// Client-side SPA routing\nimport { BrowserRouter, Routes, Route } from 'react-router-dom';\n// Flexible, custom-configured\n// No SSR by default\n// Full control over layout and code-splitting\n// Use when: pure SPA, Vite/CRA, no SSR needed"
+          },
+          {
+            "id": "b",
+            "label": "Next.js file-based routing",
+            "content": "// pages/dashboard.tsx → /dashboard route automatically\n// pages/[id].tsx → dynamic route\n// Built-in SSR, SSG, ISR\n// Route-level code splitting automatic\n// API routes in same project\n// Use when: need SEO, SSR, or full-stack in one project"
+          }
+        ],
+        "criteria": [
+          "SSR/SEO requirements",
+          "deployment complexity",
+          "feature set"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "react-router-sj1-j1",
+            "concept": "Next.js provides SSR/SSG/ISR out of the box — critical for SEO and performance",
+            "keywords": [
+              "Next.js",
+              "SSR",
+              "SSG",
+              "SEO",
+              "out of the box"
+            ],
+            "weight": 50
+          },
+          {
+            "id": "react-router-sj1-j2",
+            "concept": "React Router is better for pure SPAs where SSR is not needed",
+            "keywords": [
+              "React Router",
+              "SPA",
+              "no SSR",
+              "full control"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "react-router-sj1-j3",
+            "concept": "Next.js adds deployment complexity (server needed) vs static SPA deploy",
+            "keywords": [
+              "Next.js",
+              "server",
+              "deployment",
+              "SPA static"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "Choose Next.js when SEO or SSR matters; React Router for pure SPAs with full client-side rendering.",
+        "tags": [
+          "react",
+          "router",
+          "nextjs"
         ]
       }
     ]

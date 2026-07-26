@@ -7,6 +7,9 @@
 //    * Switching between terminal labs preserves the other labs' progress.
 //    * Completing one challenge MERGES with the existing set instead of
 //      overwriting (the "progress disappeared after one click" bug).
+//
+//  Also surfaces Analyze (CompareCritique) and Evaluate (SolutionJudge)
+//  activities when the topic JSON includes `analyze` / `evaluate` fields.
 // ============================================================================
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -18,6 +21,8 @@ import {
   addCompleted, loadCompleted, loadLabFlatCompleted, loadLabProgress,
   setLabDone, subscribePracticeChanges,
 } from '../lib/practiceStore'
+import { CompareCritiquePractice } from '../components/practice/CompareCritiquePractice'
+import { SolutionJudgePractice } from '../components/practice/SolutionJudgePractice'
 
 const CodeRunner   = lazy(() => import('../components/practice/CodeRunnerPractice').then(m => ({ default: m.CodeRunnerPractice })))
 const SqlConsole   = lazy(() => import('../components/practice/SqlConsolePractice').then(m => ({ default: m.SqlConsolePractice })))
@@ -94,6 +99,20 @@ export function Practice() {
             <Suspense fallback={<div className="text-center p-6" style={{ color: 'var(--text-muted)' }}>Loading...</div>}>
               <ConceptDrill plan={supplement as never} onComplete={persist} initialDone={completed} />
             </Suspense>
+          </div>
+        )}
+
+        {/* Analyze-tier: CompareCritique (rendered when topic JSON has `analyze` field) */}
+        {topic.analyze && (
+          <div className="pt-2">
+            <CompareCritiquePractice data={topic.analyze} topicTitle={topic.title} />
+          </div>
+        )}
+
+        {/* Evaluate-tier: SolutionJudge (rendered when topic JSON has `evaluate` field) */}
+        {topic.evaluate && (
+          <div className="pt-2">
+            <SolutionJudgePractice data={topic.evaluate} topicTitle={topic.title} />
           </div>
         )}
 

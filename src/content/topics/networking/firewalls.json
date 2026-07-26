@@ -7,15 +7,15 @@
   "prereqs": [
     "prompting-fundamentals"
   ],
-  "guide": "# Firewalls\n\n## What Is a Firewall? Start From Zero\n\nImagine your home has a front door with a doorman. The doorman has a list of rules:\n\"Let in family members, let in the pizza delivery person on Friday nights,\nbut don't let in strangers wearing masks.\" A firewall does the same thing for\nnetwork traffic \u2014 it decides which packets (network messages) are allowed\nthrough and which are blocked.\n\nA **firewall** is a network security system that monitors and controls incoming\nand outgoing network traffic based on predetermined security rules.\n\n```\nINTERNET (untrusted)         FIREWALL            PRIVATE NETWORK (trusted)\n   \u2502                            \u2502                        \u2502\n   \u2502  TCP SYN to port 443  \u2500\u2500\u25ba  \u2502  Allow: port 443?      \u2502\n   \u2502  \u2190 \u2500\u2500 \u2500\u2500 \u2500\u2500 \u2500\u2500 \u2500\u2500 \u2500\u2500       \u2502  ALLOW -> forward \u2500\u2500\u25ba  \u2502  Your web server\n   \u2502                            \u2502                        \u2502\n   \u2502  TCP SYN to port 22   \u2500\u2500\u25ba  \u2502  Allow: port 22?       \u2502\n   \u2502  \u2190 blocked \u2500\u2500              \u2502  DENY -> drop packet   \u2502\n   \u2502  (no response)             \u2502                        \u2502\n```\n\nWithout a firewall: your servers are directly reachable on every port from every IP\non the internet. Any exposed service (database! admin panel! SSH!) is an attack surface.\n\n---\n\n## Packet Filtering \u2014 The Foundation\n\nAll firewalls fundamentally inspect packet headers and decide ALLOW or DENY.\n\n```\nA network packet has headers the firewall can inspect:\n  Source IP:       1.2.3.4\n  Destination IP:  10.0.0.1\n  Source Port:     54321 (ephemeral port from client)\n  Destination Port: 443 (HTTPS)\n  Protocol:        TCP / UDP / ICMP\n  TCP Flags:       SYN, ACK, FIN, RST\n\nFIREWALL RULE EXAMPLE:\n  Source IP   | Dest IP    | Protocol | Dest Port | Action\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 443       | ALLOW\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 80        | ALLOW\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 22        | DENY\n  10.0.0.0/8  | 10.0.0.1   | TCP      | 22        | ALLOW (only internal network)\n  0.0.0.0/0   | 0.0.0.0/0  | *        | *         | DENY  (default deny all)\n\nRULE: apply rules in order, first match wins.\n```\n\n---\n\n## Stateless vs Stateful Firewalls\n\n```\nSTATELESS FIREWALL:\n  Inspects each packet INDEPENDENTLY.\n  No memory of previous packets.\n  Rule: \"Allow TCP port 443 inbound\" -> allows every individual TCP packet\n  on that port.\n\n  Problem: TCP handshake has SYN, SYN-ACK, ACK.\n  Stateless firewall allows all of them independently.\n  But what about the RETURN traffic?\n  If rule says \"allow inbound port 443\" but blocks \"outbound ephemeral ports\",\n  the client response packet is blocked -> connection fails.\n  Must manually add rules for both directions.\n\n  USE: Simple switches, routers with basic ACLs. Very fast, low memory.\n\nSTATEFUL FIREWALL:\n  Tracks the STATE of network connections.\n  Maintains a connection table (state table).\n\n  TCP connection attempt:\n    Outbound SYN (port 443) -> firewall records: {src:192.168.1.5,dst:8.8.8.8,\n                                                    sport:54321,dport:443,state:SYN_SENT}\n    Return SYN-ACK arrives  -> firewall checks table: IS this a response to an\n                               existing outbound connection? YES -> ALLOW automatically\n    ACK sent -> state: ESTABLISHED\n    FIN -> state: CLOSE_WAIT -> CLOSED -> entry removed from table\n\n  Benefits:\n    Only allow RETURN traffic for established connections (no need for inbound rules)\n    Can detect port scanning (SYN flood without ACK = suspicious)\n    TCP session hijacking detection\n    Drops packets that aren't part of a valid connection\n  \n  USE: Modern production firewalls, cloud security groups (AWS SGs are stateful).\n\nCOMPARISON:\n  Stateless:  fast, no memory, simple rules, must allow both directions explicitly\n  Stateful:   connection-aware, automatic return traffic, complex but safer\n```\n\n---\n\n## Application Layer Firewall (Layer 7)\n\n```\nTraditional firewalls: operate at OSI Layer 3-4 (IP/TCP).\nThey see IP addresses and port numbers. They don't see inside the payload.\n\nApplication Layer Firewall (Layer 7 / WAF - Web Application Firewall):\n  Inspects the actual application content.\n\n  WHAT IT CAN SEE AND BLOCK:\n    HTTP request: \"GET /admin' OR '1'='1 HTTP/1.1\"  <- SQL injection in URL!\n    HTTP body: <script>document.cookie</script>     <- XSS attack in form!\n    HTTP headers: Host: internal-service.corp        <- SSRF attempt\n    Rate: 10,000 identical requests from same IP     <- DDoS / scraping\n\n  AWS WAF (Web Application Firewall) example rules:\n    Block: requests matching SQL injection patterns\n    Block: requests matching XSS patterns\n    Block: requests from known malicious IPs (threat intel feed)\n    Rate limit: > 2000 requests per IP per 5 minutes -> block for 1 hour\n    Allow: only specific country codes (geo-restriction)\n\nLAYER COMPARISON:\n  L3/L4 firewall: allows TCP port 443 -> sees encrypted HTTPS, can't inspect payload\n  L7 WAF:         TLS terminates at WAF, can inspect decrypted HTTP, block attacks\n```\n\n---\n\n## Cloud Security Groups vs NACLs (AWS Context)\n\n```\nAWS SECURITY GROUPS (stateful, instance-level):\n  Attached to EC2 instances, RDS, Lambda, ECS tasks.\n  Rules apply per instance.\n  Stateful: outbound response to allowed inbound is automatically allowed.\n\n  Example SG for an app server:\n    Inbound rules:\n      TCP 443 from 0.0.0.0/0  (HTTPS from internet)\n      TCP 22  from 10.0.0.0/8 (SSH from internal only)\n    Outbound rules:\n      TCP 5432 to sg-database-sg  (PostgreSQL to DB security group)\n      TCP 443  to 0.0.0.0/0       (HTTPS outbound for API calls)\n      All traffic to 0.0.0.0/0    (or lock down specifically)\n\nAWS NETWORK ACLs (stateless, subnet-level):\n  Applied at subnet boundary (before reaching instances).\n  Rules applied to all instances in the subnet.\n  Stateless: must explicitly allow both inbound AND return traffic.\n  Numbered rules: evaluated in order (100, 200, 300...) first match wins.\n  Have DENY rules (security groups only have ALLOW).\n\n  Use NACLs for:\n    Blocking specific IPs/ranges at subnet level (DDoS mitigation)\n    Compliance (broad-stroke deny rules)\n    Subnet-wide policies\n\n  Two-layer defense:\n    NACL (subnet level) + Security Group (instance level)\n    Attacker must bypass both.\n```\n\n---\n\n## Demilitarized Zone (DMZ)\n\n```\nA DMZ is a subnet that sits between the public internet and your internal\nprivate network. It contains services that MUST be publicly accessible\nbut should not directly touch internal systems.\n\n  INTERNET\n      \u2502\n   [Firewall 1]   <- blocks everything except 80, 443\n      \u2502\n   [DMZ subnet]\n   [Web Server]   <- public-facing, handles HTTP requests\n   [Load Balancer]\n      \u2502\n   [Firewall 2]  <- blocks direct internet access to internal network\n      \u2502\n   [Internal Network]\n   [App Servers] [Databases]  <- private, no direct internet access\n\nIf the web server is compromised: attacker is in DMZ, not internal network.\nFirewall 2 prevents lateral movement to databases and app servers.\n\nModern cloud equivalent: public subnet (DMZ) + private subnet + NAT Gateway.\n```\n\n---\n\n## Common Firewall Attacks and Defenses\n\n```\nPORT SCANNING:\n  Attacker sends SYN to all 65535 ports to discover open services.\n  Defense: stateful firewall drops SYNs without follow-up ACK.\n           Rate-limit new connection attempts per IP.\n           Use intrusion detection system (IDS).\n\nSYN FLOOD (DDoS):\n  Attacker sends millions of SYN packets, never completes handshake.\n  Server's half-open connection table fills up. Legitimate connections rejected.\n  Defense: SYN cookies (server generates cookie, doesn't store state until ACK).\n           Rate limit SYN packets per source IP.\n           AWS Shield / Cloudflare absorb volumetric attacks.\n\nIP SPOOFING:\n  Attacker forges source IP to bypass IP-based allow rules.\n  Defense: Ingress/egress filtering. Verify that packets from your network\n           actually have your network's source IPs.\n\nFIREWALL BYPASS VIA ALLOWED PORT:\n  Firewall allows port 443 (HTTPS). Attacker tunnels C2 (command and control)\n  traffic over HTTPS to bypass firewall.\n  Defense: Layer 7 inspection, behavior analysis, SSL inspection.\n```\n\n---\n\n## Mind Map\n\n```\nFIREWALLS\n|\n+-- PACKET FILTERING\n|   +-- Source/dest IP, port, protocol\n|   +-- First match wins\n|   +-- Default deny all (explicit allow)\n|\n+-- STATELESS vs STATEFUL\n|   +-- Stateless: each packet independent, must allow both directions\n|   +-- Stateful: connection state table, auto-allow return traffic\n|   +-- AWS Security Groups = stateful\n|\n+-- LAYERS\n|   +-- L3/L4: IP + TCP (ports, IPs)\n|   +-- L7 WAF: HTTP payload (SQLi, XSS, rate limiting)\n|\n+-- AWS CONSTRUCTS\n|   +-- Security Groups (stateful, instance-level, allow only)\n|   +-- NACLs (stateless, subnet-level, allow + deny)\n|\n+-- NETWORK ZONES\n    +-- DMZ (public-facing services isolated from internal)\n    +-- Public subnet + private subnet + NAT\n```\n\n---\n\n## References\n\n### Videos\n- **Firewalls and Network Security** by PowerCert Animated Videos:\n  https://www.youtube.com/watch?v=kDEX1HXybrU\n  - 10 minutes. Animated firewall concepts from scratch.\n- **AWS Security Groups vs NACLs** by StephaneMaarek:\n  https://www.youtube.com/watch?v=ttc0b2NZTV0\n  - AWS-specific comparison with diagrams.\n\n### Articles\n- **AWS Security Groups docs**: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html\n- **OWASP WAF guide**: https://owasp.org/www-community/Web_Application_Firewall\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Bastion** \u2014 A bastion host (jump server) is the single, hardened SSH endpoint exposed to the internet; all admin access to private servers tunnels through it.\n\n**Blacklist** \u2014 Blocklist/denylist blocks known-bad IPs or domains; allowlist/allowlist blocks everything except explicitly permitted entries\u2014use allowlist where possible.\n\n**Layer7** \u2014 Layer 7 (application-layer) firewalls inspect HTTP headers, URLs, and payloads; they can block SQL injection patterns and enforce API rate limits.\n\n**Least Privilege** \u2014 Firewall least privilege: close all ports by default, open only necessary ones, log and alert on denied traffic.\n\n**Ngfw** \u2014 Next-Generation Firewalls (NGFW) add to stateful inspection: deep packet inspection, application awareness, IDS/IPS, and TLS inspection.\n\n**Whitelist** \u2014 A blocklist blocks known-bad traffic; an allowlist (whitelist) permits only explicitly approved traffic\u2014allowlisting is more secure but less flexible.",
+  "guide": "# Firewalls\n\n## What Is a Firewall? Start From Zero\n\nImagine your home has a front door with a doorman. The doorman has a list of rules:\n\"Let in family members, let in the pizza delivery person on Friday nights,\nbut don't let in strangers wearing masks.\" A firewall does the same thing for\nnetwork traffic — it decides which packets (network messages) are allowed\nthrough and which are blocked.\n\nA **firewall** is a network security system that monitors and controls incoming\nand outgoing network traffic based on predetermined security rules.\n\n```\nINTERNET (untrusted)         FIREWALL            PRIVATE NETWORK (trusted)\n   │                            │                        │\n   │  TCP SYN to port 443  ──►  │  Allow: port 443?      │\n   │  ← ── ── ── ── ── ──       │  ALLOW -> forward ──►  │  Your web server\n   │                            │                        │\n   │  TCP SYN to port 22   ──►  │  Allow: port 22?       │\n   │  ← blocked ──              │  DENY -> drop packet   │\n   │  (no response)             │                        │\n```\n\nWithout a firewall: your servers are directly reachable on every port from every IP\non the internet. Any exposed service (database! admin panel! SSH!) is an attack surface.\n\n---\n\n## Packet Filtering — The Foundation\n\nAll firewalls fundamentally inspect packet headers and decide ALLOW or DENY.\n\n```\nA network packet has headers the firewall can inspect:\n  Source IP:       1.2.3.4\n  Destination IP:  10.0.0.1\n  Source Port:     54321 (ephemeral port from client)\n  Destination Port: 443 (HTTPS)\n  Protocol:        TCP / UDP / ICMP\n  TCP Flags:       SYN, ACK, FIN, RST\n\nFIREWALL RULE EXAMPLE:\n  Source IP   | Dest IP    | Protocol | Dest Port | Action\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 443       | ALLOW\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 80        | ALLOW\n  0.0.0.0/0   | 10.0.0.1   | TCP      | 22        | DENY\n  10.0.0.0/8  | 10.0.0.1   | TCP      | 22        | ALLOW (only internal network)\n  0.0.0.0/0   | 0.0.0.0/0  | *        | *         | DENY  (default deny all)\n\nRULE: apply rules in order, first match wins.\n```\n\n---\n\n## Stateless vs Stateful Firewalls\n\n```\nSTATELESS FIREWALL:\n  Inspects each packet INDEPENDENTLY.\n  No memory of previous packets.\n  Rule: \"Allow TCP port 443 inbound\" -> allows every individual TCP packet\n  on that port.\n\n  Problem: TCP handshake has SYN, SYN-ACK, ACK.\n  Stateless firewall allows all of them independently.\n  But what about the RETURN traffic?\n  If rule says \"allow inbound port 443\" but blocks \"outbound ephemeral ports\",\n  the client response packet is blocked -> connection fails.\n  Must manually add rules for both directions.\n\n  USE: Simple switches, routers with basic ACLs. Very fast, low memory.\n\nSTATEFUL FIREWALL:\n  Tracks the STATE of network connections.\n  Maintains a connection table (state table).\n\n  TCP connection attempt:\n    Outbound SYN (port 443) -> firewall records: {src:192.168.1.5,dst:8.8.8.8,\n                                                    sport:54321,dport:443,state:SYN_SENT}\n    Return SYN-ACK arrives  -> firewall checks table: IS this a response to an\n                               existing outbound connection? YES -> ALLOW automatically\n    ACK sent -> state: ESTABLISHED\n    FIN -> state: CLOSE_WAIT -> CLOSED -> entry removed from table\n\n  Benefits:\n    Only allow RETURN traffic for established connections (no need for inbound rules)\n    Can detect port scanning (SYN flood without ACK = suspicious)\n    TCP session hijacking detection\n    Drops packets that aren't part of a valid connection\n  \n  USE: Modern production firewalls, cloud security groups (AWS SGs are stateful).\n\nCOMPARISON:\n  Stateless:  fast, no memory, simple rules, must allow both directions explicitly\n  Stateful:   connection-aware, automatic return traffic, complex but safer\n```\n\n---\n\n## Application Layer Firewall (Layer 7)\n\n```\nTraditional firewalls: operate at OSI Layer 3-4 (IP/TCP).\nThey see IP addresses and port numbers. They don't see inside the payload.\n\nApplication Layer Firewall (Layer 7 / WAF - Web Application Firewall):\n  Inspects the actual application content.\n\n  WHAT IT CAN SEE AND BLOCK:\n    HTTP request: \"GET /admin' OR '1'='1 HTTP/1.1\"  <- SQL injection in URL!\n    HTTP body: <script>document.cookie</script>     <- XSS attack in form!\n    HTTP headers: Host: internal-service.corp        <- SSRF attempt\n    Rate: 10,000 identical requests from same IP     <- DDoS / scraping\n\n  AWS WAF (Web Application Firewall) example rules:\n    Block: requests matching SQL injection patterns\n    Block: requests matching XSS patterns\n    Block: requests from known malicious IPs (threat intel feed)\n    Rate limit: > 2000 requests per IP per 5 minutes -> block for 1 hour\n    Allow: only specific country codes (geo-restriction)\n\nLAYER COMPARISON:\n  L3/L4 firewall: allows TCP port 443 -> sees encrypted HTTPS, can't inspect payload\n  L7 WAF:         TLS terminates at WAF, can inspect decrypted HTTP, block attacks\n```\n\n---\n\n## Cloud Security Groups vs NACLs (AWS Context)\n\n```\nAWS SECURITY GROUPS (stateful, instance-level):\n  Attached to EC2 instances, RDS, Lambda, ECS tasks.\n  Rules apply per instance.\n  Stateful: outbound response to allowed inbound is automatically allowed.\n\n  Example SG for an app server:\n    Inbound rules:\n      TCP 443 from 0.0.0.0/0  (HTTPS from internet)\n      TCP 22  from 10.0.0.0/8 (SSH from internal only)\n    Outbound rules:\n      TCP 5432 to sg-database-sg  (PostgreSQL to DB security group)\n      TCP 443  to 0.0.0.0/0       (HTTPS outbound for API calls)\n      All traffic to 0.0.0.0/0    (or lock down specifically)\n\nAWS NETWORK ACLs (stateless, subnet-level):\n  Applied at subnet boundary (before reaching instances).\n  Rules applied to all instances in the subnet.\n  Stateless: must explicitly allow both inbound AND return traffic.\n  Numbered rules: evaluated in order (100, 200, 300...) first match wins.\n  Have DENY rules (security groups only have ALLOW).\n\n  Use NACLs for:\n    Blocking specific IPs/ranges at subnet level (DDoS mitigation)\n    Compliance (broad-stroke deny rules)\n    Subnet-wide policies\n\n  Two-layer defense:\n    NACL (subnet level) + Security Group (instance level)\n    Attacker must bypass both.\n```\n\n---\n\n## Demilitarized Zone (DMZ)\n\n```\nA DMZ is a subnet that sits between the public internet and your internal\nprivate network. It contains services that MUST be publicly accessible\nbut should not directly touch internal systems.\n\n  INTERNET\n      │\n   [Firewall 1]   <- blocks everything except 80, 443\n      │\n   [DMZ subnet]\n   [Web Server]   <- public-facing, handles HTTP requests\n   [Load Balancer]\n      │\n   [Firewall 2]  <- blocks direct internet access to internal network\n      │\n   [Internal Network]\n   [App Servers] [Databases]  <- private, no direct internet access\n\nIf the web server is compromised: attacker is in DMZ, not internal network.\nFirewall 2 prevents lateral movement to databases and app servers.\n\nModern cloud equivalent: public subnet (DMZ) + private subnet + NAT Gateway.\n```\n\n---\n\n## Common Firewall Attacks and Defenses\n\n```\nPORT SCANNING:\n  Attacker sends SYN to all 65535 ports to discover open services.\n  Defense: stateful firewall drops SYNs without follow-up ACK.\n           Rate-limit new connection attempts per IP.\n           Use intrusion detection system (IDS).\n\nSYN FLOOD (DDoS):\n  Attacker sends millions of SYN packets, never completes handshake.\n  Server's half-open connection table fills up. Legitimate connections rejected.\n  Defense: SYN cookies (server generates cookie, doesn't store state until ACK).\n           Rate limit SYN packets per source IP.\n           AWS Shield / Cloudflare absorb volumetric attacks.\n\nIP SPOOFING:\n  Attacker forges source IP to bypass IP-based allow rules.\n  Defense: Ingress/egress filtering. Verify that packets from your network\n           actually have your network's source IPs.\n\nFIREWALL BYPASS VIA ALLOWED PORT:\n  Firewall allows port 443 (HTTPS). Attacker tunnels C2 (command and control)\n  traffic over HTTPS to bypass firewall.\n  Defense: Layer 7 inspection, behavior analysis, SSL inspection.\n```\n\n---\n\n## Mind Map\n\n```\nFIREWALLS\n|\n+-- PACKET FILTERING\n|   +-- Source/dest IP, port, protocol\n|   +-- First match wins\n|   +-- Default deny all (explicit allow)\n|\n+-- STATELESS vs STATEFUL\n|   +-- Stateless: each packet independent, must allow both directions\n|   +-- Stateful: connection state table, auto-allow return traffic\n|   +-- AWS Security Groups = stateful\n|\n+-- LAYERS\n|   +-- L3/L4: IP + TCP (ports, IPs)\n|   +-- L7 WAF: HTTP payload (SQLi, XSS, rate limiting)\n|\n+-- AWS CONSTRUCTS\n|   +-- Security Groups (stateful, instance-level, allow only)\n|   +-- NACLs (stateless, subnet-level, allow + deny)\n|\n+-- NETWORK ZONES\n    +-- DMZ (public-facing services isolated from internal)\n    +-- Public subnet + private subnet + NAT\n```\n\n---\n\n## References\n\n### Videos\n- **Firewalls and Network Security** by PowerCert Animated Videos:\n  https://www.youtube.com/watch?v=kDEX1HXybrU\n  - 10 minutes. Animated firewall concepts from scratch.\n- **AWS Security Groups vs NACLs** by StephaneMaarek:\n  https://www.youtube.com/watch?v=ttc0b2NZTV0\n  - AWS-specific comparison with diagrams.\n\n### Articles\n- **AWS Security Groups docs**: https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html\n- **OWASP WAF guide**: https://owasp.org/www-community/Web_Application_Firewall\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Bastion** — A bastion host (jump server) is the single, hardened SSH endpoint exposed to the internet; all admin access to private servers tunnels through it.\n\n**Blacklist** — Blocklist/denylist blocks known-bad IPs or domains; allowlist/allowlist blocks everything except explicitly permitted entries—use allowlist where possible.\n\n**Layer7** — Layer 7 (application-layer) firewalls inspect HTTP headers, URLs, and payloads; they can block SQL injection patterns and enforce API rate limits.\n\n**Least Privilege** — Firewall least privilege: close all ports by default, open only necessary ones, log and alert on denied traffic.\n\n**Ngfw** — Next-Generation Firewalls (NGFW) add to stateful inspection: deep packet inspection, application awareness, IDS/IPS, and TLS inspection.\n\n**Whitelist** — A blocklist blocks known-bad traffic; an allowlist (whitelist) permits only explicitly approved traffic—allowlisting is more secure but less flexible.",
   "questions": [
     {
       "id": "fw-q1",
       "type": "mcq",
-      "prompt": "Stateful vs stateless firewall \u2014 key difference?",
+      "prompt": "Stateful vs stateless firewall — key difference?",
       "choices": [
         "Stateful is faster",
-        "Stateful tracks TCP session state \u2014 it knows which connections are established so return traffic is automatically allowed without explicit rules. Stateless inspects each packet in isolation",
+        "Stateful tracks TCP session state — it knows which connections are established so return traffic is automatically allowed without explicit rules. Stateless inspects each packet in isolation",
         "Stateless is more secure",
         "They are equivalent"
       ],
@@ -29,7 +29,7 @@
     {
       "id": "fw-q2",
       "type": "mcq",
-      "prompt": "AWS Security Groups vs Network ACLs \u2014 key difference?",
+      "prompt": "AWS Security Groups vs Network ACLs — key difference?",
       "choices": [
         "Security Groups are per-region; NACLs per-VPC",
         "Security Groups are stateful (return traffic automatic), applied per-resource. NACLs are stateless, applied per-subnet, support explicit DENY, numbered rules evaluated in order",
@@ -50,7 +50,7 @@
       "prompt": "Security principle for firewall default policy?",
       "choices": [
         "ALLOW ALL by default, DENY exceptions",
-        "DENY ALL by default, ALLOW specific exceptions \u2014 least-privilege principle",
+        "DENY ALL by default, ALLOW specific exceptions — least-privilege principle",
         "Block only known bad IPs",
         "Use AI to decide"
       ],
@@ -67,7 +67,7 @@
       "prompt": "What is a stateful firewall?",
       "choices": [
         "A firewall with a database",
-        "A firewall that tracks the state of active connections \u2014 allows return traffic automatically for established connections, detects port scans",
+        "A firewall that tracks the state of active connections — allows return traffic automatically for established connections, detects port scans",
         "A cloud firewall only",
         "A firewall with logging"
       ],
@@ -103,7 +103,7 @@
       "prompt": "What is a WAF (Web Application Firewall)?",
       "choices": [
         "A wireless access firewall",
-        "Layer 7 firewall that inspects HTTP content \u2014 blocks SQL injection, XSS, rate abuse, known attack patterns",
+        "Layer 7 firewall that inspects HTTP content — blocks SQL injection, XSS, rate abuse, known attack patterns",
         "A network switch",
         "A VPN endpoint"
       ],
@@ -121,7 +121,7 @@
       "prompt": "What is a DMZ (Demilitarized Zone) in network security?",
       "choices": [
         "A zone with no firewall",
-        "A subnet between the internet and internal network \u2014 contains public-facing servers (web, load balancer). Separate firewall protects internal network from DMZ.",
+        "A subnet between the internet and internal network — contains public-facing servers (web, load balancer). Separate firewall protects internal network from DMZ.",
         "A database isolation zone",
         "A VPN tunnel"
       ],
@@ -139,7 +139,7 @@
       "prompt": "What is a SYN flood attack and how do firewalls defend against it?",
       "choices": [
         "Flooding with legitimate traffic",
-        "Attacker sends millions of SYN packets without completing TCP handshake \u2014 fills server's half-open connection table. Defense: SYN cookies, rate limiting SYN packets per source IP.",
+        "Attacker sends millions of SYN packets without completing TCP handshake — fills server's half-open connection table. Defense: SYN cookies, rate limiting SYN packets per source IP.",
         "DNS amplification attack",
         "ICMP flood"
       ],
@@ -157,7 +157,7 @@
       "prompt": "What is default-deny in firewall rules?",
       "choices": [
         "Block traffic by default during maintenance",
-        "Final rule that blocks ALL traffic not explicitly allowed \u2014 forces security by explicit permission rather than explicit blocking",
+        "Final rule that blocks ALL traffic not explicitly allowed — forces security by explicit permission rather than explicit blocking",
         "Deny all internal traffic",
         "Cloud provider blocks all by default"
       ],
@@ -194,7 +194,7 @@
       "choices": [
         "Layer 7 (Application)",
         "Layer 5 (Session)",
-        "Layer 3-4 (Network/Transport) \u2014 can inspect IP addresses, TCP ports, protocols but not application payload inside encrypted connections",
+        "Layer 3-4 (Network/Transport) — can inspect IP addresses, TCP ports, protocols but not application payload inside encrypted connections",
         "Layer 1 (Physical)"
       ],
       "answerIndex": 2,
@@ -211,7 +211,7 @@
       "prompt": "What is egress filtering in firewall rules?",
       "choices": [
         "Filtering incoming traffic only",
-        "Controlling OUTBOUND traffic from your network \u2014 prevents compromised servers from phoning home to attacker C2, limits data exfiltration",
+        "Controlling OUTBOUND traffic from your network — prevents compromised servers from phoning home to attacker C2, limits data exfiltration",
         "Encryption of outbound data",
         "A VPN technology"
       ],
@@ -264,7 +264,7 @@
       "choices": [
         "Port 443 (HTTPS)",
         "Port 80 (HTTP)",
-        "Database ports (5432 PostgreSQL, 3306 MySQL, 27017 MongoDB) should NEVER be reachable from public internet \u2014 databases belong in private subnets only",
+        "Database ports (5432 PostgreSQL, 3306 MySQL, 27017 MongoDB) should NEVER be reachable from public internet — databases belong in private subnets only",
         "Port 53 (DNS)"
       ],
       "answerIndex": 2,
@@ -393,6 +393,57 @@
         "least-privilege",
         "layer7"
       ]
+    },
+    {
+      "id": "firewalls-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between a stateful and a stateless firewall?",
+      "sampleAnswer": "A stateless firewall filters packets based only on static rules (source IP, destination IP, port, protocol) — each packet is evaluated independently with no memory of previous packets. A stateful firewall (e.g., Linux iptables ESTABLISHED rule) tracks active connection state — it knows whether a packet belongs to an established, legitimate session. Stateful firewalls can block unsolicited inbound packets that don't belong to an existing connection, providing stronger security.",
+      "criteria": [
+        {
+          "id": "firewalls-sa1-c1",
+          "concept": "stateless: evaluates each packet in isolation, no connection tracking",
+          "keywords": [
+            "stateless",
+            "packet",
+            "isolation",
+            "no tracking",
+            "static rules"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "firewalls-sa1-c2",
+          "concept": "stateful: tracks connection state — allows return traffic automatically",
+          "keywords": [
+            "stateful",
+            "connection state",
+            "established",
+            "return traffic",
+            "session"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "firewalls-sa1-c3",
+          "concept": "stateful is more secure — rejects unsolicited packets not belonging to active sessions",
+          "keywords": [
+            "unsolicited",
+            "stronger",
+            "reject",
+            "session",
+            "active"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Stateful firewalls understand context (sessions); stateless evaluate each packet blindly.",
+      "tags": [
+        "firewalls",
+        "stateful",
+        "stateless"
+      ]
     }
   ],
   "flashcards": [
@@ -416,7 +467,7 @@
     {
       "id": "fw-fc3",
       "front": "Default deny principle",
-      "back": "DENY ALL by default, then ALLOW minimum required. Reduces attack surface \u2014 misconfiguration adds security rather than removing it.",
+      "back": "DENY ALL by default, then ALLOW minimum required. Reduces attack surface — misconfiguration adds security rather than removing it.",
       "tags": [
         "firewalls",
         "security"
@@ -505,7 +556,7 @@
     ],
     "hints": [
       "Think zones, not just ports: traffic should only flow in one direction between tiers.",
-      "SSH direct internet access is always a risk \u2014 use bastion/jump host or VPN.",
+      "SSH direct internet access is always a risk — use bastion/jump host or VPN.",
       "A WAF sits in front of the web tier and blocks HTTP-level attacks before they reach your code."
     ]
   },
@@ -514,7 +565,7 @@
     "labs": [
       {
         "id": "inspect-rules",
-        "title": "\ud83d\udd25 Lab 1 \u00b7 Inspect the firewall rules",
+        "title": "🔥 Lab 1 · Inspect the firewall rules",
         "description": "## Goal\nRead the rule files and pick out defaults.\n\n**Commands:** `ls`, `cat`, `head`, `grep`",
         "setup": {
           "scratchDir": "/home/student/firewall-lab",
@@ -563,7 +614,7 @@
       },
       {
         "id": "audit-and-extend",
-        "title": "\ud83d\udee1 Lab 2 \u00b7 Audit & extend",
+        "title": "🛡 Lab 2 · Audit & extend",
         "description": "## Goal\nRead the audit log and add a UDP rule.\n\n**Commands:** `cat`, `grep`, `echo >>`",
         "setup": {
           "scratchDir": "/home/student/firewall-lab",
@@ -589,6 +640,114 @@
               "matches": "-A\\s+INPUT\\s+-p\\s+udp\\s+--dport\\s+53\\s+-j\\s+ACCEPT"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare packet filter vs application-layer firewall.",
+    "items": [
+      {
+        "id": "firewalls-cc1",
+        "prompt": "Compare packet-filter (L3/L4) firewall and application-layer (L7) firewall.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Packet filter (L3/L4)",
+          "content": "# iptables rules\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\niptables -A INPUT -j DROP\n# Filters by IP, port, protocol\n# Fast — minimal processing\n# Cannot inspect HTTP content or payloads\n# Blind to SQL injection, XSS in allowed ports"
+        },
+        "dimensions": [
+          "inspection depth",
+          "performance",
+          "threat coverage"
+        ],
+        "expectedFindings": [
+          "Packet filter is fast but blind to application-layer attacks (SQLi, XSS)",
+          "WAF/L7 firewall catches application attacks at the cost of latency",
+          "Defense-in-depth: use both — L3/L4 for basic filtering, WAF for app attacks",
+          "AWS Shield + WAF is a common combination for web services"
+        ],
+        "explanation": "Use both: packet filter for efficiency, WAF for application-layer threat protection.",
+        "tags": [
+          "firewalls",
+          "WAF",
+          "packet-filter"
+        ],
+        "optionB": {
+          "label": "Application Layer Firewall (L7/WAF)",
+          "content": "# Web Application Firewall (AWS WAF, ModSecurity)\n# Inspects HTTP headers, payloads, URI\n# Blocks SQL injection: 'SELECT * FROM users'\n# Blocks XSS patterns\n# Rate limiting per user/IP at HTTP level\n# Slower (deeper inspection) but context-aware"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate hardware vs software firewall.",
+    "items": [
+      {
+        "id": "firewalls-sj1",
+        "prompt": "A startup running on AWS needs to protect their web API. Hardware or software firewall?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Hardware firewall (dedicated appliance)",
+            "content": "# Physical device (Palo Alto, Cisco ASA)\n# High throughput, hardware offload\n# Expensive: $5,000-$50,000+\n# Requires physical colocation\n# Not applicable for cloud-native workloads"
+          },
+          {
+            "id": "b",
+            "label": "Software firewall (Security Groups + WAF)",
+            "content": "# AWS Security Groups: stateful L4 firewall\n# AWS WAF: L7 application firewall\n# Scales automatically with traffic\n# Pay-per-use — $0/month for low traffic\n# Cloud-native — no hardware to manage\n# Integrate with CloudFront, ALB"
+          }
+        ],
+        "criteria": [
+          "cost",
+          "cloud compatibility",
+          "scalability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "firewalls-sj1-j1",
+            "concept": "software/cloud firewalls are elastic and pay-per-use — correct for cloud workloads",
+            "keywords": [
+              "software",
+              "elastic",
+              "pay-per-use",
+              "cloud",
+              "scales"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "firewalls-sj1-j2",
+            "concept": "hardware firewalls require physical infrastructure — not applicable in AWS",
+            "keywords": [
+              "hardware",
+              "physical",
+              "not applicable",
+              "AWS",
+              "cloud"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "firewalls-sj1-j3",
+            "concept": "security groups + WAF provide L4 + L7 protection natively in AWS",
+            "keywords": [
+              "security groups",
+              "WAF",
+              "L4",
+              "L7",
+              "AWS native"
+            ],
+            "weight": 15
+          }
+        ],
+        "explanation": "Software firewalls (Security Groups + WAF) are the correct choice for cloud-native workloads.",
+        "tags": [
+          "firewalls",
+          "hardware",
+          "software",
+          "AWS"
         ]
       }
     ]

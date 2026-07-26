@@ -7,7 +7,7 @@
   "prereqs": [
     "system-design-fundamentals"
   ],
-  "guide": "# API Design Patterns \u2014 The Contract Between Services\n\n## Mental Model\nAn API is a contract. Callers depend on it. Breaking it breaks them. Good API design prioritises:\n1. **Clarity** \u2014 obvious what each endpoint does and returns\n2. **Stability** \u2014 changes are backward-compatible\n3. **Performance** \u2014 right granularity, right format for the use case\n\n## REST \u2014 The Standard\n\n### Resource naming\n```\n# Good \u2014 noun, plural, hierarchical\nGET    /users                  # list users\nGET    /users/{id}             # get one user\nPOST   /users                  # create user\nPUT    /users/{id}             # replace user\nPATCH  /users/{id}             # partial update\nDELETE /users/{id}             # delete user\n\nGET    /users/{id}/orders      # user's orders\nGET    /users/{id}/orders/{oid}# specific order\n\n# Bad \u2014 verb in URL, non-standard\nPOST /getUser\nGET  /deleteUser?id=123\n```\n\n### HTTP status codes that matter\n| Code | Meaning | When to use |\n|------|---------|-------------|\n| 200 | OK | successful GET, PUT, PATCH |\n| 201 | Created | successful POST |\n| 204 | No Content | successful DELETE |\n| 400 | Bad Request | validation error, malformed JSON |\n| 401 | Unauthorized | missing/invalid auth token |\n| 403 | Forbidden | valid auth, but no permission |\n| 404 | Not Found | resource doesn't exist |\n| 409 | Conflict | duplicate create, optimistic lock |\n| 422 | Unprocessable | semantic validation failed |\n| 429 | Too Many Requests | rate limited |\n| 500 | Internal Server Error | unexpected server error |\n\n### Pagination patterns\n```\n# Offset pagination \u2014 simple, SQL-friendly, inconsistent on inserts\nGET /posts?page=2&limit=20\nResponse: { data: [...], total: 500, page: 2, limit: 20 }\n\n# Cursor pagination \u2014 consistent for real-time feeds, no offset drift\nGET /posts?cursor=eyJpZCI6MTIzfQ&limit=20\nResponse: { data: [...], nextCursor: \"eyJpZCI6MTQzfQ\", hasMore: true }\n\n# Keyset pagination \u2014 most efficient for DB (uses indexed WHERE clause)\nGET /posts?afterId=143&limit=20\n```\n\n**Rule:** Use cursor/keyset pagination for feeds and real-time data. Offset is fine for admin dashboards.\n\n## GraphQL \u2014 Query What You Need\n```graphql\n# Client requests exactly what it needs\nquery {\n  user(id: \"123\") {\n    name\n    email\n    orders(last: 5) {\n      id\n      total\n      status\n    }\n  }\n}\n```\n\n```\nREST problems GraphQL solves:\n  Over-fetching: REST returns whole object even if you need 2 fields\n  Under-fetching: need 3 REST calls to assemble one screen\n  GraphQL: one request, exactly the shape you need\n```\n\n**When NOT to use GraphQL:** Simple CRUD, caching is critical (REST caches at HTTP layer; GraphQL typically uses POST \u2192 no HTTP caching), team unfamiliar with schema design.\n\n## gRPC \u2014 High-Performance Service-to-Service\n```protobuf\n// user.proto \u2014 contract defined in Protobuf\nservice UserService {\n    rpc GetUser(UserRequest) returns (UserResponse);\n    rpc ListUsers(ListRequest) returns (stream UserResponse);  // server streaming\n}\n\nmessage UserRequest { string id = 1; }\nmessage UserResponse { string id = 1; string name = 2; int32 age = 3; }\n```\ngRPC generates client/server code in any language. Uses HTTP/2 (multiplexing, header compression, bidirectional streaming).\n\n**When to use gRPC:** internal service-to-service (microservices), high throughput, streaming, polyglot environments.\n\n## API Versioning Strategies\n```\n# URL versioning (most visible, easy to route)\nGET /v1/users\nGET /v2/users\n\n# Header versioning (clean URLs, harder to test in browser)\nGET /users\nAccept: application/vnd.myapp.v2+json\n\n# Query param (least preferred)\nGET /users?version=2\n```\n\n**Semantic versioning rules:**\n- Breaking change (removed field, changed type) \u2192 new major version `/v2`\n- Additive change (new optional field) \u2192 backward compatible, no new version needed\n- Bug fix in behavior \u2192 patch, keep same version\n\n## Idempotency \u2014 Safe to Retry\n```\nIdempotent operations:\n  GET    \u2014 always safe\n  PUT    \u2014 same request \u2192 same result\n  DELETE \u2014 deleting already-deleted = 404 or 204 (still safe)\n\nNon-idempotent:\n  POST   \u2014 creates a new resource each time\n\nMake POST idempotent with Idempotency-Key:\n  POST /payments\n  Idempotency-Key: client-uuid-12345\n\nServer stores the key + response. On retry with same key \u2192 return stored response, don't process again.\n```\n\n## Common Pitfalls\n- **Exposing DB schema in API**: `userId` in DB becomes `user_id` in API \u2014 don't expose internal column names; use a stable API name\n- **Returning 200 for errors**: `{ \"status\": \"error\" }` with HTTP 200 \u2014 clients can't distinguish success from failure at HTTP layer\n- **Missing pagination**: returning 10k records in one response \u2014 always paginate\n- **Inconsistent naming**: mixing `camelCase` and `snake_case` in same API\n- **No versioning strategy from day 1**: adding `/v2` after production = pain; plan from the start\n\n## Connections\n- `system-design-fundamentals` \u2014 APIs are the interface of system components\n- `distributed-systems` \u2014 API design affects how services communicate\n- `rate-limiting` \u2014 Rate limit at API gateway; API design must signal limits (429 + Retry-After)\n- `networking-rpc` \u2014 gRPC is RPC over HTTP/2\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Best Practices** \u2014 API best practices: use nouns not verbs in REST paths, version the API, return meaningful HTTP status codes, document with OpenAPI, and rate-limit all endpoints.\n\n**Database** \u2014 API-to-database patterns: use pagination (cursor or offset) to avoid full-table scans, add DB indexes on filter columns, and cache frequent read-heavy endpoints.",
+  "guide": "# API Design Patterns — The Contract Between Services\n\n## Mental Model\nAn API is a contract. Callers depend on it. Breaking it breaks them. Good API design prioritises:\n1. **Clarity** — obvious what each endpoint does and returns\n2. **Stability** — changes are backward-compatible\n3. **Performance** — right granularity, right format for the use case\n\n## REST — The Standard\n\n### Resource naming\n```\n# Good — noun, plural, hierarchical\nGET    /users                  # list users\nGET    /users/{id}             # get one user\nPOST   /users                  # create user\nPUT    /users/{id}             # replace user\nPATCH  /users/{id}             # partial update\nDELETE /users/{id}             # delete user\n\nGET    /users/{id}/orders      # user's orders\nGET    /users/{id}/orders/{oid}# specific order\n\n# Bad — verb in URL, non-standard\nPOST /getUser\nGET  /deleteUser?id=123\n```\n\n### HTTP status codes that matter\n| Code | Meaning | When to use |\n|------|---------|-------------|\n| 200 | OK | successful GET, PUT, PATCH |\n| 201 | Created | successful POST |\n| 204 | No Content | successful DELETE |\n| 400 | Bad Request | validation error, malformed JSON |\n| 401 | Unauthorized | missing/invalid auth token |\n| 403 | Forbidden | valid auth, but no permission |\n| 404 | Not Found | resource doesn't exist |\n| 409 | Conflict | duplicate create, optimistic lock |\n| 422 | Unprocessable | semantic validation failed |\n| 429 | Too Many Requests | rate limited |\n| 500 | Internal Server Error | unexpected server error |\n\n### Pagination patterns\n```\n# Offset pagination — simple, SQL-friendly, inconsistent on inserts\nGET /posts?page=2&limit=20\nResponse: { data: [...], total: 500, page: 2, limit: 20 }\n\n# Cursor pagination — consistent for real-time feeds, no offset drift\nGET /posts?cursor=eyJpZCI6MTIzfQ&limit=20\nResponse: { data: [...], nextCursor: \"eyJpZCI6MTQzfQ\", hasMore: true }\n\n# Keyset pagination — most efficient for DB (uses indexed WHERE clause)\nGET /posts?afterId=143&limit=20\n```\n\n**Rule:** Use cursor/keyset pagination for feeds and real-time data. Offset is fine for admin dashboards.\n\n## GraphQL — Query What You Need\n```graphql\n# Client requests exactly what it needs\nquery {\n  user(id: \"123\") {\n    name\n    email\n    orders(last: 5) {\n      id\n      total\n      status\n    }\n  }\n}\n```\n\n```\nREST problems GraphQL solves:\n  Over-fetching: REST returns whole object even if you need 2 fields\n  Under-fetching: need 3 REST calls to assemble one screen\n  GraphQL: one request, exactly the shape you need\n```\n\n**When NOT to use GraphQL:** Simple CRUD, caching is critical (REST caches at HTTP layer; GraphQL typically uses POST → no HTTP caching), team unfamiliar with schema design.\n\n## gRPC — High-Performance Service-to-Service\n```protobuf\n// user.proto — contract defined in Protobuf\nservice UserService {\n    rpc GetUser(UserRequest) returns (UserResponse);\n    rpc ListUsers(ListRequest) returns (stream UserResponse);  // server streaming\n}\n\nmessage UserRequest { string id = 1; }\nmessage UserResponse { string id = 1; string name = 2; int32 age = 3; }\n```\ngRPC generates client/server code in any language. Uses HTTP/2 (multiplexing, header compression, bidirectional streaming).\n\n**When to use gRPC:** internal service-to-service (microservices), high throughput, streaming, polyglot environments.\n\n## API Versioning Strategies\n```\n# URL versioning (most visible, easy to route)\nGET /v1/users\nGET /v2/users\n\n# Header versioning (clean URLs, harder to test in browser)\nGET /users\nAccept: application/vnd.myapp.v2+json\n\n# Query param (least preferred)\nGET /users?version=2\n```\n\n**Semantic versioning rules:**\n- Breaking change (removed field, changed type) → new major version `/v2`\n- Additive change (new optional field) → backward compatible, no new version needed\n- Bug fix in behavior → patch, keep same version\n\n## Idempotency — Safe to Retry\n```\nIdempotent operations:\n  GET    — always safe\n  PUT    — same request → same result\n  DELETE — deleting already-deleted = 404 or 204 (still safe)\n\nNon-idempotent:\n  POST   — creates a new resource each time\n\nMake POST idempotent with Idempotency-Key:\n  POST /payments\n  Idempotency-Key: client-uuid-12345\n\nServer stores the key + response. On retry with same key → return stored response, don't process again.\n```\n\n## Common Pitfalls\n- **Exposing DB schema in API**: `userId` in DB becomes `user_id` in API — don't expose internal column names; use a stable API name\n- **Returning 200 for errors**: `{ \"status\": \"error\" }` with HTTP 200 — clients can't distinguish success from failure at HTTP layer\n- **Missing pagination**: returning 10k records in one response — always paginate\n- **Inconsistent naming**: mixing `camelCase` and `snake_case` in same API\n- **No versioning strategy from day 1**: adding `/v2` after production = pain; plan from the start\n\n## Connections\n- `system-design-fundamentals` — APIs are the interface of system components\n- `distributed-systems` — API design affects how services communicate\n- `rate-limiting` — Rate limit at API gateway; API design must signal limits (429 + Retry-After)\n- `networking-rpc` — gRPC is RPC over HTTP/2\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Best Practices** — API best practices: use nouns not verbs in REST paths, version the API, return meaningful HTTP status codes, document with OpenAPI, and rate-limit all endpoints.\n\n**Database** — API-to-database patterns: use pagination (cursor or offset) to avoid full-table scans, add DB indexes on filter columns, and cache frequent read-heavy endpoints.",
   "questions": [
     {
       "id": "apidp-q1",
@@ -54,7 +54,7 @@
         "No real difference"
       ],
       "answerIndex": 1,
-      "explanation": "Offset drift: if rows are inserted between page 1 and page 2 requests, page 2 might duplicate the last item of page 1. Cursor-based pagination uses a stable pointer (ID/timestamp) \u2014 no drift.",
+      "explanation": "Offset drift: if rows are inserted between page 1 and page 2 requests, page 2 might duplicate the last item of page 1. Cursor-based pagination uses a stable pointer (ID/timestamp) — no drift.",
       "tags": [
         "pagination"
       ]
@@ -70,7 +70,7 @@
         "Caching"
       ],
       "answerIndex": 1,
-      "explanation": "REST: fixed response shapes. GraphQL: client specifies exactly what it needs \u2014 no wasted bandwidth, no waterfall requests.",
+      "explanation": "REST: fixed response shapes. GraphQL: client specifies exactly what it needs — no wasted bandwidth, no waterfall requests.",
       "tags": [
         "graphql"
       ]
@@ -118,7 +118,7 @@
         "They are interchangeable"
       ],
       "answerIndex": 1,
-      "explanation": "401 = 'who are you?' 403 = 'I know who you are, but you can't do this.' Always distinguish them \u2014 helps clients know whether to re-authenticate or request permissions.",
+      "explanation": "401 = 'who are you?' 403 = 'I know who you are, but you can't do this.' Always distinguish them — helps clients know whether to re-authenticate or request permissions.",
       "tags": [
         "rest",
         "status-codes"
@@ -189,7 +189,7 @@
         "GraphQL can't handle complex queries"
       ],
       "answerIndex": 1,
-      "explanation": "REST GET responses cache naturally at CDN/proxy level. GraphQL uses POST for queries (to send the query body) \u2014 CDNs don't cache POSTs, requiring application-level caching.",
+      "explanation": "REST GET responses cache naturally at CDN/proxy level. GraphQL uses POST for queries (to send the query body) — CDNs don't cache POSTs, requiring application-level caching.",
       "tags": [
         "graphql",
         "caching"
@@ -200,13 +200,13 @@
       "type": "mcq",
       "prompt": "What should a PATCH vs PUT request body contain?",
       "choices": [
-        "Same thing \u2014 both full resource representation",
+        "Same thing — both full resource representation",
         "PATCH: only the fields to change. PUT: the complete new resource representation.",
         "PUT: partial update. PATCH: full update.",
         "No body required for either"
       ],
       "answerIndex": 1,
-      "explanation": "PUT replaces the entire resource (omitted fields get default/null values). PATCH is a partial update \u2014 only include what's changing.",
+      "explanation": "PUT replaces the entire resource (omitted fields get default/null values). PATCH is a partial update — only include what's changing.",
       "tags": [
         "rest",
         "http-methods"
@@ -223,7 +223,7 @@
         "MessagePack"
       ],
       "answerIndex": 2,
-      "explanation": "gRPC uses Protocol Buffers \u2014 a binary format 3-10x smaller and faster to serialize/deserialize than JSON. Requires generated code from `.proto` schema files.",
+      "explanation": "gRPC uses Protocol Buffers — a binary format 3-10x smaller and faster to serialize/deserialize than JSON. Requires generated code from `.proto` schema files.",
       "tags": [
         "grpc"
       ]
@@ -257,7 +257,7 @@
         "Random sampling"
       ],
       "answerIndex": 2,
-      "explanation": "Keyset pagination uses `WHERE id > :lastId LIMIT n` \u2014 a full index scan with a seek. `OFFSET n` requires DB to scan and discard n rows \u2014 gets slower as offset grows.",
+      "explanation": "Keyset pagination uses `WHERE id > :lastId LIMIT n` — a full index scan with a seek. `OFFSET n` requires DB to scan and discard n rows — gets slower as offset grows.",
       "tags": [
         "pagination",
         "database"
@@ -268,8 +268,8 @@
       "type": "mcq",
       "prompt": "Should you expose database column names directly in your API?",
       "choices": [
-        "Yes \u2014 simplifies mapping",
-        "No \u2014 it couples your API contract to DB internals; use stable API names",
+        "Yes — simplifies mapping",
+        "No — it couples your API contract to DB internals; use stable API names",
         "Only for admin endpoints",
         "Only if using camelCase"
       ],
@@ -346,10 +346,64 @@
         "GraphQL schema with N+1 types"
       ],
       "answerIndex": 1,
-      "explanation": "Classic: fetch 100 users (1 query), then for each user fetch their orders (100 queries) = 101 queries. Solution: DataLoader \u2014 batches all individual item requests into one query.",
+      "explanation": "Classic: fetch 100 users (1 query), then for each user fetch their orders (100 queries) = 101 queries. Solution: DataLoader — batches all individual item requests into one query.",
       "tags": [
         "graphql",
         "performance"
+      ]
+    },
+    {
+      "id": "api-design-patterns-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain API Design Patterns in your own words. What problem does it solve, what trade-off does it introduce, and when would you use it?",
+      "sampleAnswer": "API Design Patterns matters because Master REST, GraphQL, gRPC, versioning, pagination, and idempotency for production-grade APIs. A strong answer names the problem it solves, the constraints it responds to, and the trade-off it creates. In practice, use it when the system or learner goal needs api, master, rest, graphql; avoid applying it mechanically when a simpler approach already satisfies the constraints.",
+      "criteria": [
+        {
+          "id": "api-design-patterns-sa1-c1",
+          "concept": "Names the core API Design Patterns idea",
+          "keywords": [
+            "api",
+            "master",
+            "rest",
+            "graphql",
+            "api design patterns"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "api-design-patterns-sa1-c2",
+          "concept": "Explains the problem or constraint it solves",
+          "keywords": [
+            "problem",
+            "constraint",
+            "use",
+            "solve",
+            "need"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "api-design-patterns-sa1-c3",
+          "concept": "Mentions a trade-off or practical consequence",
+          "keywords": [
+            "tradeoff",
+            "trade-off",
+            "cost",
+            "risk",
+            "complexity",
+            "performance"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "API Design Patterns should be explained through the problem, the constraint, and the trade-off rather than as a memorized definition.",
+      "tags": [
+        "api-design-patterns",
+        "systems",
+        "api",
+        "master",
+        "rest"
       ]
     }
   ],
@@ -365,7 +419,7 @@
     {
       "id": "apidp-fc2",
       "front": "201 vs 200 vs 204",
-      "back": "200: success with body (GET, PUT, PATCH). 201: resource created (POST) \u2014 include Location header. 204: success, no body (DELETE).",
+      "back": "200: success with body (GET, PUT, PATCH). 201: resource created (POST) — include Location header. 204: success, no body (DELETE).",
       "tags": [
         "status-codes"
       ]
@@ -381,7 +435,7 @@
     {
       "id": "apidp-fc4",
       "front": "Idempotency-Key pattern",
-      "back": "Client sends UUID header. Server stores `(key \u2192 response)`. On retry with same key: return cached response, no reprocessing. Critical for payments and POST mutations.",
+      "back": "Client sends UUID header. Server stores `(key → response)`. On retry with same key: return cached response, no reprocessing. Critical for payments and POST mutations.",
       "tags": [
         "idempotency"
       ]
@@ -398,7 +452,7 @@
     {
       "id": "apidp-fc6",
       "front": "Breaking vs non-breaking API change",
-      "back": "Breaking: remove field, change type, rename field, change behavior. Non-breaking: add optional field, add endpoint, improve performance. Breaking \u2192 new major version.",
+      "back": "Breaking: remove field, change type, rename field, change behavior. Non-breaking: add optional field, add endpoint, improve performance. Breaking → new major version.",
       "tags": [
         "versioning"
       ]
@@ -415,7 +469,7 @@
     {
       "id": "apidp-fc8",
       "front": "GraphQL N+1 solution",
-      "back": "DataLoader: batches individual field resolvers into one query per type. Instead of 100 user queries \u2192 1 query with WHERE id IN (...). Essential for any list query with nested data.",
+      "back": "DataLoader: batches individual field resolvers into one query per type. Instead of 100 user queries → 1 query with WHERE id IN (...). Essential for any list query with nested data.",
       "tags": [
         "graphql",
         "performance"
@@ -423,7 +477,7 @@
     }
   ],
   "project": {
-    "brief": "Design the API for a social media feed service. Users can post, follow others, and see a personalized feed. Design: (1) REST endpoints for posts, follows, and feed; (2) pagination strategy for the feed (justify choice); (3) GraphQL schema alternative for a mobile client that needs flexible data; (4) one example of an idempotent operation and how you'd implement it; (5) versioning strategy. No implementation code \u2014 just API contracts and decisions.",
+    "brief": "Design the API for a social media feed service. Users can post, follow others, and see a personalized feed. Design: (1) REST endpoints for posts, follows, and feed; (2) pagination strategy for the feed (justify choice); (3) GraphQL schema alternative for a mobile client that needs flexible data; (4) one example of an idempotent operation and how you'd implement it; (5) versioning strategy. No implementation code — just API contracts and decisions.",
     "checklist": [
       {
         "id": "apidp-p1",
@@ -452,10 +506,10 @@
       }
     ],
     "hints": [
-      "Feed endpoint: cursor pagination \u2014 real-time feed changes during browsing make offset drift a real problem.",
-      "Follow: POST /users/{id}/follows/{followeeId} \u2014 idempotent with idempotency key to prevent double-follow from retries.",
-      "GraphQL: type Post { id, content, author: User, likes: Int } \u2014 shows how schema composes types.",
-      "Versioning: embed /v1/ from day 1 even if you never need /v2/ \u2014 no cost upfront, huge benefit later."
+      "Feed endpoint: cursor pagination — real-time feed changes during browsing make offset drift a real problem.",
+      "Follow: POST /users/{id}/follows/{followeeId} — idempotent with idempotency key to prevent double-follow from retries.",
+      "GraphQL: type Post { id, content, author: User, likes: Int } — shows how schema composes types.",
+      "Versioning: embed /v1/ from day 1 even if you never need /v2/ — no cost upfront, huge benefit later."
     ]
   },
   "practice": {
@@ -463,7 +517,7 @@
     "labs": [
       {
         "id": "openapi",
-        "title": "\ud83d\udcdc Lab 1 \u00b7 OpenAPI spec",
+        "title": "📜 Lab 1 · OpenAPI spec",
         "description": "## Goal\nGrep paths, verbs, status codes, params.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/api-lab",
@@ -521,7 +575,7 @@
       },
       {
         "id": "rest-graphql-grpc",
-        "title": "\ud83c\udd9a Lab 2 \u00b7 REST vs GraphQL vs gRPC",
+        "title": "🆚 Lab 2 · REST vs GraphQL vs gRPC",
         "description": "## Goal\nGrep tradeoffs.\n\n**Commands:** `cat`, `grep`, `echo >>`",
         "setup": {
           "scratchDir": "/home/student/api-lab",
@@ -565,7 +619,7 @@
       },
       {
         "id": "versioning",
-        "title": "\ud83d\udd16 Lab 3 \u00b7 Versioning",
+        "title": "🔖 Lab 3 · Versioning",
         "description": "## Goal\nGrep versioning strategies.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/api-lab",
@@ -596,6 +650,122 @@
             "prompt": "Find the `Sunset` header note.",
             "expectCommand": "grep\\s+.*Sunset.*versioning\\.md"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze how API Design Patterns changes a real production architecture.",
+    "items": [
+      {
+        "id": "api-design-patterns-cc1",
+        "prompt": "Compare a naive approach with a API Design Patterns-aware approach for a production architecture.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Naive approach",
+          "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+        },
+        "dimensions": [
+          "scalability",
+          "latency",
+          "operational complexity",
+          "failure isolation"
+        ],
+        "expectedFindings": [
+          "The API Design Patterns-aware approach is stronger when its constraints match the problem.",
+          "The naive approach may be simpler, but it hides risk once scale, correctness, or collaboration pressure increases.",
+          "A strong analysis should name the trade-off, not just declare one option better."
+        ],
+        "explanation": "API Design Patterns is an Analyze-tier topic when you compare when it helps, when it adds cost, and which constraints justify it.",
+        "tags": [
+          "api-design-patterns",
+          "systems",
+          "api",
+          "master",
+          "rest"
+        ],
+        "optionB": {
+          "label": "API Design Patterns-aware approach",
+          "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate candidate decisions that use API Design Patterns.",
+    "items": [
+      {
+        "id": "api-design-patterns-sj1",
+        "prompt": "Which option is the better use of API Design Patterns for a realistic production architecture?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Naive option",
+            "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+          },
+          {
+            "id": "b",
+            "label": "API Design Patterns-aware option",
+            "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+          }
+        ],
+        "criteria": [
+          "scalability",
+          "reliability",
+          "operability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "api-design-patterns-sj1-j1",
+            "concept": "Connects the choice to API Design Patterns",
+            "keywords": [
+              "api",
+              "master",
+              "rest",
+              "graphql",
+              "scale",
+              "latency",
+              "failure",
+              "observability",
+              "tradeoff"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "api-design-patterns-sj1-j2",
+            "concept": "Explains constraint or risk reduction",
+            "keywords": [
+              "constraint",
+              "risk",
+              "scale",
+              "failure",
+              "cost",
+              "correct"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "api-design-patterns-sj1-j3",
+            "concept": "Acknowledges trade-offs",
+            "keywords": [
+              "tradeoff",
+              "trade-off",
+              "complexity",
+              "cost",
+              "overhead"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "The better choice applies API Design Patterns because it reasons from constraints and trade-offs instead of relying on a toy-case implementation.",
+        "tags": [
+          "api-design-patterns",
+          "systems",
+          "api",
+          "master",
+          "rest"
         ]
       }
     ]

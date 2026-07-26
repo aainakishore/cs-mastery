@@ -3,11 +3,11 @@
   "unit": 4,
   "order": 30,
   "title": "React Hooks Deep Dive",
-  "summary": "useMemo, useCallback, useRef, useReducer, and custom hooks \u2014 when and why to use each one.",
+  "summary": "useMemo, useCallback, useRef, useReducer, and custom hooks — when and why to use each one.",
   "prereqs": [
     "react-state-effects"
   ],
-  "guide": "# React Hooks Deep Dive\n\n## The Hooks You Reach For After useState/useEffect\n\nOnce you understand state and effects, the next layer of hooks controls two things: **performance** (useMemo, useCallback) and **escape hatches** from the rendering model (useRef, useReducer).\n\n```\nHook taxonomy:\n  State:       useState, useReducer       \u2190 triggers re-renders\n  Side effect: useEffect, useLayoutEffect \u2190 bridges outside world\n  Performance: useMemo, useCallback       \u2190 skip re-computation\n  Imperative:  useRef                     \u2190 mutable, doesn't re-render\n  Custom:      use*                       \u2190 compose the above\n```\n\n## useRef \u2014 a box that persists without triggering re-renders\n\nThink of `useRef` as a cardboard box sitting next to your component. You can put anything in it, take it out, change it \u2014 and React never notices. No re-render.\n\n```\n  useState:  value change \u2500\u2500\u25ba re-render \u2500\u2500\u25ba new snapshot\n  useRef:    value change \u2500\u2500\u25ba NOTHING   \u2500\u2500\u25ba same render (just the box changed)\n```\n\n### Two use cases\n\n```tsx\n// 1. DOM reference \u2014 access the real DOM node\nconst inputRef = useRef<HTMLInputElement>(null);\n\nreturn (\n  <>\n    <input ref={inputRef} />\n    <button onClick={() => inputRef.current?.focus()}>Focus</button>\n  </>\n);\n// inputRef.current is the real DOM <input> element after mount\n\n// 2. Storing a mutable value that survives re-renders but doesn't trigger one\nconst timerId = useRef<ReturnType<typeof setTimeout> | null>(null);\n\nfunction handleSearch(query: string) {\n  if (timerId.current) clearTimeout(timerId.current);\n  timerId.current = setTimeout(() => doSearch(query), 300);\n  // changing timerId.current never causes a re-render\n}\n```\n\n### The key difference from state\n\n```\nuseState:                    useRef:\n  render 1: count = 0          render 1: ref.current = 0\n  setState(1)                  ref.current = 1\n  render 2: count = 1          (no render 2 happens)\n  \u2014 React updates the UI       \u2014 React is unaware\n```\n\n## useMemo \u2014 cache expensive calculations\n\n`useMemo` returns a cached value and only recomputes it when dependencies change.\n\n```tsx\n// Without useMemo: filterProducts runs on every re-render\nconst filtered = filterProducts(products, query);\n\n// With useMemo: only runs when products or query change\nconst filtered = useMemo(\n  () => filterProducts(products, query),\n  [products, query]\n);\n```\n\n```\nRender 1: products=[...], query='a'  \u2192 filterProducts runs \u2192 cached\nRender 2: someOtherState changed     \u2192 filterProducts SKIPPED \u2192 return cache\nRender 3: query='ab'                 \u2192 filterProducts runs \u2192 new cache\n```\n\n### When NOT to use useMemo\n\n```\nuseMemo overhead: ref comparison + function call bookkeeping\n\nOnly beneficial when:\n  \u2713 Computation is genuinely expensive (>1ms)\n  \u2713 Component re-renders frequently with unchanged deps\n  \u2717 Cheap calculations \u2014 useMemo costs more than the calc\n  \u2717 Value is used in JSX directly \u2014 React.memo is the tool for that\n```\n\n## useCallback \u2014 stable function references\n\n`useCallback` is `useMemo` for functions. It returns the same function reference unless deps change.\n\n```tsx\n// Without useCallback: new function reference on every render\nconst handleClick = () => doSomething(id);\n// Every render creates a new function \u2192 breaks React.memo on children\n\n// With useCallback: same reference when id hasn't changed\nconst handleClick = useCallback(\n  () => doSomething(id),\n  [id]\n);\n```\n\n```\nRender 1: id=5   \u2192 handleClick_v1 created, cached\nRender 2: name changed (id still 5) \u2192 handleClick_v1 RETURNED from cache\nRender 3: id=6   \u2192 handleClick_v2 created, cached\n\n<ExpensiveChild onClick={handleClick} />  \u2190 same ref = no re-render in v1/v2 boundary\n```\n\n### useCallback + React.memo pattern\n\n```tsx\n// Child wrapped in memo \u2014 only re-renders when props change by reference\nconst Button = React.memo(({ onClick }: { onClick: () => void }) => {\n  return <button onClick={onClick}>Click</button>;\n});\n\n// Parent: stable callback reference prevents unnecessary Button re-renders\nconst Parent = () => {\n  const [count, setCount] = useState(0);\n  const handleClick = useCallback(() => setCount(c => c + 1), []);\n  //                                                           ^^ no deps = always same ref\n  return <Button onClick={handleClick} />;\n};\n```\n\n## useReducer \u2014 complex state with actions\n\nWhen state transitions depend on previous state in complex ways, `useReducer` models the change as an explicit action dispatched to a reducer function.\n\n```\nuseState:\n  setItems([...items, newItem])  \u2190 caller decides HOW to change state\n\nuseReducer:\n  dispatch({ type: 'ADD_ITEM', payload: newItem })  \u2190 caller says WHAT happened\n  reducer decides HOW to change state               \u2190 logic is centralised\n```\n\n```tsx\ntype State = { items: string[]; loading: boolean; error: string | null };\ntype Action =\n  | { type: 'FETCH_START' }\n  | { type: 'FETCH_SUCCESS'; payload: string[] }\n  | { type: 'FETCH_ERROR'; payload: string };\n\nfunction reducer(state: State, action: Action): State {\n  switch (action.type) {\n    case 'FETCH_START':   return { ...state, loading: true, error: null };\n    case 'FETCH_SUCCESS': return { ...state, loading: false, items: action.payload };\n    case 'FETCH_ERROR':   return { ...state, loading: false, error: action.payload };\n  }\n}\n\nconst [state, dispatch] = useReducer(reducer, { items: [], loading: false, error: null });\n```\n\n## Custom hooks \u2014 composing hooks into reusable units\n\nA custom hook is just a function that calls other hooks. The naming convention `use*` tells React (and linters) that hook rules apply.\n\n```tsx\n// Extract repeated logic into a reusable hook\nfunction useWindowSize() {\n  const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });\n\n  useEffect(() => {\n    const handler = () => setSize({ w: window.innerWidth, h: window.innerHeight });\n    window.addEventListener('resize', handler);\n    return () => window.removeEventListener('resize', handler);\n  }, []);\n\n  return size;\n}\n\n// Usage:\nconst { w, h } = useWindowSize();\n```\n\n```\nCustom hook anatomy:\n  function use<Name>(params) {\n    // 1. Declare state/refs\n    // 2. Set up effects\n    // 3. Return values/actions\n  }\n\n  Each component calling use<Name> gets its OWN instance of the state.\n  Hooks do NOT share state between components (unless combined with Context).\n```\n\n## useLayoutEffect \u2014 synchronous DOM measurement\n\n```\nuseEffect:         layout \u2192 paint \u2192 effect runs\nuseLayoutEffect:   layout \u2192 effect runs \u2192 paint\n\nUse when you need to read/mutate the DOM synchronously\nbefore the browser paints \u2014 e.g. measuring element size,\nscrolling to position, tooltip placement.\n\nWarning: blocks paint \u2014 use sparingly.\n```\n\n## Complexity and Cost Reference\n\n| Hook | Re-renders | Cost | Use when |\n|---|---|---|---|\n| useMemo | 0 | deps comparison overhead | Expensive computation, frequent re-renders |\n| useCallback | 0 | deps comparison overhead | Passing callbacks to memo'd children |\n| useRef | 0 | Negligible | DOM refs, persisting values without render |\n| useReducer | 1 per dispatch | Low | Complex multi-field state transitions |\n\n## Common Pitfalls\n- `useMemo`/`useCallback` premature optimisation \u2014 profile first, add memos second\n- `useRef` for values that SHOULD trigger a re-render \u2014 use useState instead\n- Custom hook calling regular functions with hooks named `use*` \u2014 only matters if linters misread it; ensure hooks are always called unconditionally\n- `useReducer` referential stability: dispatch function is stable (same reference every render) \u2014 safe in effect dep arrays\n\n## Connections\n- **react-rendering** \u2014 React.memo + useCallback prevent unnecessary child re-renders\n- **react-state-effects** \u2014 useReducer replaces complex useState patterns\n- **react-context** \u2014 custom hooks are the standard way to expose context values\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Design** \u2014 Hook design rule: each hook should have one responsibility; compose complex behaviour from multiple small hooks rather than one large hook.\n\n**Memoisation** \u2014 useMemo caches the return value of a computation; useCallback caches the function reference itself; both take a dependency array and recalculate when deps change.\n**Usedebounced** \u2014 `useDebounced(value, delay)` is a custom hook that returns a debounced copy of `value`; it delays updating the output until `delay` ms after the last change.",
+  "guide": "# React Hooks Deep Dive\n\n## The Hooks You Reach For After useState/useEffect\n\nOnce you understand state and effects, the next layer of hooks controls two things: **performance** (useMemo, useCallback) and **escape hatches** from the rendering model (useRef, useReducer).\n\n```\nHook taxonomy:\n  State:       useState, useReducer       ← triggers re-renders\n  Side effect: useEffect, useLayoutEffect ← bridges outside world\n  Performance: useMemo, useCallback       ← skip re-computation\n  Imperative:  useRef                     ← mutable, doesn't re-render\n  Custom:      use*                       ← compose the above\n```\n\n## useRef — a box that persists without triggering re-renders\n\nThink of `useRef` as a cardboard box sitting next to your component. You can put anything in it, take it out, change it — and React never notices. No re-render.\n\n```\n  useState:  value change ──► re-render ──► new snapshot\n  useRef:    value change ──► NOTHING   ──► same render (just the box changed)\n```\n\n### Two use cases\n\n```tsx\n// 1. DOM reference — access the real DOM node\nconst inputRef = useRef<HTMLInputElement>(null);\n\nreturn (\n  <>\n    <input ref={inputRef} />\n    <button onClick={() => inputRef.current?.focus()}>Focus</button>\n  </>\n);\n// inputRef.current is the real DOM <input> element after mount\n\n// 2. Storing a mutable value that survives re-renders but doesn't trigger one\nconst timerId = useRef<ReturnType<typeof setTimeout> | null>(null);\n\nfunction handleSearch(query: string) {\n  if (timerId.current) clearTimeout(timerId.current);\n  timerId.current = setTimeout(() => doSearch(query), 300);\n  // changing timerId.current never causes a re-render\n}\n```\n\n### The key difference from state\n\n```\nuseState:                    useRef:\n  render 1: count = 0          render 1: ref.current = 0\n  setState(1)                  ref.current = 1\n  render 2: count = 1          (no render 2 happens)\n  — React updates the UI       — React is unaware\n```\n\n## useMemo — cache expensive calculations\n\n`useMemo` returns a cached value and only recomputes it when dependencies change.\n\n```tsx\n// Without useMemo: filterProducts runs on every re-render\nconst filtered = filterProducts(products, query);\n\n// With useMemo: only runs when products or query change\nconst filtered = useMemo(\n  () => filterProducts(products, query),\n  [products, query]\n);\n```\n\n```\nRender 1: products=[...], query='a'  → filterProducts runs → cached\nRender 2: someOtherState changed     → filterProducts SKIPPED → return cache\nRender 3: query='ab'                 → filterProducts runs → new cache\n```\n\n### When NOT to use useMemo\n\n```\nuseMemo overhead: ref comparison + function call bookkeeping\n\nOnly beneficial when:\n  ✓ Computation is genuinely expensive (>1ms)\n  ✓ Component re-renders frequently with unchanged deps\n  ✗ Cheap calculations — useMemo costs more than the calc\n  ✗ Value is used in JSX directly — React.memo is the tool for that\n```\n\n## useCallback — stable function references\n\n`useCallback` is `useMemo` for functions. It returns the same function reference unless deps change.\n\n```tsx\n// Without useCallback: new function reference on every render\nconst handleClick = () => doSomething(id);\n// Every render creates a new function → breaks React.memo on children\n\n// With useCallback: same reference when id hasn't changed\nconst handleClick = useCallback(\n  () => doSomething(id),\n  [id]\n);\n```\n\n```\nRender 1: id=5   → handleClick_v1 created, cached\nRender 2: name changed (id still 5) → handleClick_v1 RETURNED from cache\nRender 3: id=6   → handleClick_v2 created, cached\n\n<ExpensiveChild onClick={handleClick} />  ← same ref = no re-render in v1/v2 boundary\n```\n\n### useCallback + React.memo pattern\n\n```tsx\n// Child wrapped in memo — only re-renders when props change by reference\nconst Button = React.memo(({ onClick }: { onClick: () => void }) => {\n  return <button onClick={onClick}>Click</button>;\n});\n\n// Parent: stable callback reference prevents unnecessary Button re-renders\nconst Parent = () => {\n  const [count, setCount] = useState(0);\n  const handleClick = useCallback(() => setCount(c => c + 1), []);\n  //                                                           ^^ no deps = always same ref\n  return <Button onClick={handleClick} />;\n};\n```\n\n## useReducer — complex state with actions\n\nWhen state transitions depend on previous state in complex ways, `useReducer` models the change as an explicit action dispatched to a reducer function.\n\n```\nuseState:\n  setItems([...items, newItem])  ← caller decides HOW to change state\n\nuseReducer:\n  dispatch({ type: 'ADD_ITEM', payload: newItem })  ← caller says WHAT happened\n  reducer decides HOW to change state               ← logic is centralised\n```\n\n```tsx\ntype State = { items: string[]; loading: boolean; error: string | null };\ntype Action =\n  | { type: 'FETCH_START' }\n  | { type: 'FETCH_SUCCESS'; payload: string[] }\n  | { type: 'FETCH_ERROR'; payload: string };\n\nfunction reducer(state: State, action: Action): State {\n  switch (action.type) {\n    case 'FETCH_START':   return { ...state, loading: true, error: null };\n    case 'FETCH_SUCCESS': return { ...state, loading: false, items: action.payload };\n    case 'FETCH_ERROR':   return { ...state, loading: false, error: action.payload };\n  }\n}\n\nconst [state, dispatch] = useReducer(reducer, { items: [], loading: false, error: null });\n```\n\n## Custom hooks — composing hooks into reusable units\n\nA custom hook is just a function that calls other hooks. The naming convention `use*` tells React (and linters) that hook rules apply.\n\n```tsx\n// Extract repeated logic into a reusable hook\nfunction useWindowSize() {\n  const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });\n\n  useEffect(() => {\n    const handler = () => setSize({ w: window.innerWidth, h: window.innerHeight });\n    window.addEventListener('resize', handler);\n    return () => window.removeEventListener('resize', handler);\n  }, []);\n\n  return size;\n}\n\n// Usage:\nconst { w, h } = useWindowSize();\n```\n\n```\nCustom hook anatomy:\n  function use<Name>(params) {\n    // 1. Declare state/refs\n    // 2. Set up effects\n    // 3. Return values/actions\n  }\n\n  Each component calling use<Name> gets its OWN instance of the state.\n  Hooks do NOT share state between components (unless combined with Context).\n```\n\n## useLayoutEffect — synchronous DOM measurement\n\n```\nuseEffect:         layout → paint → effect runs\nuseLayoutEffect:   layout → effect runs → paint\n\nUse when you need to read/mutate the DOM synchronously\nbefore the browser paints — e.g. measuring element size,\nscrolling to position, tooltip placement.\n\nWarning: blocks paint — use sparingly.\n```\n\n## Complexity and Cost Reference\n\n| Hook | Re-renders | Cost | Use when |\n|---|---|---|---|\n| useMemo | 0 | deps comparison overhead | Expensive computation, frequent re-renders |\n| useCallback | 0 | deps comparison overhead | Passing callbacks to memo'd children |\n| useRef | 0 | Negligible | DOM refs, persisting values without render |\n| useReducer | 1 per dispatch | Low | Complex multi-field state transitions |\n\n## Common Pitfalls\n- `useMemo`/`useCallback` premature optimisation — profile first, add memos second\n- `useRef` for values that SHOULD trigger a re-render — use useState instead\n- Custom hook calling regular functions with hooks named `use*` — only matters if linters misread it; ensure hooks are always called unconditionally\n- `useReducer` referential stability: dispatch function is stable (same reference every render) — safe in effect dep arrays\n\n## Connections\n- **react-rendering** — React.memo + useCallback prevent unnecessary child re-renders\n- **react-state-effects** — useReducer replaces complex useState patterns\n- **react-context** — custom hooks are the standard way to expose context values\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Design** — Hook design rule: each hook should have one responsibility; compose complex behaviour from multiple small hooks rather than one large hook.\n\n**Memoisation** — useMemo caches the return value of a computation; useCallback caches the function reference itself; both take a dependency array and recalculate when deps change.\n**Usedebounced** — `useDebounced(value, delay)` is a custom hook that returns a debounced copy of `value`; it delays updating the output until `delay` ms after the last change.",
   "questions": [
     {
       "id": "rhk-q1",
@@ -20,7 +20,7 @@
         "useState is only for primitive types"
       ],
       "answerIndex": 1,
-      "explanation": "useRef is a mutable box outside the rendering cycle. Mutating `ref.current` is invisible to React \u2014 no re-render triggered. useState causes a re-render when called with a new value. Use useRef for values you want to persist between renders but not display.",
+      "explanation": "useRef is a mutable box outside the rendering cycle. Mutating `ref.current` is invisible to React — no re-render triggered. useState causes a re-render when called with a new value. Use useRef for values you want to persist between renders but not display.",
       "tags": [
         "useRef",
         "useState",
@@ -38,7 +38,7 @@
         "Replace useState for objects"
       ],
       "answerIndex": 1,
-      "explanation": "useMemo memoises a value. On re-renders where deps haven't changed, it returns the cached value and skips the computation. It does NOT prevent re-renders \u2014 the component still re-renders, but the expensive calculation is skipped.",
+      "explanation": "useMemo memoises a value. On re-renders where deps haven't changed, it returns the cached value and skips the computation. It does NOT prevent re-renders — the component still re-renders, but the expensive calculation is skipped.",
       "tags": [
         "useMemo",
         "performance",
@@ -51,7 +51,7 @@
       "prompt": "useCallback is essentially:",
       "choices": [
         "useMemo but for calling async functions",
-        "useMemo for functions \u2014 returns a stable function reference when deps unchanged",
+        "useMemo for functions — returns a stable function reference when deps unchanged",
         "A way to delay expensive callbacks",
         "Required for all event handlers"
       ],
@@ -70,12 +70,12 @@
       "code": "const countRef = useRef(0);\n\nfunction handleClick() {\n  countRef.current += 1;\n  console.log(countRef.current);\n}\n\nreturn <button onClick={handleClick}>{countRef.current}</button>;",
       "choices": [
         "Button shows 3 after 3 clicks",
-        "Button always shows 0 \u2014 changing ref.current doesn't cause a re-render, so JSX never updates",
+        "Button always shows 0 — changing ref.current doesn't cause a re-render, so JSX never updates",
         "Button shows the count because useRef is reactive",
-        "An error \u2014 useRef cannot store numbers"
+        "An error — useRef cannot store numbers"
       ],
       "answerIndex": 1,
-      "explanation": "The console logs 1, 2, 3 correctly \u2014 `countRef.current` is updated. But the button label stays at 0 because changing a ref never triggers a re-render. The JSX captures `countRef.current` at render time (0) and never gets a chance to re-read it.",
+      "explanation": "The console logs 1, 2, 3 correctly — `countRef.current` is updated. But the button label stays at 0 because changing a ref never triggers a re-render. The JSX captures `countRef.current` at render time (0) and never gets a chance to re-read it.",
       "tags": [
         "useRef",
         "rendering"
@@ -87,7 +87,7 @@
       "prompt": "When does useCallback actually improve performance?",
       "choices": [
         "Every time you pass a function as a prop",
-        "When passing a callback to a component wrapped in React.memo, or as a dep in another hook's dep array \u2014 providing reference stability prevents skipped optimisations",
+        "When passing a callback to a component wrapped in React.memo, or as a dep in another hook's dep array — providing reference stability prevents skipped optimisations",
         "Whenever you define a function inside a component",
         "Only in class components"
       ],
@@ -105,12 +105,12 @@
       "prompt": "Why prefer useReducer over useState for a form with 6 fields and complex validation?",
       "choices": [
         "useReducer is faster for all state",
-        "useReducer centralises state transition logic in a reducer \u2014 all field updates, validation, and error handling are in one function instead of scattered across multiple setState calls",
+        "useReducer centralises state transition logic in a reducer — all field updates, validation, and error handling are in one function instead of scattered across multiple setState calls",
         "useState cannot hold objects with 6+ keys",
         "useReducer is required when state is async"
       ],
       "answerIndex": 1,
-      "explanation": "When state transitions are complex (multiple fields affecting each other, error states, loading states), useReducer makes changes predictable and testable. The reducer is a pure function \u2014 easy to unit test. With useState: transition logic scatters across event handlers.",
+      "explanation": "When state transitions are complex (multiple fields affecting each other, error states, loading states), useReducer makes changes predictable and testable. The reducer is a pure function — easy to unit test. With useState: transition logic scatters across event handlers.",
       "tags": [
         "useReducer",
         "complex-state",
@@ -124,12 +124,12 @@
       "code": "const [state, dispatch] = useReducer(reducer, initialState);\n// Is dispatch reference stable across re-renders?",
       "choices": [
         "New function reference on every render",
-        "Stable \u2014 React guarantees dispatch is the same reference every render",
+        "Stable — React guarantees dispatch is the same reference every render",
         "Null until state is initialised",
         "Only stable if listed in useCallback deps"
       ],
       "answerIndex": 1,
-      "explanation": "React guarantees that `dispatch` from useReducer has a stable reference \u2014 like `setState` from useState. This means you can safely put dispatch in effect dep arrays without causing infinite loops. No need to wrap it in useCallback.",
+      "explanation": "React guarantees that `dispatch` from useReducer has a stable reference — like `setState` from useState. This means you can safely put dispatch in effect dep arrays without causing infinite loops. No need to wrap it in useCallback.",
       "tags": [
         "useReducer",
         "dispatch",
@@ -151,7 +151,7 @@
         1,
         2
       ],
-      "explanation": "All except D. useRef is for: DOM access (A), mutable values that survive renders without triggering them (B, C). D is wrong \u2014 if a value should affect what the user sees, use useState (changing ref.current won't update the rendered output).",
+      "explanation": "All except D. useRef is for: DOM access (A), mutable values that survive renders without triggering them (B, C). D is wrong — if a value should affect what the user sees, use useState (changing ref.current won't update the rendered output).",
       "tags": [
         "useRef",
         "use-cases"
@@ -163,7 +163,7 @@
       "prompt": "A custom hook starting with `use` (e.g., `useUserData`) can:",
       "choices": [
         "Only use one other hook internally",
-        "Call any hooks internally and is subject to the same rules of hooks \u2014 always called at top level, not in loops/conditionals",
+        "Call any hooks internally and is subject to the same rules of hooks — always called at top level, not in loops/conditionals",
         "Only be used in class components",
         "Bypass the rules of hooks because it's a plain function"
       ],
@@ -179,8 +179,8 @@
       "type": "mcq",
       "prompt": "Two components both call `useWindowSize()` (a custom hook). Do they share state?",
       "choices": [
-        "Yes \u2014 hooks share state between all components using them",
-        "No \u2014 each component call gets its own independent state instance",
+        "Yes — hooks share state between all components using them",
+        "No — each component call gets its own independent state instance",
         "Only if the hook is wrapped in a Provider",
         "Yes, but only for primitive state values"
       ],
@@ -196,13 +196,13 @@
       "type": "mcq",
       "prompt": "When should you choose useLayoutEffect over useEffect?",
       "choices": [
-        "Always \u2014 useLayoutEffect is faster",
-        "When you need to read or mutate the DOM before the browser has painted \u2014 e.g. measuring an element's size for tooltip positioning",
+        "Always — useLayoutEffect is faster",
+        "When you need to read or mutate the DOM before the browser has painted — e.g. measuring an element's size for tooltip positioning",
         "For all data fetching",
         "When effects depend on ref.current"
       ],
       "answerIndex": 1,
-      "explanation": "useLayoutEffect fires synchronously after DOM mutations but BEFORE the browser paints. Use it when you need to measure the DOM (getBoundingClientRect, scrollHeight) and set state based on that measurement \u2014 to prevent the user seeing a flash of wrong layout. For async side effects (fetch, timers), useEffect is correct.",
+      "explanation": "useLayoutEffect fires synchronously after DOM mutations but BEFORE the browser paints. Use it when you need to measure the DOM (getBoundingClientRect, scrollHeight) and set state based on that measurement — to prevent the user seeing a flash of wrong layout. For async side effects (fetch, timers), useEffect is correct.",
       "tags": [
         "useLayoutEffect",
         "DOM",
@@ -213,7 +213,7 @@
       "id": "rhk-q12",
       "type": "codeOutput",
       "prompt": "What does useMemo return on re-renders where `items` and `query` haven't changed?",
-      "code": "const filtered = useMemo(\n  () => items.filter(i => i.name.includes(query)),\n  [items, query]\n);\n// Some unrelated state changes \u2192 re-render happens",
+      "code": "const filtered = useMemo(\n  () => items.filter(i => i.name.includes(query)),\n  [items, query]\n);\n// Some unrelated state changes → re-render happens",
       "choices": [
         "Calls filter() again",
         "Returns the cached filtered array from the previous render",
@@ -221,7 +221,7 @@
         "Throws an error"
       ],
       "answerIndex": 1,
-      "explanation": "useMemo caches the result. If both `items` and `query` pass the Object.is comparison (same reference/value), React returns the cached result and skips the filter entirely. The component still re-renders \u2014 useMemo only skips the memoised computation.",
+      "explanation": "useMemo caches the result. If both `items` and `query` pass the Object.is comparison (same reference/value), React returns the cached result and skips the filter entirely. The component still re-renders — useMemo only skips the memoised computation.",
       "tags": [
         "useMemo",
         "memoisation",
@@ -233,13 +233,13 @@
       "type": "mcq",
       "prompt": "Adding useCallback to every function in a component is:",
       "choices": [
-        "Best practice \u2014 always do it for performance",
-        "Premature optimisation \u2014 useCallback has its own overhead (dep comparison, memory). Only add it when you have a measured React.memo or dep-array problem",
+        "Best practice — always do it for performance",
+        "Premature optimisation — useCallback has its own overhead (dep comparison, memory). Only add it when you have a measured React.memo or dep-array problem",
         "Required for TypeScript compatibility",
         "Only needed in class components"
       ],
       "answerIndex": 1,
-      "explanation": "useCallback is not free \u2014 it stores the function, stores deps, and compares deps on every render. For most functions that are NOT passed to memo'd children or dep arrays, wrapping in useCallback adds overhead without benefit. Profile first.",
+      "explanation": "useCallback is not free — it stores the function, stores deps, and compares deps on every render. For most functions that are NOT passed to memo'd children or dep arrays, wrapping in useCallback adds overhead without benefit. Profile first.",
       "tags": [
         "useCallback",
         "performance",
@@ -251,8 +251,8 @@
       "type": "mcq",
       "prompt": "A useReducer reducer function must be:",
       "choices": [
-        "Async \u2014 it can dispatch further actions",
-        "Pure \u2014 same state + action always produces same new state; no side effects",
+        "Async — it can dispatch further actions",
+        "Pure — same state + action always produces same new state; no side effects",
         "Defined outside the component for performance",
         "A class method"
       ],
@@ -269,12 +269,12 @@
       "prompt": "To access a DOM element with useRef, you:",
       "choices": [
         "Pass the ref to the component's style prop",
-        "Pass the ref to the element's `ref` prop \u2014 React sets ref.current to the DOM node after mount and to null on unmount",
+        "Pass the ref to the element's `ref` prop — React sets ref.current to the DOM node after mount and to null on unmount",
         "Call ref.current() to get the node",
         "Use document.getElementById instead"
       ],
       "answerIndex": 1,
-      "explanation": "`<input ref={myRef} />` \u2014 React sets `myRef.current` to the actual DOM node after the component mounts. On unmount, it's set back to null. You can then read `myRef.current.value`, call `myRef.current.focus()`, etc. in event handlers or effects.",
+      "explanation": "`<input ref={myRef} />` — React sets `myRef.current` to the actual DOM node after the component mounts. On unmount, it's set back to null. You can then read `myRef.current.value`, call `myRef.current.focus()`, etc. in event handlers or effects.",
       "tags": [
         "useRef",
         "DOM"
@@ -295,7 +295,7 @@
         1,
         3
       ],
-      "explanation": "React guarantees dispatch and setState are stable across renders. useCallback with [] also provides a stable reference. Plain functions defined inside component body are NEW references on every render \u2014 they would trigger effects if listed as deps.",
+      "explanation": "React guarantees dispatch and setState are stable across renders. useCallback with [] also provides a stable reference. Plain functions defined inside component body are NEW references on every render — they would trigger effects if listed as deps.",
       "tags": [
         "reference-stability",
         "useReducer",
@@ -308,7 +308,7 @@
       "prompt": "A custom hook `useToggle()` returns `[value, toggle]`. If Component A and Component B both use `useToggle()`, toggling in A:",
       "choices": [
         "Toggles both A and B",
-        "Only toggles A \u2014 each component has its own state instance",
+        "Only toggles A — each component has its own state instance",
         "Throws a sync error in B",
         "Toggles A and triggers B to re-render"
       ],
@@ -324,13 +324,13 @@
       "type": "mcq",
       "prompt": "Why does React.memo only help when combined with useCallback for function props?",
       "choices": [
-        "It doesn't \u2014 React.memo works for all props",
-        "React.memo does a shallow comparison of props. Each render creates a new function object \u2014 new reference = memo comparison fails = child re-renders despite 'memo'",
+        "It doesn't — React.memo works for all props",
+        "React.memo does a shallow comparison of props. Each render creates a new function object — new reference = memo comparison fails = child re-renders despite 'memo'",
         "useCallback is required by React.memo's type signature",
         "React.memo doesn't work with function props at all"
       ],
       "answerIndex": 1,
-      "explanation": "React.memo uses Object.is for prop comparison. `() => doSomething()` creates a new object reference every render \u2014 different from the previous one. memo sees 'changed prop' and re-renders the child. useCallback provides the same reference when deps haven't changed \u2192 memo's comparison succeeds \u2192 child skips render.",
+      "explanation": "React.memo uses Object.is for prop comparison. `() => doSomething()` creates a new object reference every render — different from the previous one. memo sees 'changed prop' and re-renders the child. useCallback provides the same reference when deps haven't changed → memo's comparison succeeds → child skips render.",
       "tags": [
         "useCallback",
         "React.memo",
@@ -344,12 +344,12 @@
       "code": "const ref = useRef(0);\nconst [renderCount, setRenderCount] = useState(0);\n\nfunction handleClick() {\n  ref.current += 1;\n  if (ref.current % 2 === 0) setRenderCount(c => c + 1);\n}\n\nreturn <div>{ref.current} / {renderCount}</div>;",
       "choices": [
         "5 / 2",
-        "5 / 0 \u2014 ref doesn't trigger renders so the display stays stale",
+        "5 / 0 — ref doesn't trigger renders so the display stays stale",
         "The display shows values at last render-trigger: 4 / 2 after 5 clicks (render happened at click 2 and 4)",
         "An error"
       ],
       "answerIndex": 2,
-      "explanation": "Renders happen at clicks 2 and 4 (when ref.current is even). At those renders, ref.current displays its CURRENT value (2, then 4). After click 5: ref.current = 5 but no render. Last render was click 4: showed '4 / 2'. That's what the user sees \u2014 ref.current in JSX is read at render time, not live.",
+      "explanation": "Renders happen at clicks 2 and 4 (when ref.current is even). At those renders, ref.current displays its CURRENT value (2, then 4). After click 5: ref.current = 5 but no render. Last render was click 4: showed '4 / 2'. That's what the user sees — ref.current in JSX is read at render time, not live.",
       "tags": [
         "useRef",
         "rendering",
@@ -362,15 +362,66 @@
       "prompt": "Calling a hook inside an `if` statement causes:",
       "choices": [
         "A minor performance issue",
-        "A runtime error \u2014 hooks must be called in the same order on every render; conditional hooks break React's internal call order tracking",
+        "A runtime error — hooks must be called in the same order on every render; conditional hooks break React's internal call order tracking",
         "The hook to be skipped silently",
         "A TypeScript compile error"
       ],
       "answerIndex": 1,
-      "explanation": "React tracks hooks by their call ORDER within a component (like an indexed array). If `useEffect` is called on render 1 but skipped on render 2 due to a condition, the internal index shifts \u2014 the wrong state slot is read. This causes corrupted state and React throws an error about broken hook call order.",
+      "explanation": "React tracks hooks by their call ORDER within a component (like an indexed array). If `useEffect` is called on render 1 but skipped on render 2 due to a condition, the internal index shifts — the wrong state slot is read. This causes corrupted state and React throws an error about broken hook call order.",
       "tags": [
         "hooks-rules",
         "conditional-hooks"
+      ]
+    },
+    {
+      "id": "react-hooks-sa1",
+      "type": "shortAnswer",
+      "prompt": "When should you use useState vs useReducer for managing component state?",
+      "sampleAnswer": "useState is appropriate for simple, independent state values — a counter, a boolean flag, a string input. useReducer is better when state has multiple sub-values that change together, when the next state depends on the previous state in complex ways, or when state transitions are numerous (like a form with validation). useReducer co-locates state logic in a reducer function, making it easier to test in isolation. Rule of thumb: if your useState updates frequently reference other state values, useReducer is cleaner.",
+      "criteria": [
+        {
+          "id": "react-hooks-sa1-c1",
+          "concept": "useState for simple, independent state values",
+          "keywords": [
+            "useState",
+            "simple",
+            "independent",
+            "boolean",
+            "string"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "react-hooks-sa1-c2",
+          "concept": "useReducer for complex multi-value state or complex transitions",
+          "keywords": [
+            "useReducer",
+            "complex",
+            "multi-value",
+            "reducer",
+            "transitions"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "react-hooks-sa1-c3",
+          "concept": "reducer is easier to test in isolation without the component",
+          "keywords": [
+            "reducer",
+            "test",
+            "isolation",
+            "pure function"
+          ],
+          "weight": 25
+        }
+      ],
+      "minWords": 15,
+      "explanation": "useState = simple; useReducer = complex transitions or testable state logic.",
+      "tags": [
+        "react",
+        "hooks",
+        "useState",
+        "useReducer"
       ]
     }
   ],
@@ -386,8 +437,8 @@
     },
     {
       "id": "rhk-fc2",
-      "front": "useMemo \u2014 when to use",
-      "back": "Cache expensive computation when: 1) It's measurably slow, 2) Component re-renders frequently. NOT for cheap calculations \u2014 memo has its own overhead. Profile before adding.",
+      "front": "useMemo — when to use",
+      "back": "Cache expensive computation when: 1) It's measurably slow, 2) Component re-renders frequently. NOT for cheap calculations — memo has its own overhead. Profile before adding.",
       "tags": [
         "useMemo",
         "performance"
@@ -395,7 +446,7 @@
     },
     {
       "id": "rhk-fc3",
-      "front": "useCallback \u2014 when it matters",
+      "front": "useCallback — when it matters",
       "back": "Only helps when the function is passed to a React.memo'd child OR listed in a dep array. Every other case adds overhead with no benefit.",
       "tags": [
         "useCallback",
@@ -413,8 +464,8 @@
     },
     {
       "id": "rhk-fc5",
-      "front": "Custom hook \u2014 state sharing?",
-      "back": "NO \u2014 each component calling a custom hook gets its OWN state instance. To share state, lift it up or use Context. Custom hooks = code reuse, not state sharing.",
+      "front": "Custom hook — state sharing?",
+      "back": "NO — each component calling a custom hook gets its OWN state instance. To share state, lift it up or use Context. Custom hooks = code reuse, not state sharing.",
       "tags": [
         "custom-hooks"
       ]
@@ -446,7 +497,7 @@
     }
   ],
   "project": {
-    "brief": "Design a `useDebounce<T>(value: T, delay: number): T` custom hook. It should: return the debounced value (only updates after `delay` ms of the input not changing), cancel any pending debounce when the component unmounts or value changes, and use only useEffect and useRef (no useState \u2014 think carefully about why). Then design a second hook `usePrevious<T>(value: T): T | undefined` that returns the value from the previous render. Which hook(s) do you reach for and why? What would break if you used useState instead of useRef for usePrevious?",
+    "brief": "Design a `useDebounce<T>(value: T, delay: number): T` custom hook. It should: return the debounced value (only updates after `delay` ms of the input not changing), cancel any pending debounce when the component unmounts or value changes, and use only useEffect and useRef (no useState — think carefully about why). Then design a second hook `usePrevious<T>(value: T): T | undefined` that returns the value from the previous render. Which hook(s) do you reach for and why? What would break if you used useState instead of useRef for usePrevious?",
     "checklist": [
       {
         "id": "c1",
@@ -460,25 +511,25 @@
       },
       {
         "id": "c3",
-        "text": "Cleanup returns () => clearTimeout(timer) \u2014 cancels on unmount or value change",
+        "text": "Cleanup returns () => clearTimeout(timer) — cancels on unmount or value change",
         "weight": 1
       },
       {
         "id": "c4",
-        "text": "usePrevious uses useRef to store previous value \u2014 updates ref AFTER render so it always holds last render's value",
+        "text": "usePrevious uses useRef to store previous value — updates ref AFTER render so it always holds last render's value",
         "weight": 1
       },
       {
         "id": "c5",
-        "text": "Explains: useState for usePrevious would cause an extra re-render every time value changes \u2014 defeating the purpose",
+        "text": "Explains: useState for usePrevious would cause an extra re-render every time value changes — defeating the purpose",
         "weight": 1
       }
     ],
     "hints": [
       "useDebounce: `const [debounced, setDebounced] = useState(value)` + useEffect with a setTimeout.",
-      "useEffect cleanup: `return () => clearTimeout(timer)` \u2014 runs before the next effect (new value) and on unmount.",
-      "usePrevious: `const prev = useRef<T>(); useEffect(() => { prev.current = value; }); return prev.current;` \u2014 effect runs after render, so prev.current still holds last render's value when returned.",
-      "useState for usePrevious: `setPrev(value)` inside useEffect would trigger a re-render every time value changes \u2014 extra unnecessary render."
+      "useEffect cleanup: `return () => clearTimeout(timer)` — runs before the next effect (new value) and on unmount.",
+      "usePrevious: `const prev = useRef<T>(); useEffect(() => { prev.current = value; }); return prev.current;` — effect runs after render, so prev.current still holds last render's value when returned.",
+      "useState for usePrevious: `setPrev(value)` inside useEffect would trigger a re-render every time value changes — extra unnecessary render."
     ]
   },
   "practice": {
@@ -486,13 +537,13 @@
     "labs": [
       {
         "id": "find-hooks",
-        "title": "\ud83e\ude9d Lab 1 \u00b7 Find built-in hooks",
+        "title": "🪝 Lab 1 · Find built-in hooks",
         "description": "## Goal\nGrep every `use*(` call.\n\n**Commands:** `grep`, `grep -r`, `grep -c`",
         "setup": {
           "scratchDir": "/home/student/react-hooks",
           "files": {
             "useDebounced.ts": "import { useState, useEffect } from \"react\"\nexport function useDebounced<T>(value: T, ms: number): T {\n    const [v, setV] = useState(value)\n    useEffect(() => {\n        const id = setTimeout(() => setV(value), ms)\n        return () => clearTimeout(id)\n    }, [value, ms])\n    return v\n}\n",
-            "Memoised.tsx": "import { useMemo, useCallback, useState } from \"react\"\nexport function Memoised({ items }: { items: number[] }) {\n    const [n, setN] = useState(0)\n    const total = useMemo(() => items.reduce((a, b) => a + b, 0), [items])\n    const onClick = useCallback(() => setN(c => c + 1), [])\n    return <button onClick={onClick}>{n} \u00b7 {total}</button>\n}\n// TODO: add a useRef\n"
+            "Memoised.tsx": "import { useMemo, useCallback, useState } from \"react\"\nexport function Memoised({ items }: { items: number[] }) {\n    const [n, setN] = useState(0)\n    const total = useMemo(() => items.reduce((a, b) => a + b, 0), [items])\n    const onClick = useCallback(() => setN(c => c + 1), [])\n    return <button onClick={onClick}>{n} · {total}</button>\n}\n// TODO: add a useRef\n"
           }
         },
         "challenges": [
@@ -528,13 +579,13 @@
       },
       {
         "id": "find-custom-hook",
-        "title": "\ud83e\udde9 Lab 2 \u00b7 Find a custom hook",
+        "title": "🧩 Lab 2 · Find a custom hook",
         "description": "## Goal\nLocate the `useDebounced` declaration & call sites.\n\n**Commands:** `grep`, `grep -n`",
         "setup": {
           "scratchDir": "/home/student/react-hooks",
           "files": {
             "useDebounced.ts": "import { useState, useEffect } from \"react\"\nexport function useDebounced<T>(value: T, ms: number): T {\n    const [v, setV] = useState(value)\n    useEffect(() => {\n        const id = setTimeout(() => setV(value), ms)\n        return () => clearTimeout(id)\n    }, [value, ms])\n    return v\n}\n",
-            "Memoised.tsx": "import { useMemo, useCallback, useState } from \"react\"\nexport function Memoised({ items }: { items: number[] }) {\n    const [n, setN] = useState(0)\n    const total = useMemo(() => items.reduce((a, b) => a + b, 0), [items])\n    const onClick = useCallback(() => setN(c => c + 1), [])\n    return <button onClick={onClick}>{n} \u00b7 {total}</button>\n}\n// TODO: add a useRef\n"
+            "Memoised.tsx": "import { useMemo, useCallback, useState } from \"react\"\nexport function Memoised({ items }: { items: number[] }) {\n    const [n, setN] = useState(0)\n    const total = useMemo(() => items.reduce((a, b) => a + b, 0), [items])\n    const onClick = useCallback(() => setN(c => c + 1), [])\n    return <button onClick={onClick}>{n} · {total}</button>\n}\n// TODO: add a useRef\n"
           }
         },
         "challenges": [
@@ -552,13 +603,13 @@
       },
       {
         "id": "add-ref",
-        "title": "\ud83d\udccc Lab 3 \u00b7 Add a `useRef`",
+        "title": "📌 Lab 3 · Add a `useRef`",
         "description": "## Goal\nAppend a `useRef<HTMLButtonElement>(null)` line.\n\n**Commands:** `echo >>`",
         "setup": {
           "scratchDir": "/home/student/react-hooks",
           "files": {
             "useDebounced.ts": "import { useState, useEffect } from \"react\"\nexport function useDebounced<T>(value: T, ms: number): T {\n    const [v, setV] = useState(value)\n    useEffect(() => {\n        const id = setTimeout(() => setV(value), ms)\n        return () => clearTimeout(id)\n    }, [value, ms])\n    return v\n}\n",
-            "Memoised.tsx": "import { useMemo, useCallback, useState } from \"react\"\nexport function Memoised({ items }: { items: number[] }) {\n    const [n, setN] = useState(0)\n    const total = useMemo(() => items.reduce((a, b) => a + b, 0), [items])\n    const onClick = useCallback(() => setN(c => c + 1), [])\n    return <button onClick={onClick}>{n} \u00b7 {total}</button>\n}\n// TODO: add a useRef\n"
+            "Memoised.tsx": "import { useMemo, useCallback, useState } from \"react\"\nexport function Memoised({ items }: { items: number[] }) {\n    const [n, setN] = useState(0)\n    const total = useMemo(() => items.reduce((a, b) => a + b, 0), [items])\n    const onClick = useCallback(() => setN(c => c + 1), [])\n    return <button onClick={onClick}>{n} · {total}</button>\n}\n// TODO: add a useRef\n"
           }
         },
         "challenges": [
@@ -571,6 +622,108 @@
               "matches": "useRef\\s*<\\s*HTMLButtonElement\\s*>\\s*\\(\\s*null\\s*\\)"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze useEffect cleanup in React hooks.",
+    "items": [
+      {
+        "id": "react-hooks-cc1",
+        "prompt": "A component subscribes to a WebSocket in useEffect. Critique the implementation without a cleanup function.",
+        "mode": "critique",
+        "optionA": {
+          "label": "useEffect without cleanup (problematic)",
+          "content": "useEffect(() => {\n  const ws = new WebSocket(url);\n  ws.onmessage = (e) => setMessages(m => [...m, e.data]);\n  // No cleanup!\n}, [url]);\n// Problem 1: ws remains open after component unmounts\n// Problem 2: on re-render with new url, old ws still active\n// Problem 3: memory leak — event handler holds reference\n// Problem 4: duplicate messages from multiple sockets"
+        },
+        "dimensions": [
+          "memory leak",
+          "stale subscription",
+          "cleanup requirement"
+        ],
+        "expectedFindings": [
+          "Missing cleanup causes WebSocket leak on unmount or dependency change",
+          "useEffect cleanup function runs before next effect and on unmount",
+          "Correct: return () => ws.close() from useEffect",
+          "Strict Mode runs effects twice (mount/unmount/mount) to expose missing cleanups"
+        ],
+        "explanation": "Always return a cleanup function from useEffect for subscriptions, timers, and event listeners.",
+        "tags": [
+          "react",
+          "hooks",
+          "useEffect",
+          "cleanup"
+        ]
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate custom hook vs HOC for sharing stateful logic.",
+    "items": [
+      {
+        "id": "react-hooks-sj1",
+        "prompt": "Multiple components need access to the current window width with resize listener. Custom hook or HOC?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Custom Hook",
+            "content": "function useWindowWidth() {\n  const [width, setWidth] = useState(window.innerWidth);\n  useEffect(() => {\n    const handler = () => setWidth(window.innerWidth);\n    window.addEventListener('resize', handler);\n    return () => window.removeEventListener('resize', handler);\n  }, []);\n  return width;\n}\n// Usage: const width = useWindowWidth();"
+          },
+          {
+            "id": "b",
+            "label": "HOC (Higher-Order Component)",
+            "content": "function withWindowWidth(Component) {\n  return function WithWindowWidth(props) {\n    const [width, setWidth] = useState(window.innerWidth);\n    // same effect logic...\n    return <Component {...props} windowWidth={width} />;\n  };\n}\n// Usage: export default withWindowWidth(MyComponent);\n// Creates wrapper component — harder to debug in DevTools"
+          }
+        ],
+        "criteria": [
+          "code clarity",
+          "DevTools visibility",
+          "modern React idiom"
+        ],
+        "correctChoiceId": "a",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "react-hooks-sj1-j1",
+            "concept": "custom hooks are the modern React idiom — composable and readable",
+            "keywords": [
+              "custom hook",
+              "modern",
+              "composable",
+              "idiomatic"
+            ],
+            "weight": 50
+          },
+          {
+            "id": "react-hooks-sj1-j2",
+            "concept": "HOC creates wrapper components that clutter the DevTools component tree",
+            "keywords": [
+              "HOC",
+              "wrapper",
+              "DevTools",
+              "clutter"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "react-hooks-sj1-j3",
+            "concept": "hooks can be composed without changing the component hierarchy",
+            "keywords": [
+              "hooks",
+              "compose",
+              "no wrapper",
+              "hierarchy"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "Custom hooks are the modern replacement for HOCs — cleaner, composable, no wrapper components.",
+        "tags": [
+          "react",
+          "hooks",
+          "HOC",
+          "custom-hook"
         ]
       }
     ]

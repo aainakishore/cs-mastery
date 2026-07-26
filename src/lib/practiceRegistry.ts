@@ -30,6 +30,8 @@ export type PracticeKind =
   | 'network-sim'      // packet flow simulator
   | 'system-design'    // drag-drop whiteboard
   | 'concept-drill'    // multi-step topic-specific concept exercise (fallback)
+  | 'compare-critique' // Analyze-tier: compare two approaches or critique one
+  | 'solution-judge'   // Evaluate-tier: judge and rank candidate solutions
 
 // ---------------------------------------------------------------------------
 // kindForTopic — given a topic id, return the best practice kind.
@@ -137,5 +139,26 @@ export function kindForTopic(topicId: string): PracticeKind {
 // its domain, never a generic Linux terminal stuffed on top.
 export function hasPractice(_topicId: string): boolean {
   return true
+}
+
+// ---------------------------------------------------------------------------
+// Higher-order activities — content-driven, not id-pattern-driven.
+// These are ADDITIVE: a topic can have its Apply-lab AND an Analyze/Evaluate
+// activity. Call with !!topic.analyze and !!topic.evaluate from your render layer.
+// ---------------------------------------------------------------------------
+export interface HigherOrderActivity {
+  kind: 'compare-critique' | 'solution-judge'
+  topicId: string
+}
+
+export function higherOrderKindsForTopic(
+  topicId: string,
+  hasAnalyze: boolean,
+  hasEvaluate: boolean,
+): HigherOrderActivity[] {
+  const out: HigherOrderActivity[] = []
+  if (hasAnalyze) out.push({ kind: 'compare-critique', topicId })
+  if (hasEvaluate) out.push({ kind: 'solution-judge', topicId })
+  return out
 }
 

@@ -7,7 +7,7 @@
   "prereqs": [
     "aws-vpc-networking"
   ],
-  "guide": "# AWS ECS & Fargate \u2014 Containers Without the Ops\n\n## Mental Model\nECS (Elastic Container Service) is AWS's container orchestrator. Think: Kubernetes but with less YAML.\nFargate is the serverless compute engine for ECS: you define CPU/memory requirements and AWS runs your containers \u2014 no EC2 instance fleet to manage.\n\n```\nYou provide:  Docker image + CPU + memory + config\nAWS provides: VM, OS, Docker daemon, network plumbing\n\nECS on EC2:                         ECS on Fargate:\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510                 \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502 EC2 Instance    \u2502                 \u2502 AWS Managed     \u2502\n  \u2502 \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510 \u2502                 \u2502 \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510 \u2502\n  \u2502 \u2502 ECS Agent   \u2502 \u2502                 \u2502 \u2502  Your Task  \u2502 \u2502\n  \u2502 \u2502  Container  \u2502 \u2502                 \u2502 \u2502  Container  \u2502 \u2502\n  \u2502 \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518 \u2502                 \u2502 \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518 \u2502\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518                 \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n  You manage EC2 fleet                  AWS manages host\n```\n\n## Core Concepts\n\n### Task Definition \u2014 The Blueprint\n```json\n{\n  \"family\": \"my-app\",\n  \"cpu\": \"256\",\n  \"memory\": \"512\",\n  \"networkMode\": \"awsvpc\",\n  \"requiresCompatibilities\": [\"FARGATE\"],\n  \"containerDefinitions\": [{\n    \"name\": \"app\",\n    \"image\": \"123456789.dkr.ecr.us-east-1.amazonaws.com/my-app:latest\",\n    \"portMappings\": [{\"containerPort\": 8080}],\n    \"environment\": [{\"name\": \"ENV\", \"value\": \"prod\"}],\n    \"secrets\": [{\"name\": \"DB_PASS\", \"valueFrom\": \"arn:aws:secretsmanager:...\"}],\n    \"logConfiguration\": {\n      \"logDriver\": \"awslogs\",\n      \"options\": {\n        \"awslogs-group\": \"/ecs/my-app\",\n        \"awslogs-region\": \"us-east-1\",\n        \"awslogs-stream-prefix\": \"ecs\"\n      }\n    }\n  }]\n}\n```\n\n### Cluster, Service, Task\n```\nCluster: logical group of tasks/services (like a namespace)\n  \u2514\u2500\u2500 Service: long-running tasks, maintains desired count, integrates with ALB\n      \u2514\u2500\u2500 Task: one running instance of a task definition (like a pod in K8s)\n```\n\n**Service**: \"Always keep 3 copies of this task running. Attach to ALB. Replace unhealthy tasks.\"\n\n### Fargate CPU/Memory Combinations\n```\nCPU (vCPU units)  |  Memory options\n256  (0.25 vCPU)  |  0.5, 1, 2 GB\n512  (0.5  vCPU)  |  1-4 GB\n1024 (1    vCPU)  |  2-8 GB\n2048 (2    vCPU)  |  4-16 GB\n4096 (4    vCPU)  |  8-30 GB\n```\n\n## ECR \u2014 Elastic Container Registry\n```bash\n# Push workflow:\naws ecr get-login-password | docker login --username AWS --password-stdin <account>.dkr.ecr.<region>.amazonaws.com\n\ndocker build -t my-app .\ndocker tag my-app:latest <account>.dkr.ecr.<region>.amazonaws.com/my-app:latest\ndocker push <account>.dkr.ecr.<region>.amazonaws.com/my-app:latest\n```\nECR is private, encrypted at rest, integrated with IAM. Enable image scanning for CVEs.\n\n## Networking \u2014 awsvpc Mode\nEach Fargate task gets its own ENI (Elastic Network Interface) with its own private IP:\n```\nALB (public subnet)\n\u2514\u2500\u2500 Target Group (IP-based)\n    \u251c\u2500\u2500 Task 1: 10.0.1.50:8080 (private subnet AZ-A)\n    \u251c\u2500\u2500 Task 2: 10.0.2.51:8080 (private subnet AZ-B)\n    \u2514\u2500\u2500 Task 3: 10.0.1.52:8080 (private subnet AZ-A)\n```\nSecurity Group on the task directly controls inbound/outbound.\n\n## Auto Scaling\n```\nTarget Tracking: \"Keep average CPU at 60%\"\n  \u2192 ECS automatically adds/removes tasks\n\nStep Scaling: \"Add 2 tasks when CPU > 70%, remove 1 when CPU < 30%\"\n\nScheduled: \"Scale up to 10 tasks at 9am, down to 2 at 10pm\"\n```\n\n## IAM \u2014 Two Roles You Need\n```\nTask Execution Role: allows ECS agent to pull image from ECR, write logs to CloudWatch\n  \u2192 AmazonECSTaskExecutionRolePolicy (managed policy)\n\nTask Role: permissions your APPLICATION code needs (S3, DynamoDB, etc.)\n  \u2192 Custom policy specific to what your code accesses\n```\n**Rule:** Never hardcode AWS credentials in containers. Use the Task Role \u2014 ECS injects temporary credentials via instance metadata.\n\n## Fargate vs EC2 launch type\n| | Fargate | EC2 |\n|---|---|---|\n| Server management | None | You manage fleet |\n| Cost | Per-task billing | EC2 instance billing |\n| Startup time | ~30-60s | Faster (pre-warm) |\n| Use when | Default choice, variable load | GPU, custom AMI, spot instances needed |\n\n## Blue/Green Deployments with CodeDeploy\n```\nOld version (Blue):  100% traffic \u2192 Task v1\nDeploy starts:\n  \u2192 Launch Task v2 (new ALB target group)\n  \u2192 Shift traffic: 10% \u2192 v2\n  \u2192 Monitor (alarms, X-Ray traces)\n  \u2192 Shift: 100% \u2192 v2\n  \u2192 Terminate v1 (Blue)\n```\nInstant rollback: flip traffic back to Blue if alarms fire.\n\n## Common Pitfalls\n- **Using task execution role for app permissions**: separate execution role (pulling image) from task role (app access)\n- **Not setting resource limits**: Fargate tasks without memory limits can OOM and restart repeatedly\n- **Storing secrets in environment variables as plain text**: use `secrets` array to pull from AWS Secrets Manager or SSM Parameter Store\n- **Single AZ deployment**: run services in at least 2 AZs \u2014 ECS spreads tasks if you configure multiple subnets\n- **Large container images**: slow cold starts. Use multi-stage builds, Alpine base images, and ECR lifecycle policies to remove old images\n\n## Connections\n- `aws-vpc-networking` \u2014 Fargate tasks live in VPC subnets, use Security Groups\n- `aws-mastery` \u2014 ECS integrates with ALB, CloudWatch, CodeDeploy\n- `docker` \u2014 Fargate runs Docker containers; know Dockerfiles before ECS\n- `kubernetes` \u2014 ECS is the AWS alternative to K8s; compare orchestration models\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**High Availability** \u2014 Run tasks across at least two Availability Zones in the Service definition; ECS replaces failed tasks automatically within the same AZ.\n\n**Integrations** \u2014 ECS integrates natively with ALB (path/host routing), ECR (container registry), CloudWatch Logs, IAM task roles, and App Mesh.\n\n**Logging** \u2014 Set `logConfiguration.logDriver` to `awslogs` in the task definition to stream container stdout/stderr to CloudWatch Log Groups.\n\n**Observability** \u2014 CloudWatch Container Insights collects CPU, memory, network, and storage metrics per task and service with near-real-time graphs.\n\n**Performance** \u2014 Right-size Fargate tasks with CloudWatch metrics; use Capacity Provider weights to blend Fargate and Fargate Spot for cost savings.",
+  "guide": "# AWS ECS & Fargate — Containers Without the Ops\n\n## Mental Model\nECS (Elastic Container Service) is AWS's container orchestrator. Think: Kubernetes but with less YAML.\nFargate is the serverless compute engine for ECS: you define CPU/memory requirements and AWS runs your containers — no EC2 instance fleet to manage.\n\n```\nYou provide:  Docker image + CPU + memory + config\nAWS provides: VM, OS, Docker daemon, network plumbing\n\nECS on EC2:                         ECS on Fargate:\n  ┌─────────────────┐                 ┌─────────────────┐\n  │ EC2 Instance    │                 │ AWS Managed     │\n  │ ┌─────────────┐ │                 │ ┌─────────────┐ │\n  │ │ ECS Agent   │ │                 │ │  Your Task  │ │\n  │ │  Container  │ │                 │ │  Container  │ │\n  │ └─────────────┘ │                 │ └─────────────┘ │\n  └─────────────────┘                 └─────────────────┘\n  You manage EC2 fleet                  AWS manages host\n```\n\n## Core Concepts\n\n### Task Definition — The Blueprint\n```json\n{\n  \"family\": \"my-app\",\n  \"cpu\": \"256\",\n  \"memory\": \"512\",\n  \"networkMode\": \"awsvpc\",\n  \"requiresCompatibilities\": [\"FARGATE\"],\n  \"containerDefinitions\": [{\n    \"name\": \"app\",\n    \"image\": \"123456789.dkr.ecr.us-east-1.amazonaws.com/my-app:latest\",\n    \"portMappings\": [{\"containerPort\": 8080}],\n    \"environment\": [{\"name\": \"ENV\", \"value\": \"prod\"}],\n    \"secrets\": [{\"name\": \"DB_PASS\", \"valueFrom\": \"arn:aws:secretsmanager:...\"}],\n    \"logConfiguration\": {\n      \"logDriver\": \"awslogs\",\n      \"options\": {\n        \"awslogs-group\": \"/ecs/my-app\",\n        \"awslogs-region\": \"us-east-1\",\n        \"awslogs-stream-prefix\": \"ecs\"\n      }\n    }\n  }]\n}\n```\n\n### Cluster, Service, Task\n```\nCluster: logical group of tasks/services (like a namespace)\n  └── Service: long-running tasks, maintains desired count, integrates with ALB\n      └── Task: one running instance of a task definition (like a pod in K8s)\n```\n\n**Service**: \"Always keep 3 copies of this task running. Attach to ALB. Replace unhealthy tasks.\"\n\n### Fargate CPU/Memory Combinations\n```\nCPU (vCPU units)  |  Memory options\n256  (0.25 vCPU)  |  0.5, 1, 2 GB\n512  (0.5  vCPU)  |  1-4 GB\n1024 (1    vCPU)  |  2-8 GB\n2048 (2    vCPU)  |  4-16 GB\n4096 (4    vCPU)  |  8-30 GB\n```\n\n## ECR — Elastic Container Registry\n```bash\n# Push workflow:\naws ecr get-login-password | docker login --username AWS --password-stdin <account>.dkr.ecr.<region>.amazonaws.com\n\ndocker build -t my-app .\ndocker tag my-app:latest <account>.dkr.ecr.<region>.amazonaws.com/my-app:latest\ndocker push <account>.dkr.ecr.<region>.amazonaws.com/my-app:latest\n```\nECR is private, encrypted at rest, integrated with IAM. Enable image scanning for CVEs.\n\n## Networking — awsvpc Mode\nEach Fargate task gets its own ENI (Elastic Network Interface) with its own private IP:\n```\nALB (public subnet)\n└── Target Group (IP-based)\n    ├── Task 1: 10.0.1.50:8080 (private subnet AZ-A)\n    ├── Task 2: 10.0.2.51:8080 (private subnet AZ-B)\n    └── Task 3: 10.0.1.52:8080 (private subnet AZ-A)\n```\nSecurity Group on the task directly controls inbound/outbound.\n\n## Auto Scaling\n```\nTarget Tracking: \"Keep average CPU at 60%\"\n  → ECS automatically adds/removes tasks\n\nStep Scaling: \"Add 2 tasks when CPU > 70%, remove 1 when CPU < 30%\"\n\nScheduled: \"Scale up to 10 tasks at 9am, down to 2 at 10pm\"\n```\n\n## IAM — Two Roles You Need\n```\nTask Execution Role: allows ECS agent to pull image from ECR, write logs to CloudWatch\n  → AmazonECSTaskExecutionRolePolicy (managed policy)\n\nTask Role: permissions your APPLICATION code needs (S3, DynamoDB, etc.)\n  → Custom policy specific to what your code accesses\n```\n**Rule:** Never hardcode AWS credentials in containers. Use the Task Role — ECS injects temporary credentials via instance metadata.\n\n## Fargate vs EC2 launch type\n| | Fargate | EC2 |\n|---|---|---|\n| Server management | None | You manage fleet |\n| Cost | Per-task billing | EC2 instance billing |\n| Startup time | ~30-60s | Faster (pre-warm) |\n| Use when | Default choice, variable load | GPU, custom AMI, spot instances needed |\n\n## Blue/Green Deployments with CodeDeploy\n```\nOld version (Blue):  100% traffic → Task v1\nDeploy starts:\n  → Launch Task v2 (new ALB target group)\n  → Shift traffic: 10% → v2\n  → Monitor (alarms, X-Ray traces)\n  → Shift: 100% → v2\n  → Terminate v1 (Blue)\n```\nInstant rollback: flip traffic back to Blue if alarms fire.\n\n## Common Pitfalls\n- **Using task execution role for app permissions**: separate execution role (pulling image) from task role (app access)\n- **Not setting resource limits**: Fargate tasks without memory limits can OOM and restart repeatedly\n- **Storing secrets in environment variables as plain text**: use `secrets` array to pull from AWS Secrets Manager or SSM Parameter Store\n- **Single AZ deployment**: run services in at least 2 AZs — ECS spreads tasks if you configure multiple subnets\n- **Large container images**: slow cold starts. Use multi-stage builds, Alpine base images, and ECR lifecycle policies to remove old images\n\n## Connections\n- `aws-vpc-networking` — Fargate tasks live in VPC subnets, use Security Groups\n- `aws-mastery` — ECS integrates with ALB, CloudWatch, CodeDeploy\n- `docker` — Fargate runs Docker containers; know Dockerfiles before ECS\n- `kubernetes` — ECS is the AWS alternative to K8s; compare orchestration models\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**High Availability** — Run tasks across at least two Availability Zones in the Service definition; ECS replaces failed tasks automatically within the same AZ.\n\n**Integrations** — ECS integrates natively with ALB (path/host routing), ECR (container registry), CloudWatch Logs, IAM task roles, and App Mesh.\n\n**Logging** — Set `logConfiguration.logDriver` to `awslogs` in the task definition to stream container stdout/stderr to CloudWatch Log Groups.\n\n**Observability** — CloudWatch Container Insights collects CPU, memory, network, and storage metrics per task and service with near-real-time graphs.\n\n**Performance** — Right-size Fargate tasks with CloudWatch metrics; use Capacity Provider weights to blend Fargate and Fargate Spot for cost savings.",
   "questions": [
     {
       "id": "ecs-q1",
@@ -20,7 +20,7 @@
         "IAM permissions"
       ],
       "answerIndex": 1,
-      "explanation": "Fargate is serverless compute for containers \u2014 you specify CPU/memory and AWS handles the host VM, OS, and Docker daemon. You only manage your container.",
+      "explanation": "Fargate is serverless compute for containers — you specify CPU/memory and AWS handles the host VM, OS, and Docker daemon. You only manage your container.",
       "tags": [
         "fargate",
         "ecs-basics"
@@ -53,7 +53,7 @@
         "Tasks run on EC2, Services run on Fargate"
       ],
       "answerIndex": 1,
-      "explanation": "Tasks are ephemeral (batch jobs, one-off scripts). Services are for web APIs, microservices \u2014 ECS keeps N copies running and restarts failed tasks automatically.",
+      "explanation": "Tasks are ephemeral (batch jobs, one-off scripts). Services are for web APIs, microservices — ECS keeps N copies running and restarts failed tasks automatically.",
       "tags": [
         "ecs-basics"
       ]
@@ -64,7 +64,7 @@
       "prompt": "What does 'awsvpc' network mode give each Fargate task?",
       "choices": [
         "Shared IP with the host",
-        "Its own ENI and private IP address \u2014 direct security group control",
+        "Its own ENI and private IP address — direct security group control",
         "A public IP automatically",
         "Bridge network access only"
       ],
@@ -102,7 +102,7 @@
         "Store in S3 and download on startup"
       ],
       "answerIndex": 2,
-      "explanation": "The `secrets` field in the container definition pulls values from Secrets Manager/SSM at task startup and injects them as environment variables \u2014 never visible in the task definition JSON.",
+      "explanation": "The `secrets` field in the container definition pulls values from Secrets Manager/SSM at task startup and injects them as environment variables — never visible in the task definition JSON.",
       "tags": [
         "security",
         "secrets"
@@ -143,7 +143,7 @@
     {
       "id": "ecs-q9",
       "type": "mcq",
-      "prompt": "ECS auto-scaling with Target Tracking policy \u2014 what does it do?",
+      "prompt": "ECS auto-scaling with Target Tracking policy — what does it do?",
       "choices": [
         "Scales at specific times",
         "Maintains a target metric (e.g., average CPU 60%) by automatically adding/removing tasks",
@@ -151,7 +151,7 @@
         "Only scale up, never down"
       ],
       "answerIndex": 1,
-      "explanation": "Target Tracking is the simplest scaling policy \u2014 set a target metric and ECS Application Auto Scaling handles the math. Works for CPU, memory, ALB request count, and custom metrics.",
+      "explanation": "Target Tracking is the simplest scaling policy — set a target metric and ECS Application Auto Scaling handles the math. Works for CPU, memory, ALB request count, and custom metrics.",
       "tags": [
         "auto-scaling"
       ]
@@ -216,7 +216,7 @@
       "prompt": "What CloudWatch log configuration should you always add to Fargate containers?",
       "choices": [
         "awslogs with log group, region, and stream prefix",
-        "Logging is automatic \u2014 no config needed",
+        "Logging is automatic — no config needed",
         "CloudTrail for container logs",
         "Only works with ECS on EC2"
       ],
@@ -233,7 +233,7 @@
       "prompt": "Why should Fargate services be deployed to multiple subnets in different AZs?",
       "choices": [
         "Required by AWS",
-        "ECS distributes tasks across AZs \u2014 if one AZ fails, tasks in other AZs continue serving traffic",
+        "ECS distributes tasks across AZs — if one AZ fails, tasks in other AZs continue serving traffic",
         "Reduces load on a single subnet",
         "Multi-AZ is only for RDS"
       ],
@@ -266,7 +266,7 @@
       "prompt": "What is an ECS Cluster?",
       "choices": [
         "A group of EC2 instances only",
-        "A logical namespace grouping ECS services and tasks \u2014 can contain Fargate tasks, EC2 instances, or both",
+        "A logical namespace grouping ECS services and tasks — can contain Fargate tasks, EC2 instances, or both",
         "An auto-scaling group",
         "A VPC subnet"
       ],
@@ -304,7 +304,7 @@
         "API Gateway only"
       ],
       "answerIndex": 1,
-      "explanation": "ECS integrates with AWS Cloud Map for service discovery. Tasks register DNS names on creation and deregister on termination \u2014 services can call each other by DNS name.",
+      "explanation": "ECS integrates with AWS Cloud Map for service discovery. Tasks register DNS names on creation and deregister on termination — services can call each other by DNS name.",
       "tags": [
         "service-discovery"
       ]
@@ -347,13 +347,64 @@
       "tags": [
         "integrations"
       ]
+    },
+    {
+      "id": "aws-ecs-fargate-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between Amazon ECS and Amazon EKS?",
+      "sampleAnswer": "ECS (Elastic Container Service) is AWS's proprietary container orchestrator — it uses AWS-native primitives (task definitions, services, clusters) and integrates deeply with AWS services (ALB, IAM, CloudWatch). EKS (Elastic Kubernetes Service) runs managed Kubernetes — industry-standard API that works the same on any cloud. ECS is simpler for AWS-only users; EKS is preferred when you need Kubernetes compatibility, helm charts, or multi-cloud portability.",
+      "criteria": [
+        {
+          "id": "aws-ecs-fargate-sa1-c1",
+          "concept": "ECS: AWS-proprietary orchestrator — deep AWS integration, simpler",
+          "keywords": [
+            "ECS",
+            "proprietary",
+            "AWS-native",
+            "simpler",
+            "deep integration"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "aws-ecs-fargate-sa1-c2",
+          "concept": "EKS: managed Kubernetes — standard API, multi-cloud portable",
+          "keywords": [
+            "EKS",
+            "Kubernetes",
+            "standard",
+            "multi-cloud",
+            "portable",
+            "k8s"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "aws-ecs-fargate-sa1-c3",
+          "concept": "ECS for AWS-only simplicity; EKS for Kubernetes ecosystem and portability",
+          "keywords": [
+            "ECS simpler",
+            "EKS portable",
+            "choose",
+            "ecosystem"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "ECS = AWS-native simple; EKS = Kubernetes standard portable.",
+      "tags": [
+        "aws",
+        "ECS",
+        "EKS"
+      ]
     }
   ],
   "flashcards": [
     {
       "id": "ecs-fc1",
       "front": "Task vs Service in ECS",
-      "back": "Task: one-time or short-lived job. Service: always-running workload (web API) \u2014 ECS maintains desired count, replaces failed tasks, integrates with ALB.",
+      "back": "Task: one-time or short-lived job. Service: always-running workload (web API) — ECS maintains desired count, replaces failed tasks, integrates with ALB.",
       "tags": [
         "ecs-basics"
       ]
@@ -393,7 +444,7 @@
     {
       "id": "ecs-fc6",
       "front": "ECS Service Auto Scaling modes",
-      "back": "Target Tracking: maintain metric (CPU 60%). Step Scaling: rule-based add/remove. Scheduled: time-based. Target Tracking is the default recommendation \u2014 simple and reactive.",
+      "back": "Target Tracking: maintain metric (CPU 60%). Step Scaling: rule-based add/remove. Scheduled: time-based. Target Tracking is the default recommendation — simple and reactive.",
       "tags": [
         "auto-scaling"
       ]
@@ -417,7 +468,7 @@
     }
   ],
   "project": {
-    "brief": "Design the containerised deployment architecture for a Node.js REST API. The API needs: 3 replicas minimum, automatic scaling from 3-20 based on HTTP request count, zero-downtime deployments, database password from Secrets Manager, logs in CloudWatch, and access to S3 for file storage. Design: task definition structure (CPU/memory/roles), Service configuration, scaling policy, deployment strategy, and networking (which subnets, SG rules). No code \u2014 architecture decisions only.",
+    "brief": "Design the containerised deployment architecture for a Node.js REST API. The API needs: 3 replicas minimum, automatic scaling from 3-20 based on HTTP request count, zero-downtime deployments, database password from Secrets Manager, logs in CloudWatch, and access to S3 for file storage. Design: task definition structure (CPU/memory/roles), Service configuration, scaling policy, deployment strategy, and networking (which subnets, SG rules). No code — architecture decisions only.",
     "checklist": [
       {
         "id": "ecs-p1",
@@ -441,7 +492,7 @@
       },
       {
         "id": "ecs-p5",
-        "text": "Define networking: private subnets, SG rules (ALB \u2192 task, task \u2192 RDS, task \u2192 S3 via endpoint)",
+        "text": "Define networking: private subnets, SG rules (ALB → task, task → RDS, task → S3 via endpoint)",
         "weight": 20
       }
     ],
@@ -457,7 +508,7 @@
     "labs": [
       {
         "id": "task-def",
-        "title": "\ud83d\udce6 Lab 1 \u00b7 Task definition",
+        "title": "📦 Lab 1 · Task definition",
         "description": "## Goal\nGrep family, CPU, memory, container.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/ecs-lab",
@@ -520,7 +571,7 @@
       },
       {
         "id": "service",
-        "title": "\ud83d\ude80 Lab 2 \u00b7 ECS service & rolling deploys",
+        "title": "🚀 Lab 2 · ECS service & rolling deploys",
         "description": "## Goal\nGrep desired count, deploy %, networking.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/ecs-lab",
@@ -570,7 +621,7 @@
       },
       {
         "id": "autoscaling",
-        "title": "\ud83d\udcc8 Lab 3 \u00b7 Auto-scaling",
+        "title": "📈 Lab 3 · Auto-scaling",
         "description": "## Goal\nGrep target tracking + CPU.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/ecs-lab",
@@ -596,6 +647,116 @@
             "prompt": "Find the CPU metric type.",
             "expectCommand": "grep\\s+.*CPUUtilization.*autoscaling\\.yml"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare Fargate vs EC2 launch type in ECS.",
+    "items": [
+      {
+        "id": "aws-ecs-fargate-cc1",
+        "prompt": "Compare Fargate and EC2 launch types for an ECS service.",
+        "mode": "compare",
+        "optionA": {
+          "label": "EC2 launch type",
+          "content": "# You provision and manage EC2 instances in the cluster\n# More control: choose instance type, GPU, EFA\n# Pay for instances even when containers idle\n# Bin packing: fit many containers on instances\n# Good for: GPU workloads, specialized instances"
+        },
+        "dimensions": [
+          "operational overhead",
+          "cost model",
+          "special hardware"
+        ],
+        "expectedFindings": [
+          "Fargate eliminates EC2 cluster management — ideal for teams without infra expertise",
+          "EC2 launch type required for GPU workloads, EFA networking, or specific instance types",
+          "Fargate costs more per vCPU-hour but saves operational overhead",
+          "Most ECS services should use Fargate unless requiring specialized hardware"
+        ],
+        "explanation": "Fargate for simplicity and most workloads; EC2 launch type for GPU/specialized hardware.",
+        "tags": [
+          "aws",
+          "ECS",
+          "Fargate",
+          "EC2-launch"
+        ],
+        "optionB": {
+          "label": "Fargate launch type",
+          "content": "# AWS manages the underlying compute\n# Specify CPU + memory per task\n# Pay only for running task resources\n# No cluster management — no EC2 to patch\n# No bin packing needed\n# Good for: most web services, variable workloads"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate task definition vs ECS Service for batch jobs.",
+    "items": [
+      {
+        "id": "aws-ecs-fargate-sj1",
+        "prompt": "You need to run a nightly ETL job that processes data for 20 minutes. Task definition only (run-task) or ECS Service?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "ECS Service",
+            "content": "# Keeps N tasks running at all times\n# Auto-restarts failed tasks\n# For long-running services (web servers, APIs)\n# Would run ETL continuously — wasteful\n# Wrong tool: ETL should run once and exit"
+          },
+          {
+            "id": "b",
+            "label": "Task definition with run-task (or scheduled task)",
+            "content": "# Register task definition\n# Schedule: EventBridge Scheduler → ECS RunTask\n# Runs once, completes, stops\n# No idle cost between runs\n# AWS Batch alternative for complex job orchestration\n# Correct for: batch, ETL, one-shot jobs"
+          }
+        ],
+        "criteria": [
+          "cost efficiency",
+          "job lifecycle",
+          "use-case fit"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "aws-ecs-fargate-sj1-j1",
+            "concept": "run-task/scheduled task runs once and exits — no idle cost between runs",
+            "keywords": [
+              "run-task",
+              "once",
+              "exits",
+              "no idle",
+              "scheduled"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "aws-ecs-fargate-sj1-j2",
+            "concept": "ECS Service is for persistent services — keeping ETL always running wastes money",
+            "keywords": [
+              "Service",
+              "persistent",
+              "wasteful",
+              "always running",
+              "ETL"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "aws-ecs-fargate-sj1-j3",
+            "concept": "EventBridge Scheduler + ECS RunTask is the standard pattern for scheduled batch jobs",
+            "keywords": [
+              "EventBridge",
+              "scheduler",
+              "RunTask",
+              "standard",
+              "scheduled batch"
+            ],
+            "weight": 15
+          }
+        ],
+        "explanation": "Scheduled ECS task (run-task) is correct for batch ETL; ECS Service is for persistent workloads.",
+        "tags": [
+          "aws",
+          "ECS",
+          "task",
+          "service",
+          "batch"
         ]
       }
     ]

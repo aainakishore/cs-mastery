@@ -7,7 +7,7 @@
   "prereqs": [
     "llms"
   ],
-  "guide": "# Fine-Tuning LLMs\n\nFine-tuning adapts a pre-trained LLM to a **specific domain, task, or style** by continuing training on domain-specific data.\n\n## When to Fine-Tune vs Prompt Engineering\n\n```\nTry in this order (cheapest first):\n  1. Prompt engineering (zero/few-shot) \u2014 free, immediate\n  2. RAG \u2014 add knowledge without retraining\n  3. Fine-tuning \u2014 when you need style/format/domain adaptation\n  4. Train from scratch \u2014 almost never\n\nFine-tune when:\n  \u2713 Consistent output format (always produce JSON schema X)\n  \u2713 Domain vocabulary (medical abbreviations, legal lingo)\n  \u2713 Brand voice / style that's hard to describe in prompts\n  \u2713 Reducing inference cost (small fine-tuned model vs large base model)\n  \u2717 Don't fine-tune for knowledge \u2014 use RAG instead\n```\n\n## Parameter-Efficient Fine-Tuning (PEFT / LoRA)\n\nFull fine-tuning updates all model weights \u2014 expensive (billions of params).\nLoRA (Low-Rank Adaptation) freezes all weights and trains a tiny adapter:\n\n```\nRegular: update all W params (billions)    // too expensive\n\nLoRA:    freeze W, add small \u0394W = A \u00d7 B   // A and B are small matrices\n         W' = W + \u03b1(A \u00d7 B)\n         Only train A and B \u2014 often <1% of model params\n\nResult: ~same performance as full fine-tuning, 1000\u00d7 less compute.\n\nPEFT library (Hugging Face):\nfrom peft import get_peft_model, LoraConfig\nconfig = LoraConfig(r=16, lora_alpha=32, target_modules=[\"q_proj\",\"v_proj\"])\nmodel  = get_peft_model(base_model, config)\n```\n\n## Training Data Format (OpenAI Fine-Tune)\n\n```jsonl\n// JSONL format \u2014 one example per line\n{\"messages\": [\n  {\"role\": \"system\", \"content\": \"You are a SQL assistant.\"},\n  {\"role\": \"user\",   \"content\": \"Get all users older than 30\"},\n  {\"role\": \"assistant\", \"content\": \"SELECT * FROM users WHERE age > 30;\"}\n]}\n{\"messages\": [\n  {\"role\": \"system\", \"content\": \"You are a SQL assistant.\"},\n  {\"role\": \"user\",   \"content\": \"Count orders per user\"},\n  {\"role\": \"assistant\", \"content\": \"SELECT user_id, COUNT(*) FROM orders GROUP BY user_id;\"}\n]}\n// Minimum 50 examples; 100-1000 for good results\n```\n\n## Evaluation\n\n```\nBefore fine-tuning: baseline metrics on eval set\nAfter fine-tuning: compare on same eval set\n\nMetrics for different tasks:\n  Classification: accuracy, F1\n  SQL generation: execution accuracy (does it run? does it return correct row?)\n  Summarization: ROUGE, human eval\n\nAlways: hold out 10-20% of data as eval (never train on eval).\n```\n\n## Common Pitfalls\n- **Fine-tuning for knowledge** \u2014 the model won't reliably learn facts from small datasets. Use RAG for knowledge injection.\n- **Too few examples** \u2014 < 50 examples often yields no improvement. Minimum 50-100; more is better.\n- **Training on eval data** \u2014 data leakage. Never include eval samples in training.\n- **Overfitting** \u2014 a fine-tuned model that performs great on training data but poorly on novel inputs. Use validation loss as the metric to stop training.\n\n\n## LoRA \u2014 Low-Rank Adaptation\n\n```\nFull fine-tune:\n  Update all W (7B params \u00d7 fp32 = 28GB gradients)\n  Cost: 8\u00d7 A100s, days\n\nLoRA:\n  Freeze W, learn small \u0394W = A \u00d7 B  (rank r = 8\u201364)\n  A: (d \u00d7 r), B: (r \u00d7 d) \u2014 total params: 2 \u00d7 d \u00d7 r  (tiny!)\n  Forward: h = (W + AB)x = Wx + ABx\n\nMemory: 100\u00d7 less than full fine-tune. Runs on 1\u00d7 A100.\n```\n\n## Instruction Fine-tuning Format\n\n```json\n{\n  \"messages\": [\n    {\"role\": \"system\", \"content\": \"You are a financial analyst.\"},\n    {\"role\": \"user\",   \"content\": \"What is EBITDA?\"},\n    {\"role\": \"assistant\",\"content\": \"EBITDA = Earnings Before Interest, Taxes, Depreciation and Amortisation...\"}\n  ]\n}\n```\nEach training example = one conversation. 1000\u201310000 high-quality examples typically suffice.\n\n## RLHF Pipeline\n\n```\nStep 1: Supervised Fine-tuning (SFT)\n  Training data: human-written ideal responses\n\nStep 2: Reward Model\n  Human preferences: rank completions A > B > C\n  Train RM to predict human scores\n\nStep 3: PPO (Proximal Policy Optimisation)\n  LLM generates responses \u2192 RM scores \u2192 gradient update\n  Penalty term (KL divergence) keeps model close to SFT base\n\nResult: ChatGPT-style helpfulness and safety alignment\n```\n\n## When Is Fine-tuning the Right Choice?\n\n```\n\u2713 Use fine-tuning when:\n  - Consistent style/persona required\n  - Domain vocabulary not in base model\n  - Latency sensitive (no long system prompt)\n  - Small model needed (distillation)\n\n\u2717 Don't fine-tune when:\n  - You just need to inject facts \u2192 use RAG\n  - You need up-to-date knowledge \u2192 RAG + retrieval\n  - You have < 100 examples \u2192 few-shot prompting\n  - Budget is tight \u2192 prompt engineering first\n```\n\n## References & Further Learning\n- \ud83d\udcc4 **LoRA paper**: \"LoRA: Low-Rank Adaptation of Large Language Models\" \u2014 Hu et al. (arxiv.org/abs/2106.09685)\n- \ud83d\udcc4 **RLHF paper**: \"Training language models to follow instructions with human feedback\" \u2014 Ouyang et al. (InstructGPT, arxiv.org/abs/2203.02155)\n- \ud83d\udcc4 **QLoRA**: \"QLoRA: Efficient Finetuning of Quantized LLMs\" (arxiv.org/abs/2305.14314)\n- \ud83c\udfa5 **Andrej Karpathy** \"Let's build the GPT Tokenizer\" + \"nanoGPT\" \u2014 foundational understanding\n- \ud83c\udfa5 **HuggingFace** \u2014 \"Fine-tuning a language model\" tutorial series (YouTube + Docs)\n- \ud83d\udcd6 **HuggingFace TRL docs** \u2014 SFT, RLHF, DPO trainers: huggingface.co/docs/trl\n- \ud83d\uddbc\ufe0f **Diagram**: LoRA matrix decomposition \u2014 search \"LoRA low rank adaptation diagram\"\n",
+  "guide": "# Fine-Tuning LLMs\n\nFine-tuning adapts a pre-trained LLM to a **specific domain, task, or style** by continuing training on domain-specific data.\n\n## When to Fine-Tune vs Prompt Engineering\n\n```\nTry in this order (cheapest first):\n  1. Prompt engineering (zero/few-shot) — free, immediate\n  2. RAG — add knowledge without retraining\n  3. Fine-tuning — when you need style/format/domain adaptation\n  4. Train from scratch — almost never\n\nFine-tune when:\n  ✓ Consistent output format (always produce JSON schema X)\n  ✓ Domain vocabulary (medical abbreviations, legal lingo)\n  ✓ Brand voice / style that's hard to describe in prompts\n  ✓ Reducing inference cost (small fine-tuned model vs large base model)\n  ✗ Don't fine-tune for knowledge — use RAG instead\n```\n\n## Parameter-Efficient Fine-Tuning (PEFT / LoRA)\n\nFull fine-tuning updates all model weights — expensive (billions of params).\nLoRA (Low-Rank Adaptation) freezes all weights and trains a tiny adapter:\n\n```\nRegular: update all W params (billions)    // too expensive\n\nLoRA:    freeze W, add small ΔW = A × B   // A and B are small matrices\n         W' = W + α(A × B)\n         Only train A and B — often <1% of model params\n\nResult: ~same performance as full fine-tuning, 1000× less compute.\n\nPEFT library (Hugging Face):\nfrom peft import get_peft_model, LoraConfig\nconfig = LoraConfig(r=16, lora_alpha=32, target_modules=[\"q_proj\",\"v_proj\"])\nmodel  = get_peft_model(base_model, config)\n```\n\n## Training Data Format (OpenAI Fine-Tune)\n\n```jsonl\n// JSONL format — one example per line\n{\"messages\": [\n  {\"role\": \"system\", \"content\": \"You are a SQL assistant.\"},\n  {\"role\": \"user\",   \"content\": \"Get all users older than 30\"},\n  {\"role\": \"assistant\", \"content\": \"SELECT * FROM users WHERE age > 30;\"}\n]}\n{\"messages\": [\n  {\"role\": \"system\", \"content\": \"You are a SQL assistant.\"},\n  {\"role\": \"user\",   \"content\": \"Count orders per user\"},\n  {\"role\": \"assistant\", \"content\": \"SELECT user_id, COUNT(*) FROM orders GROUP BY user_id;\"}\n]}\n// Minimum 50 examples; 100-1000 for good results\n```\n\n## Evaluation\n\n```\nBefore fine-tuning: baseline metrics on eval set\nAfter fine-tuning: compare on same eval set\n\nMetrics for different tasks:\n  Classification: accuracy, F1\n  SQL generation: execution accuracy (does it run? does it return correct row?)\n  Summarization: ROUGE, human eval\n\nAlways: hold out 10-20% of data as eval (never train on eval).\n```\n\n## Common Pitfalls\n- **Fine-tuning for knowledge** — the model won't reliably learn facts from small datasets. Use RAG for knowledge injection.\n- **Too few examples** — < 50 examples often yields no improvement. Minimum 50-100; more is better.\n- **Training on eval data** — data leakage. Never include eval samples in training.\n- **Overfitting** — a fine-tuned model that performs great on training data but poorly on novel inputs. Use validation loss as the metric to stop training.\n\n\n## LoRA — Low-Rank Adaptation\n\n```\nFull fine-tune:\n  Update all W (7B params × fp32 = 28GB gradients)\n  Cost: 8× A100s, days\n\nLoRA:\n  Freeze W, learn small ΔW = A × B  (rank r = 8–64)\n  A: (d × r), B: (r × d) — total params: 2 × d × r  (tiny!)\n  Forward: h = (W + AB)x = Wx + ABx\n\nMemory: 100× less than full fine-tune. Runs on 1× A100.\n```\n\n## Instruction Fine-tuning Format\n\n```json\n{\n  \"messages\": [\n    {\"role\": \"system\", \"content\": \"You are a financial analyst.\"},\n    {\"role\": \"user\",   \"content\": \"What is EBITDA?\"},\n    {\"role\": \"assistant\",\"content\": \"EBITDA = Earnings Before Interest, Taxes, Depreciation and Amortisation...\"}\n  ]\n}\n```\nEach training example = one conversation. 1000–10000 high-quality examples typically suffice.\n\n## RLHF Pipeline\n\n```\nStep 1: Supervised Fine-tuning (SFT)\n  Training data: human-written ideal responses\n\nStep 2: Reward Model\n  Human preferences: rank completions A > B > C\n  Train RM to predict human scores\n\nStep 3: PPO (Proximal Policy Optimisation)\n  LLM generates responses → RM scores → gradient update\n  Penalty term (KL divergence) keeps model close to SFT base\n\nResult: ChatGPT-style helpfulness and safety alignment\n```\n\n## When Is Fine-tuning the Right Choice?\n\n```\n✓ Use fine-tuning when:\n  - Consistent style/persona required\n  - Domain vocabulary not in base model\n  - Latency sensitive (no long system prompt)\n  - Small model needed (distillation)\n\n✗ Don't fine-tune when:\n  - You just need to inject facts → use RAG\n  - You need up-to-date knowledge → RAG + retrieval\n  - You have < 100 examples → few-shot prompting\n  - Budget is tight → prompt engineering first\n```\n\n## References & Further Learning\n- 📄 **LoRA paper**: \"LoRA: Low-Rank Adaptation of Large Language Models\" — Hu et al. (arxiv.org/abs/2106.09685)\n- 📄 **RLHF paper**: \"Training language models to follow instructions with human feedback\" — Ouyang et al. (InstructGPT, arxiv.org/abs/2203.02155)\n- 📄 **QLoRA**: \"QLoRA: Efficient Finetuning of Quantized LLMs\" (arxiv.org/abs/2305.14314)\n- 🎥 **Andrej Karpathy** \"Let's build the GPT Tokenizer\" + \"nanoGPT\" — foundational understanding\n- 🎥 **HuggingFace** — \"Fine-tuning a language model\" tutorial series (YouTube + Docs)\n- 📖 **HuggingFace TRL docs** — SFT, RLHF, DPO trainers: huggingface.co/docs/trl\n- 🖼️ **Diagram**: LoRA matrix decomposition — search \"LoRA low rank adaptation diagram\"\n",
   "questions": [
     {
       "id": "ft-q1",
@@ -15,7 +15,7 @@
       "prompt": "What is LoRA (Low-Rank Adaptation) and why is it important?",
       "choices": [
         "A fine-tuning dataset format",
-        "Parameter-efficient fine-tuning: freezes all original weights, adds tiny low-rank adapter matrices (A \u00d7 B). Updates only the adapters \u2014 <1% of parameters \u2014 achieving near full fine-tune performance at 1000\u00d7 less compute",
+        "Parameter-efficient fine-tuning: freezes all original weights, adds tiny low-rank adapter matrices (A × B). Updates only the adapters — <1% of parameters — achieving near full fine-tune performance at 1000× less compute",
         "A regularization technique",
         "Required for OpenAI fine-tuning"
       ],
@@ -33,12 +33,12 @@
       "prompt": "You want the model to always output valid JSON in a specific schema. Fine-tune or prompt?",
       "choices": [
         "RAG",
-        "Fine-tuning \u2014 consistent output format (structure) is exactly where fine-tuning excels. Prompt engineering alone often produces inconsistent JSON with hallucinated fields",
+        "Fine-tuning — consistent output format (structure) is exactly where fine-tuning excels. Prompt engineering alone often produces inconsistent JSON with hallucinated fields",
         "Not possible",
         "System prompt only"
       ],
       "answerIndex": 1,
-      "explanation": "Use case: structured output (always JSON, always this schema). Training 100 examples of input \u2192 correct schema JSON fine-tunes the model to produce reliable format. Prompt engineering struggles to reliably enforce complex schemas.",
+      "explanation": "Use case: structured output (always JSON, always this schema). Training 100 examples of input → correct schema JSON fine-tunes the model to produce reliable format. Prompt engineering struggles to reliably enforce complex schemas.",
       "tags": [
         "fine-tuning",
         "use-cases"
@@ -67,12 +67,12 @@
       "prompt": "LoRA reduces fine-tuning cost by:",
       "choices": [
         "Reducing the number of training steps",
-        "Freezing the original weights and only training small low-rank matrices \u0394W = A\u00d7B",
+        "Freezing the original weights and only training small low-rank matrices ΔW = A×B",
         "Using 8-bit quantization",
         "Distilling into a smaller model"
       ],
       "answerIndex": 1,
-      "explanation": "LoRA inserts trainable rank-r matrices alongside frozen weights. Instead of updating billions of params, you update millions. Memory drops ~100\u00d7.",
+      "explanation": "LoRA inserts trainable rank-r matrices alongside frozen weights. Instead of updating billions of params, you update millions. Memory drops ~100×.",
       "tags": [
         "fine-tuning",
         "LoRA"
@@ -106,7 +106,7 @@
         "Reducing hallucination directly"
       ],
       "answerIndex": 1,
-      "explanation": "The reward model is trained on human pairwise preferences (A>B). It then scores the LLM's outputs during PPO \u2014 the LLM learns to maximize these scores.",
+      "explanation": "The reward model is trained on human pairwise preferences (A>B). It then scores the LLM's outputs during PPO — the LLM learns to maximize these scores.",
       "tags": [
         "fine-tuning",
         "RLHF"
@@ -118,7 +118,7 @@
       "prompt": "When should you use RAG instead of fine-tuning?",
       "choices": [
         "When you want style consistency",
-        "When you need to inject up-to-date or large factual knowledge \u2014 fine-tuning can't store documents",
+        "When you need to inject up-to-date or large factual knowledge — fine-tuning can't store documents",
         "When latency is critical",
         "When using a small model"
       ],
@@ -135,7 +135,7 @@
       "prompt": "Why split training data into train/validation sets for fine-tuning?",
       "choices": [
         "Required by the framework",
-        "To detect overfitting \u2014 training loss drops but validation loss rising = memorization, not generalization",
+        "To detect overfitting — training loss drops but validation loss rising = memorization, not generalization",
         "To speed up training",
         "Validation used for RLHF only"
       ],
@@ -152,7 +152,7 @@
       "prompt": "Data contamination in fine-tuning means:",
       "choices": [
         "Noisy labels",
-        "Evaluation examples included in training data \u2014 inflates benchmark scores falsely",
+        "Evaluation examples included in training data — inflates benchmark scores falsely",
         "Duplicate examples",
         "Missing labels"
       ],
@@ -169,7 +169,7 @@
       "prompt": "QLoRA combines LoRA with:",
       "choices": [
         "RLHF",
-        "4-bit quantization of the base model \u2014 reducing memory further while maintaining trainable LoRA adapters",
+        "4-bit quantization of the base model — reducing memory further while maintaining trainable LoRA adapters",
         "Distillation",
         "Mixture of Experts"
       ],
@@ -186,7 +186,7 @@
       "prompt": "DPO (Direct Preference Optimization) replaces which RLHF component?",
       "choices": [
         "SFT",
-        "PPO + Reward Model \u2014 directly optimizes on preference pairs without separate RM training",
+        "PPO + Reward Model — directly optimizes on preference pairs without separate RM training",
         "The tokenizer",
         "LoRA"
       ],
@@ -223,13 +223,13 @@
       "type": "mcq",
       "prompt": "How many examples are typically needed for LoRA instruction fine-tuning?",
       "choices": [
-        "10\u201350",
-        "1,000\u201310,000 high-quality examples \u2014 quality > quantity",
+        "10–50",
+        "1,000–10,000 high-quality examples — quality > quantity",
         "100,000+",
         "Millions (same as pretraining)"
       ],
       "answerIndex": 1,
-      "explanation": "Fine-tuning adapts behavior, not knowledge. 1K\u201310K well-formatted instruction pairs from your domain are typically sufficient with LoRA.",
+      "explanation": "Fine-tuning adapts behavior, not knowledge. 1K–10K well-formatted instruction pairs from your domain are typically sufficient with LoRA.",
       "tags": [
         "fine-tuning",
         "data"
@@ -241,12 +241,12 @@
       "prompt": "The KL divergence penalty in PPO training does what?",
       "choices": [
         "Prevents gradient explosion",
-        "Keeps the RLHF-trained model close to the SFT base \u2014 prevents reward hacking / policy collapse",
+        "Keeps the RLHF-trained model close to the SFT base — prevents reward hacking / policy collapse",
         "Speeds up training",
         "Measures validation loss"
       ],
       "answerIndex": 1,
-      "explanation": "Without KL penalty, the model optimizes the reward model excessively \u2014 reward hacking. KL penalty anchors the policy near the original SFT model's distribution.",
+      "explanation": "Without KL penalty, the model optimizes the reward model excessively — reward hacking. KL penalty anchors the policy near the original SFT model's distribution.",
       "tags": [
         "fine-tuning",
         "RLHF"
@@ -258,7 +258,7 @@
       "prompt": "What is the SFT stage in RLHF?",
       "choices": [
         "Self-supervised pretraining",
-        "Supervised Fine-Tuning on human-written ideal responses \u2014 teaches the base format before RM+PPO",
+        "Supervised Fine-Tuning on human-written ideal responses — teaches the base format before RM+PPO",
         "Sparse Feature Transfer",
         "Safety Filter Training"
       ],
@@ -272,7 +272,7 @@
     {
       "id": "ft-q16",
       "type": "mcq",
-      "prompt": "LoRA rank r=4 vs r=64 \u2014 trade-off is:",
+      "prompt": "LoRA rank r=4 vs r=64 — trade-off is:",
       "choices": [
         "r=4 is more accurate",
         "Lower r = fewer params, faster training, less expressive. Higher r = more capacity but closer to full fine-tune cost.",
@@ -292,7 +292,7 @@
       "prompt": "Instruction fine-tuning data format requires:",
       "choices": [
         "Raw text paragraphs",
-        "Input-output pairs formatted as conversations \u2014 system prompt, user message, assistant response",
+        "Input-output pairs formatted as conversations — system prompt, user message, assistant response",
         "Just the assistant responses",
         "Code files only"
       ],
@@ -309,7 +309,7 @@
       "prompt": "What metric should you monitor during fine-tuning to decide when to stop?",
       "choices": [
         "Training loss only",
-        "Validation loss \u2014 stop when it stops improving (early stopping) to prevent overfitting",
+        "Validation loss — stop when it stops improving (early stopping) to prevent overfitting",
         "Reward model score",
         "Token throughput"
       ],
@@ -341,16 +341,66 @@
       "type": "mcq",
       "prompt": "Merging LoRA adapters back to the base model at inference time:",
       "choices": [
-        "Impossible \u2014 must keep separate",
+        "Impossible — must keep separate",
         "Can be done: merged_W = W + AB. Result: single weight matrix, no adapter overhead at inference",
         "Degrades quality",
         "Requires retraining"
       ],
       "answerIndex": 1,
-      "explanation": "LoRA adapters can be merged: W_merged = W_frozen + A\u00d7B. After merging, deployment is a standard model with no latency overhead from adapter computation.",
+      "explanation": "LoRA adapters can be merged: W_merged = W_frozen + A×B. After merging, deployment is a standard model with no latency overhead from adapter computation.",
       "tags": [
         "fine-tuning",
         "LoRA"
+      ]
+    },
+    {
+      "id": "fine-tuning-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between fine-tuning and prompt engineering for adapting an LLM?",
+      "sampleAnswer": "Prompt engineering adapts an LLM's behavior entirely through the input text — no weight changes, instant iteration, but output is constrained by the pre-trained model's capabilities. Fine-tuning updates the model's weights on a task-specific dataset, permanently changing behavior — it can teach new styles, formats, and improve reliability for specific domains, but requires data, compute, and time. Fine-tuning is justified when prompt engineering consistently fails to reach required quality or when you need to reduce inference token costs.",
+      "criteria": [
+        {
+          "id": "fine-tuning-sa1-c1",
+          "concept": "prompt engineering: no weight changes — adapts through input, instant iteration",
+          "keywords": [
+            "prompt engineering",
+            "no weights",
+            "input",
+            "instant",
+            "iteration"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "fine-tuning-sa1-c2",
+          "concept": "fine-tuning: updates weights on task data — permanent behavior change",
+          "keywords": [
+            "fine-tuning",
+            "weights",
+            "dataset",
+            "permanent",
+            "behavior"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "fine-tuning-sa1-c3",
+          "concept": "fine-tune when prompts fail or when token cost reduction is needed",
+          "keywords": [
+            "when prompts fail",
+            "cost reduction",
+            "justify",
+            "quality"
+          ],
+          "weight": 25
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Prompt engineering = input-layer adaptation; fine-tuning = weight-layer adaptation.",
+      "tags": [
+        "fine-tuning",
+        "prompting",
+        "adaptation"
       ]
     }
   ],
@@ -358,7 +408,7 @@
     {
       "id": "ft-fc1",
       "front": "When to fine-tune (hierarchy)",
-      "back": "1. Prompt engineering first. 2. RAG for knowledge. 3. Fine-tune for style/format/domain. 4. Scratch-train never. Fine-tune for: consistent output format, domain vocabulary, brand voice \u2014 NOT for factual knowledge.",
+      "back": "1. Prompt engineering first. 2. RAG for knowledge. 3. Fine-tune for style/format/domain. 4. Scratch-train never. Fine-tune for: consistent output format, domain vocabulary, brand voice — NOT for factual knowledge.",
       "tags": [
         "fine-tuning"
       ]
@@ -366,7 +416,7 @@
     {
       "id": "ft-fc2",
       "front": "LoRA / PEFT",
-      "back": "Freeze all original weights. Add small adapter matrices A \u00d7 B per layer. Only A and B train (~1% params). Near full fine-tune quality at 1000\u00d7 lower cost. Adapters can be merged for inference.",
+      "back": "Freeze all original weights. Add small adapter matrices A × B per layer. Only A and B train (~1% params). Near full fine-tune quality at 1000× lower cost. Adapters can be merged for inference.",
       "tags": [
         "fine-tuning",
         "LoRA"
@@ -384,7 +434,7 @@
     {
       "id": "ft-fc4",
       "front": "LoRA rank trade-off",
-      "back": "Low r (4\u20138): fast, few params, less expressive. High r (32\u201364): more capacity, approaches full fine-tune cost. Start at r=8; increase only if quality insufficient.",
+      "back": "Low r (4–8): fast, few params, less expressive. High r (32–64): more capacity, approaches full fine-tune cost. Start at r=8; increase only if quality insufficient.",
       "tags": [
         "fine-tuning",
         "LoRA"
@@ -401,7 +451,7 @@
     {
       "id": "ft-fc6",
       "front": "DPO vs PPO",
-      "back": "DPO: optimize directly on (chosen, rejected) preference pairs. No separate RM needed, no RL instability. PPO: RM scores completions \u2192 gradient. DPO simpler and often competitive.",
+      "back": "DPO: optimize directly on (chosen, rejected) preference pairs. No separate RM needed, no RL instability. PPO: RM scores completions → gradient. DPO simpler and often competitive.",
       "tags": [
         "fine-tuning",
         "RLHF",
@@ -411,7 +461,7 @@
     {
       "id": "ft-fc7",
       "front": "QLoRA",
-      "back": "Base model quantized to 4-bit (NF4) for inference. Trainable LoRA adapters in bf16. Enables 70B fine-tuning on 1\u00d7 48GB GPU.",
+      "back": "Base model quantized to 4-bit (NF4) for inference. Trainable LoRA adapters in bf16. Enables 70B fine-tuning on 1× 48GB GPU.",
       "tags": [
         "fine-tuning",
         "QLoRA"
@@ -467,7 +517,7 @@
     "labs": [
       {
         "id": "dataset",
-        "title": "\ud83d\udcda Lab 1 \u00b7 Inspect the JSONL dataset",
+        "title": "📚 Lab 1 · Inspect the JSONL dataset",
         "description": "## Goal\nGrep messages, roles, expected outputs.\n\n**Commands:** `cat`, `grep`, `wc`",
         "setup": {
           "scratchDir": "/home/student/finetune-lab",
@@ -510,7 +560,7 @@
       },
       {
         "id": "lora",
-        "title": "\ud83e\ude9b Lab 2 \u00b7 LoRA hyperparameters",
+        "title": "🪛 Lab 2 · LoRA hyperparameters",
         "description": "## Goal\nGrep rank, alpha, target_modules, lr.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/finetune-lab",
@@ -560,7 +610,7 @@
       },
       {
         "id": "eval",
-        "title": "\ud83d\udccf Lab 3 \u00b7 Eval setup",
+        "title": "📏 Lab 3 · Eval setup",
         "description": "## Goal\nGrep eval split + metrics.\n\n**Commands:** `cat`, `grep`, `echo >>`",
         "setup": {
           "scratchDir": "/home/student/finetune-lab",
@@ -595,6 +645,112 @@
               "matches": "BLEU"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare LoRA vs full fine-tuning.",
+    "items": [
+      {
+        "id": "fine-tuning-cc1",
+        "prompt": "Compare LoRA (parameter-efficient) and full fine-tuning for adapting a 7B parameter LLM.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Full fine-tuning",
+          "content": "# Update all 7B parameters\n# Requires 80-160GB VRAM (A100s)\n# Risk of catastrophic forgetting\n# Highest quality ceiling\n# Very expensive: $1,000-$50,000+\n# Slow: hours to days\n# Produces completely new model weights"
+        },
+        "dimensions": [
+          "compute cost",
+          "memory requirements",
+          "quality"
+        ],
+        "expectedFindings": [
+          "LoRA trains 0.1-1% of parameters — 10-100x cheaper than full fine-tuning",
+          "LoRA preserves base model — no catastrophic forgetting",
+          "Full fine-tuning achieves higher quality ceiling for domain adaptation",
+          "LoRA is the standard PEFT method — used by most production fine-tuning pipelines"
+        ],
+        "explanation": "LoRA is the practical choice — near full fine-tuning quality at 1% of the cost.",
+        "tags": [
+          "fine-tuning",
+          "LoRA",
+          "PEFT"
+        ],
+        "optionB": {
+          "label": "LoRA (Low-Rank Adaptation)",
+          "content": "# Add trainable low-rank matrices to attention layers\n# Only 0.1-1% of parameters trained (7M vs 7B)\n# Runs on single A10G (24GB VRAM)\n# Much cheaper: $50-$500\n# No catastrophic forgetting — base model frozen\n# Quality: 80-95% of full fine-tuning for most tasks"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate RLHF vs DPO for preference alignment.",
+    "items": [
+      {
+        "id": "fine-tuning-sj1",
+        "prompt": "You need to align an LLM to human preferences. Compare RLHF and DPO.",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "RLHF (Reinforcement Learning from Human Feedback)",
+            "content": "# 3-stage pipeline:\n# 1. Fine-tune on demonstrations\n# 2. Train reward model on preference pairs\n# 3. PPO RL to maximize reward\n# Complex training loop: 3 models in memory\n# Unstable: PPO requires careful hypertuning\n# Gold standard: GPT-4, Claude RLHF-trained"
+          },
+          {
+            "id": "b",
+            "label": "DPO (Direct Preference Optimization)",
+            "content": "# Direct supervised learning on preference pairs\n# Loss: log(σ(reward_chosen - reward_rejected))\n# No reward model needed — one training stage\n# Much simpler: standard supervised learning\n# More stable than PPO\n# Comparable results to RLHF on most benchmarks\n# Emerging standard for open-source alignment"
+          }
+        ],
+        "criteria": [
+          "training stability",
+          "pipeline complexity",
+          "results quality"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "fine-tuning-sj1-j1",
+            "concept": "DPO is simpler — no separate reward model, no PPO instability",
+            "keywords": [
+              "DPO",
+              "simpler",
+              "no reward model",
+              "no PPO",
+              "stable"
+            ],
+            "weight": 50
+          },
+          {
+            "id": "fine-tuning-sj1-j2",
+            "concept": "DPO achieves comparable alignment to RLHF with much simpler training",
+            "keywords": [
+              "comparable",
+              "alignment",
+              "simpler",
+              "DPO"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "fine-tuning-sj1-j3",
+            "concept": "RLHF remains the gold standard for frontier models with large compute budgets",
+            "keywords": [
+              "RLHF",
+              "frontier",
+              "gold standard",
+              "large compute"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "DPO is the practical choice for most alignment work — simpler and comparably effective to RLHF.",
+        "tags": [
+          "fine-tuning",
+          "RLHF",
+          "DPO",
+          "alignment"
         ]
       }
     ]

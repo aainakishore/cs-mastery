@@ -7,7 +7,7 @@
   "prereqs": [
     "firewalls"
   ],
-  "guide": "# FTP \u2014 File Transfer Protocol\n\n## What Is FTP and Why Does It Still Exist?\n\nFTP (File Transfer Protocol) is one of the oldest internet protocols still in use, dating from 1971.\nIt transfers files between computers over a TCP/IP network. You'll encounter it when:\n- Deploying websites to shared hosting servers\n- Transferring large files to/from legacy enterprise systems\n- Working with scientific or government data archives\n- Understanding network security (FTP is often cited as an insecure protocol to avoid or harden)\n\n```\nModern alternatives to plain FTP:\n  SFTP (SSH File Transfer Protocol)  \u2190 use this by default \u2014 encrypted\n  FTPS (FTP over TLS/SSL)            \u2190 encrypted FTP, for legacy FTP servers\n  SCP (Secure Copy Protocol)         \u2190 simple file copy over SSH\n  HTTPS (S3, presigned URLs)         \u2190 for web-based file transfer\n\nPlain FTP:  credentials sent in cleartext, never use over the internet\nSFTP/FTPS:  encrypted, safe \u2014 these are what you'll actually use\n```\n\n---\n\n## How FTP Works \u2014 The Two-Channel Architecture\n\nFTP is unusual: it uses TWO separate TCP connections, not one.\n\n```\nFTP CLIENT                    FTP SERVER\n     \u2502                              \u2502\n     \u2502\u2500\u2500\u2500\u2500 Control Channel \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502  (port 21)\n     \u2502     Commands + responses     \u2502\n     \u2502     USER alice               \u2502\n     \u2502     PASS mypassword          \u2502\n     \u2502     LIST /files              \u2502\n     \u2502     RETR document.pdf        \u2502\n     \u2502                              \u2502\n     \u2502\u25c4\u2500\u2500\u2500 Data Channel \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502  (port 20 active, random port passive)\n          Actual file content            \n          Directory listings             \n\nTWO CHANNELS:\n  Control channel (port 21): always open during session, sends commands\n  Data channel:              opened on-demand for each file transfer or directory listing\n  After transfer completes:  data channel closed, control channel stays open\n```\n\n**Why two channels?** Historical design: one channel for commands/responses (low bandwidth),\na separate higher-bandwidth channel for the actual file data.\n\n---\n\n## Active vs Passive Mode\n\nThis is the most confusing part of FTP, and the most important for firewall troubleshooting.\n\n```\nACTIVE MODE (PORT mode):\n\n  Client opens control channel to server port 21\n  Client picks a port (e.g. 55123) and tells server: PORT 55,123\n  Server makes outbound connection BACK to client:55123 for data\n\n  Client: \u2500\u2500control\u2500\u2500\u25ba Server:21\n  Server: \u2500\u2500data\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Client:55123  \u2190 SERVER connects TO CLIENT\n\n  Problem: if client is behind a NAT/firewall, server can't reach client.\n  Active mode FAILS in most modern network configurations.\n\nPASSIVE MODE (PASV mode):\n\n  Client opens control channel to server port 21\n  Client sends PASV command\n  Server opens a random high port (e.g. 54000) and tells client\n  Client makes outbound connection to server:54000 for data\n\n  Client: \u2500\u2500control\u2500\u2500\u25ba Server:21\n  Client: \u2500\u2500data\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Server:54000  \u2190 CLIENT connects TO SERVER\n\n  Client only makes outbound connections \u2192 works through NAT/firewalls.\n  Passive mode WORKS in modern networks.\n\nRULE: Always use PASSIVE mode for modern FTP clients.\n      Most FTP clients default to passive mode already.\n\nFIREWALL IMPLICATION for servers running active mode:\n  Must allow inbound connections from high ports (1024-65535) = huge security hole\n  Passive mode: server only needs inbound on port 21 + a fixed port range\n  Configure passive port range: 50000-51000, open only those in firewall\n```\n\n---\n\n## FTP Commands\n\n```\nAUTHENTICATION:\n  USER alice        \u2192 send username\n  PASS mypassword   \u2192 send password (PLAINTEXT! Never use plain FTP over internet)\n  QUIT              \u2192 close session\n\nNAVIGATION:\n  PWD               \u2192 print working directory\n  CWD /home/alice   \u2192 change directory\n  CDUP              \u2192 change to parent directory\n  MKD newdir        \u2192 make directory\n\nFILE LISTING:\n  LIST              \u2192 detailed directory listing (like ls -la)\n  NLST              \u2192 name list only (like ls)\n\nTRANSFER COMMANDS:\n  RETR file.txt     \u2192 download: server sends file to client\n  STOR file.txt     \u2192 upload: client sends file to server\n  DELE file.txt     \u2192 delete a file\n  RNFR old.txt      \u2192 rename from (specify old name)\n  RNTO new.txt      \u2192 rename to (specify new name)\n  APPE file.txt     \u2192 append to existing file (resume partial upload)\n\nMODE COMMANDS:\n  PASV              \u2192 switch to passive mode\n  PORT h,h,h,h,p,p  \u2192 notify server of client port (active mode)\n  TYPE A            \u2192 ASCII transfer mode (text files, converts line endings)\n  TYPE I            \u2192 binary/image transfer mode (all other files)\n\nIMPORTANT: Always use TYPE I (binary) unless you specifically need ASCII mode.\n           ASCII mode corrupts binary files (images, executables, archives).\n```\n\n---\n\n## ASCII vs Binary Transfer Mode\n\n```\nASCII mode (TYPE A):\n  Converts line endings during transfer:\n  Windows CRLF (\\r\\n) \u2194 Unix LF (\\n)\n  Use ONLY for plain text files when transferring between Windows and Unix\n\nBinary mode (TYPE I, 'image' mode):\n  Transfers exact bytes \u2014 no conversion\n  Use for: images, executables, zip/tar archives, PDFs, Word documents, everything else\n\nCommon mistake: FTP in ASCII mode corrupts binary files.\n  Transfer a .zip file in ASCII mode: FTP modifies bytes that happen to look like\n  line endings \u2192 corrupted archive \u2192 unzip fails.\n  Solution: ALWAYS use binary mode (TYPE I) unless you have a specific ASCII reason.\n\nMost modern FTP clients auto-detect file types. Still good to verify.\n```\n\n---\n\n## SFTP vs FTPS \u2014 The Secure Variants\n\n```\n+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500+\n\u2502 Feature         \u2502 SFTP                      \u2502 FTPS                  \u2502\n+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500+\n\u2502 Protocol basis  \u2502 SSH subsystem             \u2502 FTP + TLS/SSL         \u2502\n\u2502 Default port    \u2502 22 (same as SSH)           \u2502 990 (or 21 explicit) \u2502\n\u2502 Channels        \u2502 Single channel            \u2502 Two channels (like FTP\u2502\n\u2502 Firewall        \u2502 Easy (one port: 22)       \u2502 Complex (like FTP)    \u2502\n\u2502 Compatibility   \u2502 Needs SSH server          \u2502 Needs TLS + FTP       \u2502\n\u2502 Setup           \u2502 Simpler (piggybacks SSH)  \u2502 More complex          \u2502\n\u2502 Recommendation  \u2502 Prefer this               \u2502 For legacy FTP systems\u2502\n+\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500+\n\nSFTP (SSH File Transfer Protocol):\n  Not FTP over SSH \u2014 it's a completely different protocol.\n  Designed from ground up as a secure file transfer protocol.\n  Runs as a subsystem of SSH. If you have SSH access: you have SFTP access.\n  Uses one encrypted channel for everything (commands + data).\n  Firewall-friendly: single port 22.\n\n  Connect: sftp alice@server.com\n  Or use FileZilla/Cyberduck with SFTP protocol option.\n\nFTPS (FTP Secure):\n  Original FTP protocol with TLS added.\n  Two variants: Explicit FTPS (start unencrypted, upgrade with AUTH TLS)\n                Implicit FTPS (encrypted from the start, port 990)\n  Firewall still needs data channel ports open.\n  Used when: legacy FTP infrastructure requires FTP protocol specifically.\n\nSCP (Secure Copy Protocol):\n  Simple file copy over SSH. No directory browsing.\n  Command: scp file.txt alice@server:/home/alice/\n  Fast, simple, but no resume on failure or directory sync.\n```\n\n---\n\n## Common FTP Use Cases Today\n\n```\n1. SHARED HOSTING DEPLOYMENT:\n   Many budget web hosts use FTP for file uploads.\n   Use FTPS or SFTP if offered. Never plain FTP.\n   Tools: FileZilla (free GUI client), Cyberduck (macOS/Win GUI)\n\n2. LEGACY ENTERPRISE SYSTEMS:\n   Banks, government systems, EDI (Electronic Data Interchange) still use FTP.\n   Usually FTPS internally, sometimes still plain FTP on isolated networks.\n   Automated scripts: ftp command-line client, lftp (Linux), WinSCP scripts\n\n3. SCIENTIFIC DATA ARCHIVES:\n   NCBI (genomics), NASA, NOAA \u2014 large public datasets via anonymous FTP\n   Anonymous FTP: USER anonymous, PASS email@address\n   wget or curl can also download from FTP URLs\n\n4. AUTOMATED FILE EXCHANGE:\n   Nightly batch jobs transfer reports between systems\n   Python ftplib: connect, login, RETR each file, process, close\n```\n\n---\n\n## FTP in Python\n\n```python\nfrom ftplib import FTP, FTP_TLS\n\n# Plain FTP (LAN/localhost only \u2014 unencrypted)\nwith FTP('ftp.example.com') as ftp:\n    ftp.login(user='alice', passwd='password')\n    ftp.set_pasv(True)  # always passive mode\n    files = ftp.nlst()  # list files\n\n    # Download a file\n    with open('local_file.txt', 'wb') as f:\n        ftp.retrbinary('RETR remote_file.txt', f.write)\n\n    # Upload a file\n    with open('local_upload.txt', 'rb') as f:\n        ftp.storbinary('STOR remote_upload.txt', f)\n\n# FTPS (encrypted \u2014 use this for real scenarios)\nwith FTP_TLS('ftp.example.com') as ftps:\n    ftps.login(user='alice', passwd='password')\n    ftps.prot_p()  # protect data channel with TLS\n    ftps.set_pasv(True)\n    # same commands as above\n\n# For SFTP (preferred): use paramiko or fabric\nimport paramiko\ntransport = paramiko.Transport(('server.com', 22))\ntransport.connect(username='alice', password='password')\nsftp = paramiko.SFTPClient.from_transport(transport)\nsftp.get('/remote/file.txt', 'local_file.txt')  # download\nsftp.put('local.txt', '/remote/uploaded.txt')   # upload\n```\n\n---\n\n## Mind Map\n\n```\nFTP\n|\n+-- ARCHITECTURE\n|   +-- Control channel: port 21 (commands)\n|   +-- Data channel: port 20 (active) / random (passive)\n|   +-- Two channels open/close per transfer\n|\n+-- MODES\n|   +-- Active: server connects to client (breaks NAT)\n|   +-- Passive: client connects to server (use this)\n|   +-- ASCII: text, converts line endings (cautious)\n|   +-- Binary: exact bytes (always default)\n|\n+-- SECURE VARIANTS\n|   +-- SFTP: SSH-based, single channel, prefer\n|   +-- FTPS: FTP + TLS, legacy compatibility\n|   +-- SCP: simple SSH file copy\n|\n+-- COMMANDS\n|   +-- Authentication: USER, PASS\n|   +-- Navigation: PWD, CWD, MKD\n|   +-- Transfer: RETR, STOR, APPE\n|   +-- Control: PASV, TYPE I, QUIT\n|\n+-- SECURITY\n    +-- Plain FTP: never over internet (cleartext passwords)\n    +-- Firewall: passive mode + fixed port range\n    +-- Prefer SFTP (port 22) over FTPS\n```\n\n---\n\n## How FTP Connects to Other Topics\n\n- **Linux**: FTP commands run from the bash shell. `ftp`, `lftp`, `sftp` are\n  CLI tools. Server configs live in `/etc/vsftpd.conf`.\n- **Networking**: FTP demonstrates TCP connection management, port usage,\n  NAT traversal challenges. Active vs passive explains firewall concepts clearly.\n- **Security**: FTP is the canonical example of an insecure protocol. Teaches\n  why encryption (TLS/SSH) exists and why cleartext credentials are dangerous.\n- **Docker/CI-CD**: Some CI pipelines still deploy assets via FTP to shared hosts.\n  SFTP or FTPS used in Java/Python automation scripts.\n\n---\n\n## References\n\n### Videos\n- **FTP Explained** by NetworkChuck: https://www.youtube.com/watch?v=tOj8MSEIbfA\n- **SFTP Tutorial** by TechWorld with Nana: https://www.youtube.com/watch?v=b-QF-e9A_bE\n\n### Articles\n- **RFC 959 \u2014 FTP specification**: https://tools.ietf.org/html/rfc959\n- **FileZilla client** (free GUI): https://filezilla-project.org/\n- **Python ftplib docs**: https://docs.python.org/3/library/ftplib.html\n- **Paramiko (SFTP in Python)**: https://www.paramiko.org/\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Aws** \u2014 AWS Transfer Family provides managed SFTP/FTPS/FTP to S3 or EFS; no server management, integrates with IAM and CloudWatch.\n\n**Comparison** \u2014 FTP sends credentials in plaintext; FTPS adds TLS; SFTP (SSH File Transfer Protocol) is a completely different protocol over port 22 with end-to-end encryption.\n\n**Delta** \u2014 Delta transfer (rsync) only transfers changed blocks, dramatically reducing bandwidth vs FTP which always transfers entire files.\n\n**Rsync** \u2014 rsync uses a rolling checksum algorithm to synchronise only changed file blocks over SSH; `rsync -avz src/ user@host:dest/` is the common form.",
+  "guide": "# FTP — File Transfer Protocol\n\n## What Is FTP and Why Does It Still Exist?\n\nFTP (File Transfer Protocol) is one of the oldest internet protocols still in use, dating from 1971.\nIt transfers files between computers over a TCP/IP network. You'll encounter it when:\n- Deploying websites to shared hosting servers\n- Transferring large files to/from legacy enterprise systems\n- Working with scientific or government data archives\n- Understanding network security (FTP is often cited as an insecure protocol to avoid or harden)\n\n```\nModern alternatives to plain FTP:\n  SFTP (SSH File Transfer Protocol)  ← use this by default — encrypted\n  FTPS (FTP over TLS/SSL)            ← encrypted FTP, for legacy FTP servers\n  SCP (Secure Copy Protocol)         ← simple file copy over SSH\n  HTTPS (S3, presigned URLs)         ← for web-based file transfer\n\nPlain FTP:  credentials sent in cleartext, never use over the internet\nSFTP/FTPS:  encrypted, safe — these are what you'll actually use\n```\n\n---\n\n## How FTP Works — The Two-Channel Architecture\n\nFTP is unusual: it uses TWO separate TCP connections, not one.\n\n```\nFTP CLIENT                    FTP SERVER\n     │                              │\n     │──── Control Channel ────────►│  (port 21)\n     │     Commands + responses     │\n     │     USER alice               │\n     │     PASS mypassword          │\n     │     LIST /files              │\n     │     RETR document.pdf        │\n     │                              │\n     │◄─── Data Channel ───────────►│  (port 20 active, random port passive)\n          Actual file content            \n          Directory listings             \n\nTWO CHANNELS:\n  Control channel (port 21): always open during session, sends commands\n  Data channel:              opened on-demand for each file transfer or directory listing\n  After transfer completes:  data channel closed, control channel stays open\n```\n\n**Why two channels?** Historical design: one channel for commands/responses (low bandwidth),\na separate higher-bandwidth channel for the actual file data.\n\n---\n\n## Active vs Passive Mode\n\nThis is the most confusing part of FTP, and the most important for firewall troubleshooting.\n\n```\nACTIVE MODE (PORT mode):\n\n  Client opens control channel to server port 21\n  Client picks a port (e.g. 55123) and tells server: PORT 55,123\n  Server makes outbound connection BACK to client:55123 for data\n\n  Client: ──control──► Server:21\n  Server: ──data──────► Client:55123  ← SERVER connects TO CLIENT\n\n  Problem: if client is behind a NAT/firewall, server can't reach client.\n  Active mode FAILS in most modern network configurations.\n\nPASSIVE MODE (PASV mode):\n\n  Client opens control channel to server port 21\n  Client sends PASV command\n  Server opens a random high port (e.g. 54000) and tells client\n  Client makes outbound connection to server:54000 for data\n\n  Client: ──control──► Server:21\n  Client: ──data──────► Server:54000  ← CLIENT connects TO SERVER\n\n  Client only makes outbound connections → works through NAT/firewalls.\n  Passive mode WORKS in modern networks.\n\nRULE: Always use PASSIVE mode for modern FTP clients.\n      Most FTP clients default to passive mode already.\n\nFIREWALL IMPLICATION for servers running active mode:\n  Must allow inbound connections from high ports (1024-65535) = huge security hole\n  Passive mode: server only needs inbound on port 21 + a fixed port range\n  Configure passive port range: 50000-51000, open only those in firewall\n```\n\n---\n\n## FTP Commands\n\n```\nAUTHENTICATION:\n  USER alice        → send username\n  PASS mypassword   → send password (PLAINTEXT! Never use plain FTP over internet)\n  QUIT              → close session\n\nNAVIGATION:\n  PWD               → print working directory\n  CWD /home/alice   → change directory\n  CDUP              → change to parent directory\n  MKD newdir        → make directory\n\nFILE LISTING:\n  LIST              → detailed directory listing (like ls -la)\n  NLST              → name list only (like ls)\n\nTRANSFER COMMANDS:\n  RETR file.txt     → download: server sends file to client\n  STOR file.txt     → upload: client sends file to server\n  DELE file.txt     → delete a file\n  RNFR old.txt      → rename from (specify old name)\n  RNTO new.txt      → rename to (specify new name)\n  APPE file.txt     → append to existing file (resume partial upload)\n\nMODE COMMANDS:\n  PASV              → switch to passive mode\n  PORT h,h,h,h,p,p  → notify server of client port (active mode)\n  TYPE A            → ASCII transfer mode (text files, converts line endings)\n  TYPE I            → binary/image transfer mode (all other files)\n\nIMPORTANT: Always use TYPE I (binary) unless you specifically need ASCII mode.\n           ASCII mode corrupts binary files (images, executables, archives).\n```\n\n---\n\n## ASCII vs Binary Transfer Mode\n\n```\nASCII mode (TYPE A):\n  Converts line endings during transfer:\n  Windows CRLF (\\r\\n) ↔ Unix LF (\\n)\n  Use ONLY for plain text files when transferring between Windows and Unix\n\nBinary mode (TYPE I, 'image' mode):\n  Transfers exact bytes — no conversion\n  Use for: images, executables, zip/tar archives, PDFs, Word documents, everything else\n\nCommon mistake: FTP in ASCII mode corrupts binary files.\n  Transfer a .zip file in ASCII mode: FTP modifies bytes that happen to look like\n  line endings → corrupted archive → unzip fails.\n  Solution: ALWAYS use binary mode (TYPE I) unless you have a specific ASCII reason.\n\nMost modern FTP clients auto-detect file types. Still good to verify.\n```\n\n---\n\n## SFTP vs FTPS — The Secure Variants\n\n```\n+─────────────────────────────────────────────────────────────────────+\n│ Feature         │ SFTP                      │ FTPS                  │\n+─────────────────────────────────────────────────────────────────────+\n│ Protocol basis  │ SSH subsystem             │ FTP + TLS/SSL         │\n│ Default port    │ 22 (same as SSH)           │ 990 (or 21 explicit) │\n│ Channels        │ Single channel            │ Two channels (like FTP│\n│ Firewall        │ Easy (one port: 22)       │ Complex (like FTP)    │\n│ Compatibility   │ Needs SSH server          │ Needs TLS + FTP       │\n│ Setup           │ Simpler (piggybacks SSH)  │ More complex          │\n│ Recommendation  │ Prefer this               │ For legacy FTP systems│\n+─────────────────────────────────────────────────────────────────────+\n\nSFTP (SSH File Transfer Protocol):\n  Not FTP over SSH — it's a completely different protocol.\n  Designed from ground up as a secure file transfer protocol.\n  Runs as a subsystem of SSH. If you have SSH access: you have SFTP access.\n  Uses one encrypted channel for everything (commands + data).\n  Firewall-friendly: single port 22.\n\n  Connect: sftp alice@server.com\n  Or use FileZilla/Cyberduck with SFTP protocol option.\n\nFTPS (FTP Secure):\n  Original FTP protocol with TLS added.\n  Two variants: Explicit FTPS (start unencrypted, upgrade with AUTH TLS)\n                Implicit FTPS (encrypted from the start, port 990)\n  Firewall still needs data channel ports open.\n  Used when: legacy FTP infrastructure requires FTP protocol specifically.\n\nSCP (Secure Copy Protocol):\n  Simple file copy over SSH. No directory browsing.\n  Command: scp file.txt alice@server:/home/alice/\n  Fast, simple, but no resume on failure or directory sync.\n```\n\n---\n\n## Common FTP Use Cases Today\n\n```\n1. SHARED HOSTING DEPLOYMENT:\n   Many budget web hosts use FTP for file uploads.\n   Use FTPS or SFTP if offered. Never plain FTP.\n   Tools: FileZilla (free GUI client), Cyberduck (macOS/Win GUI)\n\n2. LEGACY ENTERPRISE SYSTEMS:\n   Banks, government systems, EDI (Electronic Data Interchange) still use FTP.\n   Usually FTPS internally, sometimes still plain FTP on isolated networks.\n   Automated scripts: ftp command-line client, lftp (Linux), WinSCP scripts\n\n3. SCIENTIFIC DATA ARCHIVES:\n   NCBI (genomics), NASA, NOAA — large public datasets via anonymous FTP\n   Anonymous FTP: USER anonymous, PASS email@address\n   wget or curl can also download from FTP URLs\n\n4. AUTOMATED FILE EXCHANGE:\n   Nightly batch jobs transfer reports between systems\n   Python ftplib: connect, login, RETR each file, process, close\n```\n\n---\n\n## FTP in Python\n\n```python\nfrom ftplib import FTP, FTP_TLS\n\n# Plain FTP (LAN/localhost only — unencrypted)\nwith FTP('ftp.example.com') as ftp:\n    ftp.login(user='alice', passwd='password')\n    ftp.set_pasv(True)  # always passive mode\n    files = ftp.nlst()  # list files\n\n    # Download a file\n    with open('local_file.txt', 'wb') as f:\n        ftp.retrbinary('RETR remote_file.txt', f.write)\n\n    # Upload a file\n    with open('local_upload.txt', 'rb') as f:\n        ftp.storbinary('STOR remote_upload.txt', f)\n\n# FTPS (encrypted — use this for real scenarios)\nwith FTP_TLS('ftp.example.com') as ftps:\n    ftps.login(user='alice', passwd='password')\n    ftps.prot_p()  # protect data channel with TLS\n    ftps.set_pasv(True)\n    # same commands as above\n\n# For SFTP (preferred): use paramiko or fabric\nimport paramiko\ntransport = paramiko.Transport(('server.com', 22))\ntransport.connect(username='alice', password='password')\nsftp = paramiko.SFTPClient.from_transport(transport)\nsftp.get('/remote/file.txt', 'local_file.txt')  # download\nsftp.put('local.txt', '/remote/uploaded.txt')   # upload\n```\n\n---\n\n## Mind Map\n\n```\nFTP\n|\n+-- ARCHITECTURE\n|   +-- Control channel: port 21 (commands)\n|   +-- Data channel: port 20 (active) / random (passive)\n|   +-- Two channels open/close per transfer\n|\n+-- MODES\n|   +-- Active: server connects to client (breaks NAT)\n|   +-- Passive: client connects to server (use this)\n|   +-- ASCII: text, converts line endings (cautious)\n|   +-- Binary: exact bytes (always default)\n|\n+-- SECURE VARIANTS\n|   +-- SFTP: SSH-based, single channel, prefer\n|   +-- FTPS: FTP + TLS, legacy compatibility\n|   +-- SCP: simple SSH file copy\n|\n+-- COMMANDS\n|   +-- Authentication: USER, PASS\n|   +-- Navigation: PWD, CWD, MKD\n|   +-- Transfer: RETR, STOR, APPE\n|   +-- Control: PASV, TYPE I, QUIT\n|\n+-- SECURITY\n    +-- Plain FTP: never over internet (cleartext passwords)\n    +-- Firewall: passive mode + fixed port range\n    +-- Prefer SFTP (port 22) over FTPS\n```\n\n---\n\n## How FTP Connects to Other Topics\n\n- **Linux**: FTP commands run from the bash shell. `ftp`, `lftp`, `sftp` are\n  CLI tools. Server configs live in `/etc/vsftpd.conf`.\n- **Networking**: FTP demonstrates TCP connection management, port usage,\n  NAT traversal challenges. Active vs passive explains firewall concepts clearly.\n- **Security**: FTP is the canonical example of an insecure protocol. Teaches\n  why encryption (TLS/SSH) exists and why cleartext credentials are dangerous.\n- **Docker/CI-CD**: Some CI pipelines still deploy assets via FTP to shared hosts.\n  SFTP or FTPS used in Java/Python automation scripts.\n\n---\n\n## References\n\n### Videos\n- **FTP Explained** by NetworkChuck: https://www.youtube.com/watch?v=tOj8MSEIbfA\n- **SFTP Tutorial** by TechWorld with Nana: https://www.youtube.com/watch?v=b-QF-e9A_bE\n\n### Articles\n- **RFC 959 — FTP specification**: https://tools.ietf.org/html/rfc959\n- **FileZilla client** (free GUI): https://filezilla-project.org/\n- **Python ftplib docs**: https://docs.python.org/3/library/ftplib.html\n- **Paramiko (SFTP in Python)**: https://www.paramiko.org/\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Aws** — AWS Transfer Family provides managed SFTP/FTPS/FTP to S3 or EFS; no server management, integrates with IAM and CloudWatch.\n\n**Comparison** — FTP sends credentials in plaintext; FTPS adds TLS; SFTP (SSH File Transfer Protocol) is a completely different protocol over port 22 with end-to-end encryption.\n\n**Delta** — Delta transfer (rsync) only transfers changed blocks, dramatically reducing bandwidth vs FTP which always transfers entire files.\n\n**Rsync** — rsync uses a rolling checksum algorithm to synchronise only changed file blocks over SSH; `rsync -avz src/ user@host:dest/` is the common form.",
   "questions": [
     {
       "id": "ftp-q1",
@@ -15,12 +15,12 @@
       "prompt": "Why does active mode FTP fail behind NAT/firewalls?",
       "choices": [
         "FTP doesn't support NAT",
-        "In active mode the server initiates the data connection back to the client \u2014 NAT blocks incoming connections the client didn't initiate",
+        "In active mode the server initiates the data connection back to the client — NAT blocks incoming connections the client didn't initiate",
         "Active mode uses UDP",
         "Port 21 is blocked"
       ],
       "answerIndex": 1,
-      "explanation": "Active mode: server dials the client's ephemeral port for data. NAT translates client addresses \u2014 the server can't reach the client. Passive mode: client initiates both connections, solving the NAT problem.",
+      "explanation": "Active mode: server dials the client's ephemeral port for data. NAT translates client addresses — the server can't reach the client. Passive mode: client initiates both connections, solving the NAT problem.",
       "tags": [
         "ftp",
         "active-passive"
@@ -32,12 +32,12 @@
       "prompt": "Main security difference between FTP and SFTP?",
       "choices": [
         "SFTP is faster",
-        "FTP sends credentials and data in plaintext. SFTP runs over SSH \u2014 everything is encrypted",
+        "FTP sends credentials and data in plaintext. SFTP runs over SSH — everything is encrypted",
         "SFTP uses TLS",
         "FTP supports authentication; SFTP doesn't"
       ],
       "answerIndex": 1,
-      "explanation": "FTP has no built-in encryption. SFTP is a completely different protocol built on SSH \u2014 all data (including passwords) is encrypted. FTPS wraps FTP in TLS but is more complex to configure through firewalls.",
+      "explanation": "FTP has no built-in encryption. SFTP is a completely different protocol built on SSH — all data (including passwords) is encrypted. FTPS wraps FTP in TLS but is more complex to configure through firewalls.",
       "tags": [
         "ftp",
         "security"
@@ -49,8 +49,8 @@
       "prompt": "FTP uses how many TCP connections?",
       "choices": [
         "One",
-        "Two \u2014 a control channel (port 21) and a separate data channel (port 20 or ephemeral)",
-        "Three \u2014 control, data, and heartbeat",
+        "Two — a control channel (port 21) and a separate data channel (port 20 or ephemeral)",
+        "Three — control, data, and heartbeat",
         "One per file"
       ],
       "answerIndex": 1,
@@ -103,7 +103,7 @@
       "prompt": "What security problem does standard FTP have?",
       "choices": [
         "FTP uses too much bandwidth",
-        "FTP transmits credentials and data in PLAINTEXT \u2014 passwords, file contents visible to network sniffers. SFTP or FTPS should be used instead.",
+        "FTP transmits credentials and data in PLAINTEXT — passwords, file contents visible to network sniffers. SFTP or FTPS should be used instead.",
         "FTP is too slow",
         "FTP has no authentication"
       ],
@@ -121,12 +121,12 @@
       "prompt": "What is SFTP and how does it differ from FTP?",
       "choices": [
         "FTP with SSL (same protocol different transport)",
-        "SFTP is a completely different protocol that runs over SSH \u2014 fully encrypted, single channel (no firewall issues), uses port 22. Not related to FTP despite the name.",
+        "SFTP is a completely different protocol that runs over SSH — fully encrypted, single channel (no firewall issues), uses port 22. Not related to FTP despite the name.",
         "Secure FTP with added headers",
         "FTP over port 443"
       ],
       "answerIndex": 1,
-      "explanation": "SFTP \u2260 FTP + SSL. SFTP is the SSH File Transfer Protocol \u2014 a completely new protocol built into SSH. Single TCP connection on port 22. Everything encrypted. Firewall-friendly (one port). FTPS is FTP + TLS (still two channels, still port 21/20). SFTP is generally recommended over FTPS.",
+      "explanation": "SFTP ≠ FTP + SSL. SFTP is the SSH File Transfer Protocol — a completely new protocol built into SSH. Single TCP connection on port 22. Everything encrypted. Firewall-friendly (one port). FTPS is FTP + TLS (still two channels, still port 21/20). SFTP is generally recommended over FTPS.",
       "tags": [
         "ftp",
         "sftp",
@@ -140,7 +140,7 @@
       "prompt": "What is FTPS?",
       "choices": [
         "SFTP with a different name",
-        "FTP secured with TLS \u2014 either Explicit FTPS (starts as FTP, upgrades with AUTH TLS) or Implicit FTPS (TLS from first connection on port 990). Encrypts FTP traffic.",
+        "FTP secured with TLS — either Explicit FTPS (starts as FTP, upgrades with AUTH TLS) or Implicit FTPS (TLS from first connection on port 990). Encrypts FTP traffic.",
         "FTP over UDP",
         "FTP with compression"
       ],
@@ -178,11 +178,11 @@
       "choices": [
         "21",
         "990",
-        "22 (same as SSH \u2014 SFTP is an SSH subsystem)",
+        "22 (same as SSH — SFTP is an SSH subsystem)",
         "8021"
       ],
       "answerIndex": 2,
-      "explanation": "SFTP runs on port 22 (SSH port). SFTP is literally an SSH subsystem \u2014 sshd handles SFTP connections. No separate FTP server needed. Client: sftp user@server or use GUI like FileZilla (protocol: SFTP). Single port = simple firewall rule: allow TCP 22.",
+      "explanation": "SFTP runs on port 22 (SSH port). SFTP is literally an SSH subsystem — sshd handles SFTP connections. No separate FTP server needed. Client: sftp user@server or use GUI like FileZilla (protocol: SFTP). Single port = simple firewall rule: allow TCP 22.",
       "tags": [
         "ftp",
         "sftp",
@@ -196,7 +196,7 @@
       "choices": [
         "STOR",
         "GET",
-        "RETR (retrieve) \u2014 sent on control channel, triggers opening data channel, server sends file bytes",
+        "RETR (retrieve) — sent on control channel, triggers opening data channel, server sends file bytes",
         "PUSH"
       ],
       "answerIndex": 2,
@@ -213,7 +213,7 @@
       "prompt": "What is anonymous FTP?",
       "choices": [
         "FTP without encryption",
-        "FTP server allowing login with username 'anonymous' and any email as password \u2014 used for public file distribution (old software, patches). Never for sensitive data.",
+        "FTP server allowing login with username 'anonymous' and any email as password — used for public file distribution (old software, patches). Never for sensitive data.",
         "FTP over Tor",
         "FTP with no password at all"
       ],
@@ -250,7 +250,7 @@
       "prompt": "What is the FTP PASV command?",
       "choices": [
         "Pause transfer",
-        "Client sends PASV to ask server to enter passive mode \u2014 server responds with IP:port for client to connect to for data channel. NAT-friendly.",
+        "Client sends PASV to ask server to enter passive mode — server responds with IP:port for client to connect to for data channel. NAT-friendly.",
         "Set passive file permissions",
         "Password validation"
       ],
@@ -274,7 +274,7 @@
         "Standard FTP with strong password"
       ],
       "answerIndex": 1,
-      "explanation": "Never FTP for sensitive data. SFTP: easiest, uses existing SSH infrastructure. FTPS: if FTP is mandated (legacy). Cloud: AWS Transfer Family (managed SFTP/FTPS endpoint directly to S3). rsync over SSH: for large sync operations. Strong password doesn't protect FTP \u2014 everything including the password is still in plaintext.",
+      "explanation": "Never FTP for sensitive data. SFTP: easiest, uses existing SSH infrastructure. FTPS: if FTP is mandated (legacy). Cloud: AWS Transfer Family (managed SFTP/FTPS endpoint directly to S3). rsync over SSH: for large sync operations. Strong password doesn't protect FTP — everything including the password is still in plaintext.",
       "tags": [
         "ftp",
         "security",
@@ -297,7 +297,7 @@
         0,
         1
       ],
-      "explanation": "FTP passive: auth on port 21 \u2192 PASV command \u2192 server gives data port \u2192 client connects for transfer.",
+      "explanation": "FTP passive: auth on port 21 → PASV command → server gives data port → client connects for transfer.",
       "tags": [
         "comparison"
       ]
@@ -391,10 +391,60 @@
         "Compresses dist/ into a zip file"
       ],
       "answerIndex": 1,
-      "explanation": "-a=archive (permissions, timestamps); -v=verbose; -z=compress; --delete removes files on destination that no longer exist in source. Direction is local\u2192remote.",
+      "explanation": "-a=archive (permissions, timestamps); -v=verbose; -z=compress; --delete removes files on destination that no longer exist in source. Direction is local→remote.",
       "tags": [
         "rsync",
         "delta"
+      ]
+    },
+    {
+      "id": "ftp-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between active and passive FTP mode?",
+      "sampleAnswer": "In active mode, the client opens a random port and tells the server; the server then initiates a data connection back to the client. This is problematic when the client is behind a firewall/NAT. In passive mode, the server opens a random port and tells the client; the client initiates the data connection to the server. Passive mode is firewall-friendly because all connections are initiated by the client. Modern FTP clients default to passive mode.",
+      "criteria": [
+        {
+          "id": "ftp-sa1-c1",
+          "concept": "active mode: server initiates data connection back to client — blocked by firewalls",
+          "keywords": [
+            "active",
+            "server initiates",
+            "data connection",
+            "blocked",
+            "firewall"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "ftp-sa1-c2",
+          "concept": "passive mode: client initiates data connection to server — firewall-friendly",
+          "keywords": [
+            "passive",
+            "client initiates",
+            "firewall-friendly",
+            "PASV"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "ftp-sa1-c3",
+          "concept": "passive mode is the modern default for NAT/firewall environments",
+          "keywords": [
+            "default",
+            "NAT",
+            "modern",
+            "passive",
+            "recommended"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Passive FTP is standard today because clients are usually behind NAT/firewalls.",
+      "tags": [
+        "ftp",
+        "active",
+        "passive"
       ]
     }
   ],
@@ -402,7 +452,7 @@
     {
       "id": "ftp-fc1",
       "front": "FTP active vs passive mode",
-      "back": "Active: server initiates data connection back to client (blocked by NAT). Passive (PASV): client initiates both connections \u2014 works through NAT/firewalls. Always use PASV in production.",
+      "back": "Active: server initiates data connection back to client (blocked by NAT). Passive (PASV): client initiates both connections — works through NAT/firewalls. Always use PASV in production.",
       "tags": [
         "ftp"
       ]
@@ -481,7 +531,7 @@
     }
   ],
   "project": {
-    "brief": "## Project: Migrate an FTP-based Deployment Pipeline to rsync + SSH\n\nYour team's legacy deployment pipeline uses plain FTP to upload build artifacts to a production server. You've been asked to migrate it to a secure, efficient alternative.\n\n**Your task:** Design the migration plan. No code required \u2014 think through the decisions.\n\nConsider: security gaps in the current setup, the replacement technology, the migration steps, and how you'd verify the migration was successful.",
+    "brief": "## Project: Migrate an FTP-based Deployment Pipeline to rsync + SSH\n\nYour team's legacy deployment pipeline uses plain FTP to upload build artifacts to a production server. You've been asked to migrate it to a secure, efficient alternative.\n\n**Your task:** Design the migration plan. No code required — think through the decisions.\n\nConsider: security gaps in the current setup, the replacement technology, the migration steps, and how you'd verify the migration was successful.",
     "checklist": [
       {
         "id": "proj-ftp-1",
@@ -510,7 +560,7 @@
       }
     ],
     "hints": [
-      "Start with why FTP is unacceptable in 2026 \u2014 this sets the tone for every decision.",
+      "Start with why FTP is unacceptable in 2026 — this sets the tone for every decision.",
       "rsync --dry-run shows what WOULD change without changing anything. Use it before every real sync.",
       "For CI/CD, the key insight is: store the private key as a CI secret; add the public key to the server's authorized_keys."
     ]
@@ -520,8 +570,8 @@
     "labs": [
       {
         "id": "trace-session",
-        "title": "\ud83d\udce1 Lab 1 \u00b7 Trace an FTP session",
-        "description": "## Goal\nFollow USER \u2192 PASS \u2192 PASV \u2192 RETR \u2192 QUIT.\n\n**Commands:** `cat`, `grep`, `head`, `tail`",
+        "title": "📡 Lab 1 · Trace an FTP session",
+        "description": "## Goal\nFollow USER → PASS → PASV → RETR → QUIT.\n\n**Commands:** `cat`, `grep`, `head`, `tail`",
         "setup": {
           "scratchDir": "/home/student/ftp-lab",
           "files": {
@@ -569,6 +619,114 @@
             "prompt": "Find the `pasv_min_port` and `pasv_max_port` range.",
             "expectCommand": "grep\\s+-E\\s+.*pasv_(min|max)_port.*vsftpd\\.conf"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare FTP vs SFTP security.",
+    "items": [
+      {
+        "id": "ftp-cc1",
+        "prompt": "Compare FTP and SFTP for transferring sensitive files over the internet.",
+        "mode": "compare",
+        "optionA": {
+          "label": "FTP",
+          "content": "# Plaintext protocol\nftp ftp.example.com\n# Credentials transmitted in clear text\n# Data transmitted in clear text\n# Packet sniffing exposes everything\n# Uses port 21 (control) + random data ports\n# FTPS adds TLS but complex firewall config"
+        },
+        "dimensions": [
+          "encryption",
+          "firewall friendliness",
+          "authentication"
+        ],
+        "expectedFindings": [
+          "SFTP encrypts all traffic including credentials; FTP is plaintext",
+          "SFTP uses a single port (22); FTP uses dynamic data ports (firewall headache)",
+          "SFTP supports public key authentication — more secure than password",
+          "Never use FTP for sensitive data over the internet — use SFTP or FTPS"
+        ],
+        "explanation": "SFTP is always preferred over FTP for any sensitive file transfer over the internet.",
+        "tags": [
+          "ftp",
+          "SFTP",
+          "security",
+          "encryption"
+        ],
+        "optionB": {
+          "label": "SFTP (SSH File Transfer Protocol)",
+          "content": "sftp user@server.example.com\n# Runs over SSH (port 22)\n# All traffic encrypted end-to-end\n# Credentials protected\n# Single port — firewall-friendly\n# Not related to FTP — different protocol\n# Supports key-based authentication"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate FTP vs HTTP for file transfer.",
+    "items": [
+      {
+        "id": "ftp-sj1",
+        "prompt": "You need to let users download large files (1-10GB) from your server. FTP or HTTP?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "FTP",
+            "content": "# Classic file transfer protocol\n# Supports resume (REST command)\n# Good for bulk file transfer\n# Requires FTP client (not browser-native)\n# Complex firewall config (active/passive)\n# No built-in CDN integration"
+          },
+          {
+            "id": "b",
+            "label": "HTTP/HTTPS (with pre-signed URLs or CDN)",
+            "content": "# Browser-native — no client needed\n# HTTPS encrypts in transit\n# CDN integration (CloudFront, Cloudflare)\n# HTTP Range headers enable resume/seek\n# Supports pre-signed S3 URLs for secure direct download\n# Universal client support"
+          }
+        ],
+        "criteria": [
+          "client compatibility",
+          "security",
+          "CDN integration"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "ftp-sj1-j1",
+            "concept": "HTTP is browser-native — no FTP client required, works universally",
+            "keywords": [
+              "HTTP",
+              "browser",
+              "native",
+              "universal",
+              "no client"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "ftp-sj1-j2",
+            "concept": "HTTPS + CDN enables fast, secure, resumable downloads at scale",
+            "keywords": [
+              "HTTPS",
+              "CDN",
+              "resumable",
+              "Range headers",
+              "secure"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "ftp-sj1-j3",
+            "concept": "FTP has firewall complications and no native browser support",
+            "keywords": [
+              "FTP",
+              "firewall",
+              "no browser",
+              "complications"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "HTTP/HTTPS with CDN is the modern standard for file distribution; FTP is legacy.",
+        "tags": [
+          "ftp",
+          "HTTP",
+          "file-transfer",
+          "CDN"
         ]
       }
     ]

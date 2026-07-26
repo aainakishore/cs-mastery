@@ -9,7 +9,7 @@
     "sharding",
     "kafka"
   ],
-  "guide": "# System Design Fundamentals\n\n## What Is System Design?\n\nSystem design is the process of defining the architecture, components, and interfaces\nof a system to satisfy specified requirements. It is the bridge between 'write code'\nand 'run a product serving millions of users'.\n\nA junior developer thinks: 'How do I write this function?'\nA senior developer thinks: 'How do I build this feature so it handles 1M users,\nrecovers from failures, and can be maintained by 10 engineers?'\n\n```\nInterview: 'Design a URL shortener (like bit.ly)'\n\nBad answer: 'I'd use a database with a table mapping short -> long URL.'\n\nGood answer structure:\n  1. Clarify requirements (read vs write ratio, geographic scale, SLA)\n  2. Estimate scale (QPS, storage, bandwidth)\n  3. High-level design (API, DB schema, core logic)\n  4. Deep dive (ID generation, caching, CDN, rate limiting)\n  5. Trade-offs discussed explicitly\n```\n\n---\n\n## The RESHADED Framework (System Design Interview Structure)\n\n```\nR - Requirements clarification\nE - Estimation (scale, storage, QPS)\nS - System interface (API design)\nH - High-level design\nA - Algorithm/Data design (core logic)\nD - Data store choice\nE - Extend (bottlenecks, improvements)\nD - Discussion of trade-offs\n```\n\n---\n\n## Scale Numbers to Memorise\n\n```\nLATENCY (approx):\n  L1 cache access:          0.5 ns\n  RAM access:               100 ns\n  SSD random read:          100 \u03bcs\n  Network (same DC):        500 \u03bcs\n  Network (cross-region):   50 ms\n  HDD seek:                 10 ms\n\nSTORAGE:\n  1 char / 1 byte\n  1KB = 1,000 bytes\n  1MB = 1,000 KB\n  1GB = 1,000 MB\n  1TB = 1,000 GB\n  10M users \u00d7 1KB profile = 10GB\n  1B tweets/day \u00d7 300 bytes = 300GB/day = ~100TB/year\n\nQPS BENCHMARKS (rough per single server):\n  MySQL (simple query):     ~1,000 QPS\n  Redis (GET):              ~100,000 QPS\n  Static file server:       ~10,000 QPS\n  Application server:       ~1,000-10,000 QPS\n\nCOMMON NUMBERS:\n  Twitter: 6,000 tweets/sec average, 150K peak\n  Facebook: 3B users, 500M posts/day\n  Netflix: 15% of world internet traffic\n```\n\n---\n\n## Case Study 1: URL Shortener (bit.ly)\n\n```\nREQUIREMENTS:\n  Functional: create short URL, redirect to original, optional expiry\n  Non-functional: low latency, high availability, no duplicates\n\nESTIMATION:\n  100M URLs created/day = 1160/sec writes\n  10B redirects/day = 115,000/sec reads\n  Read:Write ratio = 100:1 (read-heavy)\n  URL avg size: 200 bytes \u2192 100M \u00d7 200 = 20GB/day storage\n  10 years: 73TB\n\nAPI:\n  POST /shorten { longUrl, customAlias?, expiresAt? } \u2192 { shortUrl }\n  GET  /{shortCode} \u2192 301 Redirect to longUrl\n\nDB SCHEMA:\n  urls table:\n    short_code  CHAR(7)  PRIMARY KEY\n    long_url    TEXT     NOT NULL\n    user_id     BIGINT\n    created_at  TIMESTAMP\n    expires_at  TIMESTAMP\n    clicks      BIGINT DEFAULT 0\n\nSHORT CODE GENERATION:\n  Option 1: Hash (MD5 of longUrl, take first 7 chars)\n    Problem: collisions! 2 different URLs \u2192 same 7 chars occasionally\n    Fix: check DB, if collision increment counter suffix\n\n  Option 2: Auto-increment ID converted to Base62\n    ID 100 \u2192 Base62 = '1C'\n    Base62 = [a-z A-Z 0-9] = 62 chars\n    7 chars of Base62 = 62^7 = 3.5 trillion unique codes\n    Problem: predictable sequential IDs\n\n  Option 3: Distributed ID generator (Twitter Snowflake) \u2192 Base62\n    Best: unique, non-sequential, sortable by time\n\nSCALING:\n  Cache layer: Redis stores short_code \u2192 long_url\n    300K QPS: Redis handles this easily\n    Cache hit: ~0.5ms (no DB needed)\n    Cache miss rate: 1% (long tail of unique links)\n\n  301 vs 302 redirect:\n    301 (permanent): browser caches it, future visits don't hit your server\n              \u2192 lower server load but can't track clicks accurately\n    302 (temporary): every visit hits your server \u2192 accurate analytics\n```\n\n---\n\n## Case Study 2: Design Twitter/X Feed\n\n```\nREQUIREMENTS:\n  - Users follow other users\n  - Tweets appear in follower feeds (chronological or ranked)\n  - 300M users, 500M tweets/day\n\nTHE CORE TENSION: Fan-out on write vs Fan-out on read\n\nFAN-OUT ON WRITE (push model):\n  When Alice tweets, immediately write to ALL her followers' feed caches\n\n  Alice (10M followers) tweets:\n  \u2192 Write tweet to 10M feed caches simultaneously\n  Write amplification: 1 tweet \u00d7 10M followers = 10M writes\n\n  Read: just read pre-computed feed cache. Super fast.\n  Write: expensive if you're a celebrity with 10M followers\n\nFAN-OUT ON READ (pull model):\n  User opens feed, query: 'get tweets from all accounts I follow, sorted by time'\n\n  Read: JOIN tweets \u00d7 follows. Slow for users following 1000 accounts.\n  Write: just write the one tweet. Simple.\n\nTWITTER'S HYBRID SOLUTION:\n  Normal users (< 1M followers): fan-out on write pre-compute\n  Celebrities (10M+ followers): fan-out on read at serving time\n  Merge at read: your feed = precomputed cache + real-time celebrity tweets\n\nSTORAGE:\n  Tweets: NoSQL (Cassandra) for high write throughput, chronological access\n  User graph (follows): Graph DB or adjacency list in Redis\n  Feed cache: Redis sorted set per user (score = tweet timestamp)\n              ZADD user:123:feed <timestamp> <tweet_id>\n              ZREVRANGE user:123:feed 0 99  \u2190 get 100 latest\n```\n\n---\n\n## Case Study 3: Design a Chat System\n\n```\nREQUIREMENTS:\n  - 1:1 and group messaging\n  - Real-time delivery\n  - Message history\n  - Online status\n\nKEY TECHNICAL DECISION: How does the server PUSH messages to clients?\n\n  Option 1: Short polling \u2014 client asks 'new messages?' every 3 seconds\n    Cons: 3 second delay, wasted requests when no messages\n\n  Option 2: Long polling \u2014 client holds request open until message arrives\n    Not truly bidirectional\n\n  Option 3: WebSocket \u2014 persistent bidirectional connection\n    Perfect for chat \u2014 server pushes instantly, client sends instantly\n    WhatsApp, Slack, Discord \u2014 all use WebSockets\n\nARCHITECTURE:\n  Client <\u2500\u2500 WebSocket \u2500\u2500> Chat Server <\u2500\u2500> Message Queue (Kafka)\n                                \u2193\n                          DB (Cassandra)\n                                \u2193\n                          Push notifications (APNS/FCM) for offline users\n\nGROUP CHAT FAN-OUT:\n  Alice sends to group of 1000 members:\n  \u2192 Kafka message read by fan-out service\n  \u2192 Deliver to each member's WebSocket server\n  \u2192 999 members who are offline: push notification\n\nPRESENCE SYSTEM (online/offline status):\n  Heartbeat: client sends ping every 5 seconds\n  Server stores userId \u2192 lastSeen in Redis with 60s TTL\n  If TTL expires \u2192 user offline\n\nMESSAGE STORAGE (Cassandra):\n  PRIMARY KEY: (channel_id, message_id) \u2014 messages grouped by channel\n  Read: LIMIT 20 WHERE channel_id = ? ORDER BY message_id DESC\n  Cassandra designed for time-series append workloads \u2014 perfect match\n```\n\n---\n\n## Data Store Decision Matrix\n\n```\n+------------------------+----------------------------------+\n| Need                   | Use                              |\n+------------------------+----------------------------------+\n| Simple structured data | PostgreSQL / MySQL               |\n| High write throughput  | Cassandra / DynamoDB             |\n| Caching / sessions     | Redis                            |\n| Full-text search       | Elasticsearch                    |\n| Graph relationships    | Neo4j / Amazon Neptune           |\n| Object storage         | S3                               |\n| Time-series metrics    | InfluxDB / Prometheus            |\n| Queue / streaming      | Kafka / SQS / RabbitMQ          |\n+------------------------+----------------------------------+\n```\n\n---\n\n## Mind Map\n\n```\nSYSTEM DESIGN\n|\n+-- PROCESS\n|   +-- RESHADED framework\n|   +-- Clarify requirements first\n|   +-- Estimate scale (QPS, storage)\n|   +-- API design before DB\n|\n+-- SCALE\n|   +-- Read vs write ratio\n|   +-- Read-heavy -> cache\n|   +-- Write-heavy -> queue + async\n|   +-- Single server limits\n|\n+-- CASE STUDIES\n|   +-- URL Shortener: base62, Redis cache, 301 vs 302\n|   +-- Twitter Feed: fan-out on write vs read\n|   +-- Chat: WebSocket, Kafka, Cassandra\n|\n+-- DATA STORES\n    +-- SQL: structured, ACID\n    +-- Cassandra: high-write time-series\n    +-- Redis: cache + pub/sub\n    +-- Kafka: event streaming\n    +-- S3: object storage\n```\n\n---\n\n## References\n\n### Videos\n- **System Design Interview Course** by Alex Xu (author of System Design Interview book):\n  https://www.youtube.com/playlist?list=PLjTveVh7FakLdTmm42TMxbN8PvVn5g4KJ\n- **Designing Twitter/TikTok** by Gaurav Sen:\n  https://www.youtube.com/watch?v=wYk0xPP_P_8\n\n### Books & Articles\n- **System Design Interview (Vol 1)** by Alex Xu \u2014 best book on the topic\n- **Designing Data-Intensive Applications** by Martin Kleppmann \u2014 deep technical reference\n- **High Scalability blog**: http://highscalability.com/ \u2014 real architecture case studies\n\n### Practice\n- **ByteByteGo**: https://bytebytego.com \u2014 visual system design newsletter\n- **Excalidraw**: https://excalidraw.com \u2014 draw your architecture\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Back Of Envelope** \u2014 Back-of-envelope estimation: estimate DAU \u00d7 actions/day / 86400 = QPS; multiply by request size for bandwidth; divide by server capacity for server count.\n\n**Cap Theorem** \u2014 CAP theorem: a distributed system can guarantee at most two of Consistency (all nodes see the same data), Availability (every request gets a response), and Partition tolerance (survives network splits).\n\n**Consistent Hashing** \u2014 Consistent hashing maps both keys and servers to a ring; adding/removing a server only rebalances ~1/n keys; virtual nodes improve load distribution.\n\n**Decoupling** \u2014 Decoupling patterns: async messaging (queue), event stream (Kafka), strangler fig (gradual replacement), and API gateway (single entry point).\n\n**Encoding** \u2014 Serialisation formats: JSON (human-readable, verbose), Protocol Buffers (binary, schema-enforced, fast), MessagePack (compact JSON), Avro (schema registry friendly).\n\n**Performance** \u2014 Performance at scale: read replicas for read-heavy workloads, CDN for static assets, connection pooling to avoid DB exhaustion, edge caching for global reach.",
+  "guide": "# System Design Fundamentals\n\n## What Is System Design?\n\nSystem design is the process of defining the architecture, components, and interfaces\nof a system to satisfy specified requirements. It is the bridge between 'write code'\nand 'run a product serving millions of users'.\n\nA junior developer thinks: 'How do I write this function?'\nA senior developer thinks: 'How do I build this feature so it handles 1M users,\nrecovers from failures, and can be maintained by 10 engineers?'\n\n```\nInterview: 'Design a URL shortener (like bit.ly)'\n\nBad answer: 'I'd use a database with a table mapping short -> long URL.'\n\nGood answer structure:\n  1. Clarify requirements (read vs write ratio, geographic scale, SLA)\n  2. Estimate scale (QPS, storage, bandwidth)\n  3. High-level design (API, DB schema, core logic)\n  4. Deep dive (ID generation, caching, CDN, rate limiting)\n  5. Trade-offs discussed explicitly\n```\n\n---\n\n## The RESHADED Framework (System Design Interview Structure)\n\n```\nR - Requirements clarification\nE - Estimation (scale, storage, QPS)\nS - System interface (API design)\nH - High-level design\nA - Algorithm/Data design (core logic)\nD - Data store choice\nE - Extend (bottlenecks, improvements)\nD - Discussion of trade-offs\n```\n\n---\n\n## Scale Numbers to Memorise\n\n```\nLATENCY (approx):\n  L1 cache access:          0.5 ns\n  RAM access:               100 ns\n  SSD random read:          100 μs\n  Network (same DC):        500 μs\n  Network (cross-region):   50 ms\n  HDD seek:                 10 ms\n\nSTORAGE:\n  1 char / 1 byte\n  1KB = 1,000 bytes\n  1MB = 1,000 KB\n  1GB = 1,000 MB\n  1TB = 1,000 GB\n  10M users × 1KB profile = 10GB\n  1B tweets/day × 300 bytes = 300GB/day = ~100TB/year\n\nQPS BENCHMARKS (rough per single server):\n  MySQL (simple query):     ~1,000 QPS\n  Redis (GET):              ~100,000 QPS\n  Static file server:       ~10,000 QPS\n  Application server:       ~1,000-10,000 QPS\n\nCOMMON NUMBERS:\n  Twitter: 6,000 tweets/sec average, 150K peak\n  Facebook: 3B users, 500M posts/day\n  Netflix: 15% of world internet traffic\n```\n\n---\n\n## Case Study 1: URL Shortener (bit.ly)\n\n```\nREQUIREMENTS:\n  Functional: create short URL, redirect to original, optional expiry\n  Non-functional: low latency, high availability, no duplicates\n\nESTIMATION:\n  100M URLs created/day = 1160/sec writes\n  10B redirects/day = 115,000/sec reads\n  Read:Write ratio = 100:1 (read-heavy)\n  URL avg size: 200 bytes → 100M × 200 = 20GB/day storage\n  10 years: 73TB\n\nAPI:\n  POST /shorten { longUrl, customAlias?, expiresAt? } → { shortUrl }\n  GET  /{shortCode} → 301 Redirect to longUrl\n\nDB SCHEMA:\n  urls table:\n    short_code  CHAR(7)  PRIMARY KEY\n    long_url    TEXT     NOT NULL\n    user_id     BIGINT\n    created_at  TIMESTAMP\n    expires_at  TIMESTAMP\n    clicks      BIGINT DEFAULT 0\n\nSHORT CODE GENERATION:\n  Option 1: Hash (MD5 of longUrl, take first 7 chars)\n    Problem: collisions! 2 different URLs → same 7 chars occasionally\n    Fix: check DB, if collision increment counter suffix\n\n  Option 2: Auto-increment ID converted to Base62\n    ID 100 → Base62 = '1C'\n    Base62 = [a-z A-Z 0-9] = 62 chars\n    7 chars of Base62 = 62^7 = 3.5 trillion unique codes\n    Problem: predictable sequential IDs\n\n  Option 3: Distributed ID generator (Twitter Snowflake) → Base62\n    Best: unique, non-sequential, sortable by time\n\nSCALING:\n  Cache layer: Redis stores short_code → long_url\n    300K QPS: Redis handles this easily\n    Cache hit: ~0.5ms (no DB needed)\n    Cache miss rate: 1% (long tail of unique links)\n\n  301 vs 302 redirect:\n    301 (permanent): browser caches it, future visits don't hit your server\n              → lower server load but can't track clicks accurately\n    302 (temporary): every visit hits your server → accurate analytics\n```\n\n---\n\n## Case Study 2: Design Twitter/X Feed\n\n```\nREQUIREMENTS:\n  - Users follow other users\n  - Tweets appear in follower feeds (chronological or ranked)\n  - 300M users, 500M tweets/day\n\nTHE CORE TENSION: Fan-out on write vs Fan-out on read\n\nFAN-OUT ON WRITE (push model):\n  When Alice tweets, immediately write to ALL her followers' feed caches\n\n  Alice (10M followers) tweets:\n  → Write tweet to 10M feed caches simultaneously\n  Write amplification: 1 tweet × 10M followers = 10M writes\n\n  Read: just read pre-computed feed cache. Super fast.\n  Write: expensive if you're a celebrity with 10M followers\n\nFAN-OUT ON READ (pull model):\n  User opens feed, query: 'get tweets from all accounts I follow, sorted by time'\n\n  Read: JOIN tweets × follows. Slow for users following 1000 accounts.\n  Write: just write the one tweet. Simple.\n\nTWITTER'S HYBRID SOLUTION:\n  Normal users (< 1M followers): fan-out on write pre-compute\n  Celebrities (10M+ followers): fan-out on read at serving time\n  Merge at read: your feed = precomputed cache + real-time celebrity tweets\n\nSTORAGE:\n  Tweets: NoSQL (Cassandra) for high write throughput, chronological access\n  User graph (follows): Graph DB or adjacency list in Redis\n  Feed cache: Redis sorted set per user (score = tweet timestamp)\n              ZADD user:123:feed <timestamp> <tweet_id>\n              ZREVRANGE user:123:feed 0 99  ← get 100 latest\n```\n\n---\n\n## Case Study 3: Design a Chat System\n\n```\nREQUIREMENTS:\n  - 1:1 and group messaging\n  - Real-time delivery\n  - Message history\n  - Online status\n\nKEY TECHNICAL DECISION: How does the server PUSH messages to clients?\n\n  Option 1: Short polling — client asks 'new messages?' every 3 seconds\n    Cons: 3 second delay, wasted requests when no messages\n\n  Option 2: Long polling — client holds request open until message arrives\n    Not truly bidirectional\n\n  Option 3: WebSocket — persistent bidirectional connection\n    Perfect for chat — server pushes instantly, client sends instantly\n    WhatsApp, Slack, Discord — all use WebSockets\n\nARCHITECTURE:\n  Client <── WebSocket ──> Chat Server <──> Message Queue (Kafka)\n                                ↓\n                          DB (Cassandra)\n                                ↓\n                          Push notifications (APNS/FCM) for offline users\n\nGROUP CHAT FAN-OUT:\n  Alice sends to group of 1000 members:\n  → Kafka message read by fan-out service\n  → Deliver to each member's WebSocket server\n  → 999 members who are offline: push notification\n\nPRESENCE SYSTEM (online/offline status):\n  Heartbeat: client sends ping every 5 seconds\n  Server stores userId → lastSeen in Redis with 60s TTL\n  If TTL expires → user offline\n\nMESSAGE STORAGE (Cassandra):\n  PRIMARY KEY: (channel_id, message_id) — messages grouped by channel\n  Read: LIMIT 20 WHERE channel_id = ? ORDER BY message_id DESC\n  Cassandra designed for time-series append workloads — perfect match\n```\n\n---\n\n## Data Store Decision Matrix\n\n```\n+------------------------+----------------------------------+\n| Need                   | Use                              |\n+------------------------+----------------------------------+\n| Simple structured data | PostgreSQL / MySQL               |\n| High write throughput  | Cassandra / DynamoDB             |\n| Caching / sessions     | Redis                            |\n| Full-text search       | Elasticsearch                    |\n| Graph relationships    | Neo4j / Amazon Neptune           |\n| Object storage         | S3                               |\n| Time-series metrics    | InfluxDB / Prometheus            |\n| Queue / streaming      | Kafka / SQS / RabbitMQ          |\n+------------------------+----------------------------------+\n```\n\n---\n\n## Mind Map\n\n```\nSYSTEM DESIGN\n|\n+-- PROCESS\n|   +-- RESHADED framework\n|   +-- Clarify requirements first\n|   +-- Estimate scale (QPS, storage)\n|   +-- API design before DB\n|\n+-- SCALE\n|   +-- Read vs write ratio\n|   +-- Read-heavy -> cache\n|   +-- Write-heavy -> queue + async\n|   +-- Single server limits\n|\n+-- CASE STUDIES\n|   +-- URL Shortener: base62, Redis cache, 301 vs 302\n|   +-- Twitter Feed: fan-out on write vs read\n|   +-- Chat: WebSocket, Kafka, Cassandra\n|\n+-- DATA STORES\n    +-- SQL: structured, ACID\n    +-- Cassandra: high-write time-series\n    +-- Redis: cache + pub/sub\n    +-- Kafka: event streaming\n    +-- S3: object storage\n```\n\n---\n\n## References\n\n### Videos\n- **System Design Interview Course** by Alex Xu (author of System Design Interview book):\n  https://www.youtube.com/playlist?list=PLjTveVh7FakLdTmm42TMxbN8PvVn5g4KJ\n- **Designing Twitter/TikTok** by Gaurav Sen:\n  https://www.youtube.com/watch?v=wYk0xPP_P_8\n\n### Books & Articles\n- **System Design Interview (Vol 1)** by Alex Xu — best book on the topic\n- **Designing Data-Intensive Applications** by Martin Kleppmann — deep technical reference\n- **High Scalability blog**: http://highscalability.com/ — real architecture case studies\n\n### Practice\n- **ByteByteGo**: https://bytebytego.com — visual system design newsletter\n- **Excalidraw**: https://excalidraw.com — draw your architecture\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Back Of Envelope** — Back-of-envelope estimation: estimate DAU × actions/day / 86400 = QPS; multiply by request size for bandwidth; divide by server capacity for server count.\n\n**Cap Theorem** — CAP theorem: a distributed system can guarantee at most two of Consistency (all nodes see the same data), Availability (every request gets a response), and Partition tolerance (survives network splits).\n\n**Consistent Hashing** — Consistent hashing maps both keys and servers to a ring; adding/removing a server only rebalances ~1/n keys; virtual nodes improve load distribution.\n\n**Decoupling** — Decoupling patterns: async messaging (queue), event stream (Kafka), strangler fig (gradual replacement), and API gateway (single entry point).\n\n**Encoding** — Serialisation formats: JSON (human-readable, verbose), Protocol Buffers (binary, schema-enforced, fast), MessagePack (compact JSON), Avro (schema registry friendly).\n\n**Performance** — Performance at scale: read replicas for read-heavy workloads, CDN for static assets, connection pooling to avoid DB exhaustion, edge caching for global reach.",
   "questions": [
     {
       "id": "sd-q1",
@@ -18,7 +18,7 @@
       "choices": [
         "Start drawing the architecture",
         "Jump to choosing a database",
-        "Clarify functional and non-functional requirements \u2014 what the system must do and at what scale",
+        "Clarify functional and non-functional requirements — what the system must do and at what scale",
         "Estimate storage immediately"
       ],
       "answerIndex": 2,
@@ -51,12 +51,12 @@
       "prompt": "Why use Base62 encoding for short URL codes?",
       "choices": [
         "Base62 is more secure than Base64",
-        "62 characters (a-z, A-Z, 0-9) allows short but unique codes. 7 chars = 62^7 \u2248 3.5 trillion unique codes without special URL characters",
+        "62 characters (a-z, A-Z, 0-9) allows short but unique codes. 7 chars = 62^7 ≈ 3.5 trillion unique codes without special URL characters",
         "Base62 compresses better",
         "Required by HTTP"
       ],
       "answerIndex": 1,
-      "explanation": "Base62 avoids special characters (+, /) that can cause URL encoding issues. 7 chars gives 3.5 trillion codes \u2014 enough for any realistic URL shortener. Numeric IDs converted to Base62 are human-readable and short.",
+      "explanation": "Base62 avoids special characters (+, /) that can cause URL encoding issues. 7 chars gives 3.5 trillion codes — enough for any realistic URL shortener. Numeric IDs converted to Base62 are human-readable and short.",
       "tags": [
         "url-shortener",
         "encoding"
@@ -68,12 +68,12 @@
       "prompt": "For the Twitter feed, what is 'fan-out on write'?",
       "choices": [
         "Writing to multiple databases simultaneously",
-        "When a tweet is posted, immediately writing it to the feed caches of all followers \u2014 pre-computing feeds at write time for fast read",
+        "When a tweet is posted, immediately writing it to the feed caches of all followers — pre-computing feeds at write time for fast read",
         "Writing fan-out notifications",
         "Fan-out is HTTP multiplexing"
       ],
       "answerIndex": 1,
-      "explanation": "Fan-out on write: 1 tweet \u2192 N writes (one per follower). Reads are instant (just read pre-computed cache). Problem: celebrities with 10M followers cause 10M writes per tweet. Twitter uses this for normal users, switches to fan-out on read for celebrities.",
+      "explanation": "Fan-out on write: 1 tweet → N writes (one per follower). Reads are instant (just read pre-computed cache). Problem: celebrities with 10M followers cause 10M writes per tweet. Twitter uses this for normal users, switches to fan-out on read for celebrities.",
       "tags": [
         "twitter",
         "fan-out",
@@ -87,7 +87,7 @@
       "choices": [
         "WebSocket uses less memory",
         "WebSocket is encrypted",
-        "WebSocket provides true bidirectional persistent connection \u2014 server pushes messages instantly, lower latency than polling, no repeated HTTP overhead",
+        "WebSocket provides true bidirectional persistent connection — server pushes messages instantly, lower latency than polling, no repeated HTTP overhead",
         "WebSocket works without authentication"
       ],
       "answerIndex": 2,
@@ -120,7 +120,7 @@
       "type": "mcq",
       "prompt": "What is a CDN and when should you use it?",
       "choices": [
-        "Content Delivery Network \u2014 caches static assets at edge servers worldwide, serving users from nearest location \u2014 reduces latency and origin server load for static content",
+        "Content Delivery Network — caches static assets at edge servers worldwide, serving users from nearest location — reduces latency and origin server load for static content",
         "CDN is a type of database",
         "CDN only works for video",
         "CDN replaces the backend server"
@@ -139,12 +139,12 @@
       "prompt": "A Cassandra table uses (channel_id, message_id) as composite primary key. What access pattern does this optimise?",
       "choices": [
         "Full table scan of all messages",
-        "Fetching recent messages for a specific channel in order \u2014 messages are physically stored together per channel, sorted by message_id",
+        "Fetching recent messages for a specific channel in order — messages are physically stored together per channel, sorted by message_id",
         "Random single-message lookup",
         "Cross-channel queries"
       ],
       "answerIndex": 1,
-      "explanation": "Cassandra stores rows with same partition key (channel_id) together on disk. Reading 100 latest messages for channel 42 is a sequential read on the same partition \u2014 very fast. This is why Cassandra excels at time-series and append workloads.",
+      "explanation": "Cassandra stores rows with same partition key (channel_id) together on disk. Reading 100 latest messages for channel 42 is a sequential read on the same partition — very fast. This is why Cassandra excels at time-series and append workloads.",
       "tags": [
         "cassandra",
         "data-modeling",
@@ -154,15 +154,15 @@
     {
       "id": "sd-q9",
       "type": "mcq",
-      "prompt": "301 vs 302 redirect for a URL shortener \u2014 what is the key trade-off?",
+      "prompt": "301 vs 302 redirect for a URL shortener — what is the key trade-off?",
       "choices": [
         "301 is HTTP/1.1 only",
-        "301 (Permanent): browser caches and never hits your server again \u2014 saves load but loses click analytics. 302 (Temporary): browser always hits your server \u2014 accurate analytics but more load.",
+        "301 (Permanent): browser caches and never hits your server again — saves load but loses click analytics. 302 (Temporary): browser always hits your server — accurate analytics but more load.",
         "302 is faster",
         "They behave identically for users"
       ],
       "answerIndex": 1,
-      "explanation": "301: browser caches the redirect permanently. Subsequent visits go directly to longUrl \u2014 no analytics, massive load reduction. 302: every visit hits your redirector \u2014 accurate click tracking, more load. Choose based on requirements: analytics vs scalability.",
+      "explanation": "301: browser caches the redirect permanently. Subsequent visits go directly to longUrl — no analytics, massive load reduction. 302: every visit hits your redirector — accurate click tracking, more load. Choose based on requirements: analytics vs scalability.",
       "tags": [
         "url-shortener",
         "http",
@@ -175,12 +175,12 @@
       "prompt": "In the Twitter hybrid approach, how are celebrity tweets (10M+ followers) handled differently?",
       "choices": [
         "Celebrity tweets are deleted faster",
-        "Celebrity tweets use fan-out on read \u2014 served directly from the celebrity's tweet cache at read time rather than pre-computed into 10M follower feeds",
+        "Celebrity tweets use fan-out on read — served directly from the celebrity's tweet cache at read time rather than pre-computed into 10M follower feeds",
         "Celebrity accounts disabled fan-out",
         "Celebrity tweets are compressed"
       ],
       "answerIndex": 1,
-      "explanation": "Writing to 10M feeds per tweet (Beyonc\u00e9 has 25M followers) = 25M DB writes for one tweet. Twitter avoids this by keeping celebrity tweets separately and merging them into your feed at read time \u2014 hybrid approach balancing write and read cost.",
+      "explanation": "Writing to 10M feeds per tweet (Beyoncé has 25M followers) = 25M DB writes for one tweet. Twitter avoids this by keeping celebrity tweets separately and merging them into your feed at read time — hybrid approach balancing write and read cost.",
       "tags": [
         "twitter",
         "fan-out",
@@ -193,7 +193,7 @@
       "prompt": "You need to store 500 million user events per day with high write throughput and time-based queries. Best database choice?",
       "choices": [
         "MySQL with indexes",
-        "Cassandra or DynamoDB \u2014 designed for high write throughput and partition-key-based time-series queries at scale",
+        "Cassandra or DynamoDB — designed for high write throughput and partition-key-based time-series queries at scale",
         "MongoDB",
         "PostgreSQL with partitioning"
       ],
@@ -211,12 +211,12 @@
       "prompt": "What is a message queue's role in system design?",
       "choices": [
         "Replaces the database",
-        "Acts as a buffer between producers and consumers \u2014 decouples services, absorbs traffic spikes, enables async processing, guarantees delivery even if consumer is temporarily down",
+        "Acts as a buffer between producers and consumers — decouples services, absorbs traffic spikes, enables async processing, guarantees delivery even if consumer is temporarily down",
         "Caches API responses",
         "Handles authentication"
       ],
       "answerIndex": 1,
-      "explanation": "Queue = async decoupling. User places order \u2192 order service writes to queue and returns immediately. Payment, email, inventory services consume at their own pace. If email service is down, messages wait. Queue absorbs Black Friday spikes gracefully.",
+      "explanation": "Queue = async decoupling. User places order → order service writes to queue and returns immediately. Payment, email, inventory services consume at their own pace. If email service is down, messages wait. Queue absorbs Black Friday spikes gracefully.",
       "tags": [
         "message-queue",
         "decoupling"
@@ -228,7 +228,7 @@
       "prompt": "In a presence system (online/offline status), a user sends heartbeat pings every 5 seconds. The Redis key has 60s TTL. What is the offline detection delay?",
       "choices": [
         "5 seconds",
-        "Up to 60 seconds \u2014 the key expires 60 seconds after last heartbeat, so user offline detection lag is 60s",
+        "Up to 60 seconds — the key expires 60 seconds after last heartbeat, so user offline detection lag is 60s",
         "Immediate",
         "10 seconds"
       ],
@@ -251,7 +251,7 @@
         "180M"
       ],
       "answerIndex": 3,
-      "explanation": "300M \u00d7 20% = 60M daily active tweeters. 60M \u00d7 3 = 180M tweets/day. This estimation approach (DAU \u00d7 action rate \u00d7 size) is the foundation of capacity planning. Know it cold.",
+      "explanation": "300M × 20% = 60M daily active tweeters. 60M × 3 = 180M tweets/day. This estimation approach (DAU × action rate × size) is the foundation of capacity planning. Know it cold.",
       "tags": [
         "estimation",
         "back-of-envelope"
@@ -263,7 +263,7 @@
       "prompt": "What is the primary advantage of consistent hashing for distributed caches?",
       "choices": [
         "Alphabetical key distribution",
-        "When adding/removing cache nodes, only K/N keys need to be remapped (where K=keys, N=nodes) instead of all keys \u2014 minimises cache invalidation",
+        "When adding/removing cache nodes, only K/N keys need to be remapped (where K=keys, N=nodes) instead of all keys — minimises cache invalidation",
         "Consistent hashing encrypts keys",
         "Better for small clusters"
       ],
@@ -281,7 +281,7 @@
       "prompt": "Redis ZADD and ZREVRANGE operations: how does Twitter use them for feeds?",
       "choices": [
         "Redis stores tweets as strings",
-        "ZADD user:123:feed <timestamp> <tweet_id> adds tweets to a sorted set. ZREVRANGE user:123:feed 0 99 returns 100 latest tweet IDs sorted by timestamp \u2014 O(log N) insert, O(log N + M) range query",
+        "ZADD user:123:feed <timestamp> <tweet_id> adds tweets to a sorted set. ZREVRANGE user:123:feed 0 99 returns 100 latest tweet IDs sorted by timestamp — O(log N) insert, O(log N + M) range query",
         "Redis stores the full tweet content",
         "ZADD is for counters only"
       ],
@@ -308,7 +308,7 @@
         1,
         2
       ],
-      "explanation": "SQL: structured data, relationships, ACID, complex queries. NoSQL: flexible schema, horizontal scale, high write throughput, simple access patterns. NoSQL is not always faster \u2014 for complex joins, SQL with indexes beats NoSQL.",
+      "explanation": "SQL: structured data, relationships, ACID, complex queries. NoSQL: flexible schema, horizontal scale, high write throughput, simple access patterns. NoSQL is not always faster — for complex joins, SQL with indexes beats NoSQL.",
       "tags": [
         "database-choice",
         "sql",
@@ -321,7 +321,7 @@
       "prompt": "What is database connection pooling and why is it important?",
       "choices": [
         "Storing query results in memory",
-        "Maintaining a pool of pre-established database connections that are reused \u2014 eliminates connection setup overhead (3-way TCP + auth) on every request, prevents connection storms",
+        "Maintaining a pool of pre-established database connections that are reused — eliminates connection setup overhead (3-way TCP + auth) on every request, prevents connection storms",
         "Replicating the database",
         "Sharding connections"
       ],
@@ -358,7 +358,7 @@
       "choices": [
         "High-level design",
         "Algorithm choice",
-        "Estimation \u2014 estimate scale: QPS, storage, bandwidth, number of servers needed",
+        "Estimation — estimate scale: QPS, storage, bandwidth, number of servers needed",
         "Database choice"
       ],
       "answerIndex": 2,
@@ -368,13 +368,67 @@
         "process",
         "estimation"
       ]
+    },
+    {
+      "id": "system-design-fundamentals-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain System Design Fundamentals in your own words. What problem does it solve, what trade-off does it introduce, and when would you use it?",
+      "sampleAnswer": "System Design Fundamentals matters because Design URL shorteners, Twitter feeds, and chat systems. Learn estimation, trade-offs, and how to think at scale. A strong answer names the problem it solves, the constraints it responds to, and the trade-off it creates. In practice, use it when the system or learner goal needs url, shorteners, twitter, feeds; avoid applying it mechanically when a simpler approach already satisfies the constraints.",
+      "criteria": [
+        {
+          "id": "system-design-fundamentals-sa1-c1",
+          "concept": "Names the core System Design Fundamentals idea",
+          "keywords": [
+            "url",
+            "shorteners",
+            "twitter",
+            "feeds",
+            "system design fundamentals"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "system-design-fundamentals-sa1-c2",
+          "concept": "Explains the problem or constraint it solves",
+          "keywords": [
+            "problem",
+            "constraint",
+            "use",
+            "solve",
+            "need"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "system-design-fundamentals-sa1-c3",
+          "concept": "Mentions a trade-off or practical consequence",
+          "keywords": [
+            "tradeoff",
+            "trade-off",
+            "cost",
+            "risk",
+            "complexity",
+            "performance"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "System Design Fundamentals should be explained through the problem, the constraint, and the trade-off rather than as a memorized definition.",
+      "tags": [
+        "system-design-fundamentals",
+        "systems",
+        "url",
+        "shorteners",
+        "twitter"
+      ]
     }
   ],
   "flashcards": [
     {
       "id": "sd-fc1",
       "front": "RESHADED framework",
-      "back": "Requirements \u2192 Estimation \u2192 System interface (API) \u2192 High-level design \u2192 Algorithm/data \u2192 Data store \u2192 Extend (bottlenecks) \u2192 Discussion. Use this order in every system design interview to show structured thinking.",
+      "back": "Requirements → Estimation → System interface (API) → High-level design → Algorithm/data → Data store → Extend (bottlenecks) → Discussion. Use this order in every system design interview to show structured thinking.",
       "tags": [
         "system-design",
         "interview"
@@ -382,8 +436,8 @@
     },
     {
       "id": "sd-fc2",
-      "front": "URL Shortener \u2014 core choices",
-      "back": "ID gen: Base62(Snowflake ID) = 7-char unique code. DB: MySQL for structured data. Cache: Redis short\u2192long for reads. 301 vs 302: 302 for analytics, 301 for scale. Cache hit rate target: 99% (20% of URLs = 80% of traffic).",
+      "front": "URL Shortener — core choices",
+      "back": "ID gen: Base62(Snowflake ID) = 7-char unique code. DB: MySQL for structured data. Cache: Redis short→long for reads. 301 vs 302: 302 for analytics, 301 for scale. Cache hit rate target: 99% (20% of URLs = 80% of traffic).",
       "tags": [
         "url-shortener"
       ]
@@ -399,7 +453,7 @@
     },
     {
       "id": "sd-fc4",
-      "front": "Chat system \u2014 key choices",
+      "front": "Chat system — key choices",
       "back": "Transport: WebSocket (persistent bidirectional). Storage: Cassandra (channel_id partition, message_id clustering). Scale: Kafka fan-out for group messages. Presence: Redis TTL heartbeat. Offline: push notifications (APNS/FCM).",
       "tags": [
         "chat",
@@ -410,7 +464,7 @@
     {
       "id": "sd-fc5",
       "front": "Back-of-envelope estimation",
-      "back": "RAM: 100ns. SSD: 100\u03bcs. Network same-DC: 500\u03bcs. Cross-region: 50ms. MySQL: 1K QPS. Redis: 100K QPS. Calculate: users \u00d7 DAU% \u00d7 actions/day = QPS. Add 3x safety buffer.",
+      "back": "RAM: 100ns. SSD: 100μs. Network same-DC: 500μs. Cross-region: 50ms. MySQL: 1K QPS. Redis: 100K QPS. Calculate: users × DAU% × actions/day = QPS. Add 3x safety buffer.",
       "tags": [
         "estimation",
         "latency"
@@ -436,7 +490,7 @@
     {
       "id": "sd-fc8",
       "front": "Read vs write heavy systems",
-      "back": "Read-heavy (URL shortener 100:1): add caching layers, CDN, read replicas. Write-heavy (event logging): async queues (Kafka), NoSQL DB, append-only. Determine ratio in estimation step \u2014 it drives architecture.",
+      "back": "Read-heavy (URL shortener 100:1): add caching layers, CDN, read replicas. Write-heavy (event logging): async queues (Kafka), NoSQL DB, append-only. Determine ratio in estimation step — it drives architecture.",
       "tags": [
         "read-write-ratio",
         "caching"
@@ -448,7 +502,7 @@
     "checklist": [
       {
         "id": "sd1",
-        "text": "Algorithm: Token Bucket \u2014 bucket fills at fixed rate, each request consumes a token. Allows bursts up to bucket capacity.",
+        "text": "Algorithm: Token Bucket — bucket fills at fixed rate, each request consumes a token. Allows bursts up to bucket capacity.",
         "weight": 20
       },
       {
@@ -458,7 +512,7 @@
       },
       {
         "id": "sd3",
-        "text": "Distributed: Redis shared across all API servers \u2014 each server queries same Redis key. Alternative: consistent hashing per API key to specific server.",
+        "text": "Distributed: Redis shared across all API servers — each server queries same Redis key. Alternative: consistent hashing per API key to specific server.",
         "weight": 20
       },
       {
@@ -483,7 +537,7 @@
     "labs": [
       {
         "id": "framework",
-        "title": "\ud83d\udcd0 Lab 1 \u00b7 Design framework",
+        "title": "📐 Lab 1 · Design framework",
         "description": "## Goal\nGrep the 6 steps.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/sd-fund",
@@ -532,7 +586,7 @@
       },
       {
         "id": "capacity",
-        "title": "\ud83d\udd22 Lab 2 \u00b7 Capacity math",
+        "title": "🔢 Lab 2 · Capacity math",
         "description": "## Goal\nGrep QPS + storage estimates.\n\n**Commands:** `cat`, `grep`, `awk`",
         "setup": {
           "scratchDir": "/home/student/sd-fund",
@@ -573,7 +627,7 @@
       },
       {
         "id": "tradeoffs",
-        "title": "\u2696\ufe0f Lab 3 \u00b7 Trade-offs",
+        "title": "⚖️ Lab 3 · Trade-offs",
         "description": "## Goal\nGrep tradeoffs.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/sd-fund",
@@ -614,7 +668,7 @@
       },
       {
         "id": "checklist",
-        "title": "\u2705 Lab 4 \u00b7 Interview checklist",
+        "title": "✅ Lab 4 · Interview checklist",
         "description": "## Goal\nGrep checklist items.\n\n**Commands:** `cat`, `grep`, `sed`",
         "setup": {
           "scratchDir": "/home/student/sd-fund",
@@ -641,6 +695,122 @@
             "prompt": "Use `sed` to mark `CAP intuition fresh` as checked (`[x]`) in `checklist.md`.",
             "expectCommand": "sed\\s+(-i[^\\s]*\\s+)?(-e\\s+)?[\\\"']?s/\\[\\s\\]\\s*CAP/\\[x\\]\\s*CAP|sed.*\\[\\s\\].*CAP"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze how System Design Fundamentals changes a real production architecture.",
+    "items": [
+      {
+        "id": "system-design-fundamentals-cc1",
+        "prompt": "Compare a naive approach with a System Design Fundamentals-aware approach for a production architecture.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Naive approach",
+          "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+        },
+        "dimensions": [
+          "scalability",
+          "latency",
+          "operational complexity",
+          "failure isolation"
+        ],
+        "expectedFindings": [
+          "The System Design Fundamentals-aware approach is stronger when its constraints match the problem.",
+          "The naive approach may be simpler, but it hides risk once scale, correctness, or collaboration pressure increases.",
+          "A strong analysis should name the trade-off, not just declare one option better."
+        ],
+        "explanation": "System Design Fundamentals is an Analyze-tier topic when you compare when it helps, when it adds cost, and which constraints justify it.",
+        "tags": [
+          "system-design-fundamentals",
+          "systems",
+          "url",
+          "shorteners",
+          "twitter"
+        ],
+        "optionB": {
+          "label": "System Design Fundamentals-aware approach",
+          "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate candidate decisions that use System Design Fundamentals.",
+    "items": [
+      {
+        "id": "system-design-fundamentals-sj1",
+        "prompt": "Which option is the better use of System Design Fundamentals for a realistic production architecture?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Naive option",
+            "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+          },
+          {
+            "id": "b",
+            "label": "System Design Fundamentals-aware option",
+            "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+          }
+        ],
+        "criteria": [
+          "scalability",
+          "reliability",
+          "operability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "system-design-fundamentals-sj1-j1",
+            "concept": "Connects the choice to System Design Fundamentals",
+            "keywords": [
+              "url",
+              "shorteners",
+              "twitter",
+              "feeds",
+              "scale",
+              "latency",
+              "failure",
+              "observability",
+              "tradeoff"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "system-design-fundamentals-sj1-j2",
+            "concept": "Explains constraint or risk reduction",
+            "keywords": [
+              "constraint",
+              "risk",
+              "scale",
+              "failure",
+              "cost",
+              "correct"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "system-design-fundamentals-sj1-j3",
+            "concept": "Acknowledges trade-offs",
+            "keywords": [
+              "tradeoff",
+              "trade-off",
+              "complexity",
+              "cost",
+              "overhead"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "The better choice applies System Design Fundamentals because it reasons from constraints and trade-offs instead of relying on a toy-case implementation.",
+        "tags": [
+          "system-design-fundamentals",
+          "systems",
+          "url",
+          "shorteners",
+          "twitter"
         ]
       }
     ]

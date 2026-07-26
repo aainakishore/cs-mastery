@@ -366,6 +366,57 @@
         "gc",
         "tuning"
       ]
+    },
+    {
+      "id": "memory-stack-heap-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the fundamental difference between stack and heap memory allocation?",
+      "sampleAnswer": "The stack is a contiguous region of memory managed automatically by the CPU/OS — when a function is called, a frame is pushed (allocating local variables and return addresses) and popped on return. Allocation and deallocation are O(1) pointer adjustments. The heap is a large pool managed explicitly (malloc/free in C, new/GC in Java) — objects can be allocated in any order and persist beyond function calls, but allocation requires finding a free block (O(1) amortized with allocators) and deallocation must be tracked. Stack is faster and automatic; heap supports dynamic size and longer lifetimes.",
+      "criteria": [
+        {
+          "id": "memory-stack-heap-sa1-c1",
+          "concept": "stack: automatic LIFO allocation/deallocation tied to function calls",
+          "keywords": [
+            "stack",
+            "automatic",
+            "LIFO",
+            "function call",
+            "frame"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "memory-stack-heap-sa1-c2",
+          "concept": "heap: manual/GC-managed, arbitrary lifetime, dynamic size",
+          "keywords": [
+            "heap",
+            "dynamic",
+            "lifetime",
+            "manual",
+            "GC"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "memory-stack-heap-sa1-c3",
+          "concept": "stack is faster (O(1) pointer) but limited in size; heap is larger but slower",
+          "keywords": [
+            "faster",
+            "limited",
+            "size",
+            "stack",
+            "heap larger"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Stack = speed + automatic lifetime; Heap = flexibility + longer lifetime.",
+      "tags": [
+        "memory",
+        "stack",
+        "heap"
+      ]
     }
   ],
   "flashcards": [
@@ -556,6 +607,109 @@
             "prompt": "Find the recursive method in `Solution.java`.",
             "expectCommand": "grep\\s+.*recurse.*Solution\\.java"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze a stack overflow scenario.",
+    "items": [
+      {
+        "id": "memory-stack-heap-cc1",
+        "prompt": "A recursive function computing Fibonacci without memoization causes a StackOverflowError for n=10000. Critique this.",
+        "mode": "critique",
+        "optionA": {
+          "label": "Unbounded Recursion",
+          "content": "int fib(int n) {\n  if(n<=1) return n;\n  return fib(n-1) + fib(n-2); // depth up to n frames\n}\n// Each call adds ~100 bytes to JVM stack\n// Default JVM stack: 512KB-1MB\n// n=10000 requires ~10000 frames → overflow\n// Also O(2^n) time without memoization"
+        },
+        "dimensions": [
+          "stack depth",
+          "memory usage",
+          "correctness"
+        ],
+        "expectedFindings": [
+          "Default JVM thread stack is 512KB-1MB — ~5000-10000 frames before overflow",
+          "Recursive Fibonacci without memoization also has O(2^n) time — double problem",
+          "Solution: iterative bottom-up O(n) time, O(1) space",
+          "Alternatively: increase stack size with -Xss flag or use tail-call optimization (Java doesn't support TCO)"
+        ],
+        "explanation": "Deep recursion in Java requires converting to iteration or memoization; the JVM does not support tail-call optimization.",
+        "tags": [
+          "memory",
+          "stack-overflow",
+          "recursion"
+        ]
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate stack vs heap allocation for a function-local buffer.",
+    "items": [
+      {
+        "id": "memory-stack-heap-sj1",
+        "prompt": "A function needs a temporary 10KB buffer used only within the function. Should you allocate it on the stack or heap?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Stack allocation",
+            "content": "void processData() {\n  byte[] buffer = new byte[10240]; // JVM: on heap as object\n  // In C/C++: char buf[10240]; // stack\n  // Automatically freed when function returns\n  // O(1) allocation, no GC pressure\n}"
+          },
+          {
+            "id": "b",
+            "label": "Heap allocation",
+            "content": "void processData() {\n  byte[] buffer = new byte[10240]; // always heap in Java\n  // In C: malloc(10240); free(buffer);\n  // Persists until freed/GCed\n  // Overhead: GC tracking, potential fragmentation\n}"
+          }
+        ],
+        "criteria": [
+          "allocation speed",
+          "automatic cleanup",
+          "lifetime requirements"
+        ],
+        "correctChoiceId": "a",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "memory-stack-heap-sj1-j1",
+            "concept": "stack allocation is faster (O(1)) and automatically freed when function returns",
+            "keywords": [
+              "stack",
+              "automatic",
+              "freed",
+              "O(1)",
+              "function return"
+            ],
+            "weight": 50
+          },
+          {
+            "id": "memory-stack-heap-sj1-j2",
+            "concept": "heap adds GC pressure and allocation overhead for short-lived objects",
+            "keywords": [
+              "heap",
+              "GC",
+              "pressure",
+              "overhead",
+              "short-lived"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "memory-stack-heap-sj1-j3",
+            "concept": "in Java, all objects are heap-allocated — escape analysis may optimize small ones to stack",
+            "keywords": [
+              "Java",
+              "escape analysis",
+              "heap",
+              "optimize"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "Prefer stack for short-lived, size-bounded local data; use heap when lifetime or size is dynamic.",
+        "tags": [
+          "memory",
+          "stack",
+          "heap",
+          "allocation"
         ]
       }
     ]

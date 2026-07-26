@@ -7,12 +7,12 @@
   "prereqs": [
     "kafka"
   ],
-  "guide": "# RabbitMQ\n\n## What Is RabbitMQ? The Problem It Solves\n\nRabbitMQ is a message broker \u2014 a middleman that receives messages from publishers\nand routes them to consumers. It implements the AMQP protocol (Advanced Message\nQueuing Protocol).\n\n**The core value proposition:**\n```\nWITHOUT RabbitMQ (direct calls):\n  Service A \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Service B\n  If B is down: A's request fails.\n  If B is slow: A waits.\n  A must know B's address.\n\nWITH RabbitMQ:\n  Service A \u2500\u2500\u25ba RabbitMQ \u2500\u2500\u25ba Service B\n  If B is down: message waits in queue.\n  If B is slow: queue buffers messages.\n  A doesn't know about B. A only knows the exchange/routing key.\n  Add Service C later: just subscribe to the same queue or binding.\n```\n\n---\n\n## Core Architecture \u2014 Exchange, Binding, Queue\n\nRabbitMQ's routing model is more flexible than Kafka. Messages go through\nan Exchange which routes them to Queues based on rules.\n\n```\nPRODUCER                EXCHANGE              QUEUE              CONSUMER\n   \u2502                       \u2502                    \u2502                    \u2502\n   \u2502 publish(exchange,      \u2502                    \u2502                    \u2502\n   \u2502   routing_key,         \u2502                    \u2502                    \u2502\n   \u2502   message)             \u2502 bindings route     \u2502                    \u2502\n   \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba \u2502 to queues          \u2502                    \u2502\n                            \u2502                    \u2502                    \u2502\n                            \u251c\u2500\u2500 binding \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502 order.email.queue \u2500\u25ba Email Service\n                            \u251c\u2500\u2500 binding \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502 order.inv.queue   \u2500\u25ba Inventory Svc\n                            \u2514\u2500\u2500 binding \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502 order.fraud.queue \u2500\u25ba Fraud Service\n\nEXCHANGE: receives messages, applies routing logic, sends to queues\nBINDING:  rule linking exchange to a queue (with optional routing key pattern)\nQUEUE:    buffer holding messages until a consumer picks them up\n```\n\n---\n\n## Exchange Types \u2014 The Four Routing Modes\n\n### Direct Exchange\n```\nRoutes to queues where binding_key == routing_key exactly.\n\nExchange: orders-direct\n  Binding: routing_key=\"order.created\" \u2500\u2500\u25ba queue: order-processing\n  Binding: routing_key=\"order.shipped\" \u2500\u2500\u25ba queue: shipping-notifications\n\nMessage with routing_key=\"order.created\" -> goes to order-processing queue ONLY.\nMessage with routing_key=\"order.shipped\" -> goes to shipping-notifications queue ONLY.\n\nUSE: When you know exactly which queue a message belongs to.\n```\n\n### Fanout Exchange\n```\nIgnores routing keys. Sends to ALL bound queues.\n\nExchange: order-events-fanout\n  \u2500\u2500\u25ba queue: email-service-queue\n  \u2500\u2500\u25ba queue: analytics-queue\n  \u2500\u2500\u25ba queue: audit-log-queue\n\nOne message -> all three queues receive it simultaneously.\n\nUSE: Broadcasting to multiple services (like Kafka's fan-out consumer groups).\n```\n\n### Topic Exchange\n```\nRoutes based on routing_key patterns using wildcards.\n* matches one word.  # matches zero or more words.\n\nExchange: app-events-topic\n  Binding: \"order.*\"     \u2500\u2500\u25ba queue: order-team-queue\n  Binding: \"order.#\"     \u2500\u2500\u25ba queue: order-all-queue (matches any depth)\n  Binding: \"*.created\"   \u2500\u2500\u25ba queue: new-items-queue\n  Binding: \"#.error\"     \u2500\u2500\u25ba queue: error-handler-queue\n\nrouting_key=\"order.created\":   matches \"order.*\", \"order.#\", \"*.created\" -> 3 queues\nrouting_key=\"order.item.added\": matches \"order.#\" only (order.* needs exactly 1 word after dot)\nrouting_key=\"payment.error\":   matches \"*.error\" and \"#.error\"\n\nUSE: Flexible routing by topic hierarchy. Most versatile exchange.\n```\n\n### Headers Exchange\n```\nRoutes based on message headers (key-value pairs), not routing key.\nUSE: Rarely used. Complex. Prefer Topic exchange.\n```\n\n---\n\n## Dead Letter Exchange (DLX) \u2014 Handling Failed Messages\n\n```\nWhen should a message be dead-lettered?\n  1. Message rejected by consumer (basic.reject or basic.nack)\n  2. Message TTL expired (sat in queue too long without being consumed)\n  3. Queue length limit exceeded (dropped the oldest messages)\n\nDLX SETUP:\n  Normal queue: orders-queue\n    x-dead-letter-exchange: \"dlx-exchange\"\n    x-dead-letter-routing-key: \"dead.order\"\n\n  DLX queue: dead-letter-queue\n    bound to dlx-exchange with routing key \"dead.order\"\n\nFLOW:\n  Message fails 3 times in orders-queue\n  -> Message moved to dead-letter-queue\n  -> Engineer investigates\n  -> Fix bug, re-publish fixed message to orders-queue\n\nWithout DLX: failed messages stay in queue being retried forever (\"poison pill\").\nWith DLX: isolate failures, inspect them, handle them separately.\n```\n\n---\n\n## Message Acknowledgments \u2014 Reliability\n\n```\nManual ACK (recommended for reliable processing):\n\n  consumer.basicConsume(queue, autoAck=false, callback)\n  |\n  \u25bc\n  [Process message]\n  |\n  \u251c\u2500\u2500 SUCCESS \u2500\u2500\u25ba channel.basicAck(deliveryTag)\n  |               Message permanently removed from queue\n  |\n  \u2514\u2500\u2500 FAILURE \u2500\u2500\u25ba channel.basicNack(deliveryTag, requeue=true)\n                  Message put back in queue for retry\n               OR channel.basicNack(deliveryTag, requeue=false)\n                  Message dead-lettered (goes to DLX queue)\n\nAUTO-ACK:\n  Message removed as soon as consumer receives it.\n  If consumer crashes after receiving but before processing: MESSAGE LOST.\n  Only use in scenarios where message loss is acceptable.\n\nPREFETCH (QoS):\n  channel.basicQos(prefetchCount=10)\n  Consumer gets max 10 unacked messages at once.\n  Without prefetch: one fast consumer gets ALL messages,\n  other consumers sit idle.\n  With prefetch=1: fair dispatch (each consumer gets one at a time).\n```\n\n---\n\n## RabbitMQ vs Kafka \u2014 Pick the Right Tool\n\n```\n+-------------------+-------------------------+-------------------------+\n| Aspect            | RabbitMQ                | Kafka                   |\n+-------------------+-------------------------+-------------------------+\n| Primary model     | Message broker (routing)| Event log (streaming)   |\n| Message retention | Until ACK'd (consumed)  | Days/weeks (configurable|\n| Replay            | No                      | Yes                     |\n| Routing           | Powerful (4 exchange    | Topic/partition only    |\n|                   | types, patterns)        |                         |\n| Throughput        | ~50K msgs/sec           | Millions/sec            |\n| Protocol          | AMQP, STOMP, MQTT       | Custom (Kafka protocol) |\n| Ordering          | Per queue               | Per partition           |\n| Use case          | Task queues, RPC,       | Event streaming, CDC,   |\n|                   | complex routing         | audit logs, analytics   |\n+-------------------+-------------------------+-------------------------+\n\nCHOOSE RABBITMQ WHEN:\n  Complex routing logic (different queues for different message types)\n  Traditional task queue (work that gets done and deleted)\n  Request-response / RPC pattern over messaging\n  Existing AMQP ecosystem or protocol requirement\n  Simpler ops than Kafka (no ZooKeeper/KRaft, easier cluster management)\n  IoT: MQTT protocol support\n\nCHOOSE KAFKA WHEN:\n  Multiple consumer groups need same events (fan-out)\n  Event replay is required\n  High throughput (>100K msg/sec)\n  Event sourcing / CQRS architecture\n  Stream processing (Kafka Streams, Flink)\n```\n\n---\n\n## RabbitMQ Cluster and High Availability\n\n```\nCLASSIC QUEUES (not HA):\n  Queue exists on one node. If that node fails: queue gone.\n\nQUORUM QUEUES (recommended HA):\n  Queue replicated across majority of nodes (quorum).\n  3-node cluster: quorum = 2. Can lose 1 node without losing queue.\n  Uses Raft consensus. Default for new queues in RabbitMQ 3.10+.\n\nSETUP:\n  3-node cluster minimum for HA.\n  All nodes share exchange/queue metadata.\n  Quorum queues: data replicated across all 3 nodes.\n\nVERSUS KAFKA REPLICATION:\n  Kafka: partition leader + ISR replicas. Proven at massive scale.\n  RabbitMQ quorum queues: Raft-based, reliable but lower throughput than Kafka.\n```\n\n---\n\n## Mind Map\n\n```\nRABBITMQ\n|\n+-- CORE CONCEPTS\n|   +-- Exchange (routing logic)\n|   +-- Binding (exchange -> queue rule)\n|   +-- Queue (message buffer)\n|   +-- Consumer (reads from queue)\n|\n+-- EXCHANGE TYPES\n|   +-- Direct (exact routing key match)\n|   +-- Fanout (broadcast to all queues)\n|   +-- Topic (* and # wildcards)\n|   +-- Headers (by message headers, rarely used)\n|\n+-- RELIABILITY\n|   +-- Manual ACK (process then ack)\n|   +-- DLX (dead letter exchange for failures)\n|   +-- Prefetch/QoS (fair dispatch)\n|   +-- Quorum queues (HA replication)\n|\n+-- VS KAFKA\n    +-- RabbitMQ: task queue, complex routing, no replay\n    +-- Kafka: event log, fan-out, replay, high throughput\n```\n\n---\n\n## References and Further Learning\n\n### Videos\n- **RabbitMQ Tutorial** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=7rkeORD4jSw\n  - 30 minutes. RabbitMQ concepts and hands-on demo.\n- **RabbitMQ vs Kafka** by IBM Technology:\n  https://www.youtube.com/watch?v=GMmRtSFQ5Z0\n  - Clear side-by-side comparison with decision framework.\n\n### Articles\n- **RabbitMQ official tutorials** (code in 9 languages): https://www.rabbitmq.com/getstarted.html\n- **CloudAMQP RabbitMQ Simulator**: https://tryrabbitmq.com/ \u2014 visual exchange/routing simulator\n\n### Practice\n- **RabbitMQ with Docker**: docker run -it --rm --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3.12-management\n  Access management UI at http://localhost:15672 (guest/guest)\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Acknowledgement** \u2014 Consumer acks confirm processing completion; unacked messages requeue after the consumer disconnects; `basic_reject(requeue=False)` moves them to the DLX.\n\n**Durability** \u2014 Durable queues and persistent messages survive broker restarts; non-durable queues are lost on restart\u2014always use durable for production workloads.\n\n**Expiry** \u2014 Message TTL (`x-message-ttl`) and queue TTL (`x-expires`) auto-expire messages or queues after a set millisecond duration.\n\n**Persistence** \u2014 Persistent messages are written to disk before the broker acks the publisher; combine with publisher confirms for end-to-end durability.\n\n**Priority** \u2014 `x-max-priority` (1\u2013255) on a queue enables per-message priority; higher-priority messages are delivered first but add sorting overhead.\n\n**Scaling** \u2014 Scale RabbitMQ horizontally with a cluster of nodes; use quorum queues for replication and automatic leader election on node failure.",
+  "guide": "# RabbitMQ\n\n## What Is RabbitMQ? The Problem It Solves\n\nRabbitMQ is a message broker — a middleman that receives messages from publishers\nand routes them to consumers. It implements the AMQP protocol (Advanced Message\nQueuing Protocol).\n\n**The core value proposition:**\n```\nWITHOUT RabbitMQ (direct calls):\n  Service A ──────────────────────► Service B\n  If B is down: A's request fails.\n  If B is slow: A waits.\n  A must know B's address.\n\nWITH RabbitMQ:\n  Service A ──► RabbitMQ ──► Service B\n  If B is down: message waits in queue.\n  If B is slow: queue buffers messages.\n  A doesn't know about B. A only knows the exchange/routing key.\n  Add Service C later: just subscribe to the same queue or binding.\n```\n\n---\n\n## Core Architecture — Exchange, Binding, Queue\n\nRabbitMQ's routing model is more flexible than Kafka. Messages go through\nan Exchange which routes them to Queues based on rules.\n\n```\nPRODUCER                EXCHANGE              QUEUE              CONSUMER\n   │                       │                    │                    │\n   │ publish(exchange,      │                    │                    │\n   │   routing_key,         │                    │                    │\n   │   message)             │ bindings route     │                    │\n   └──────────────────────► │ to queues          │                    │\n                            │                    │                    │\n                            ├── binding ────────►│ order.email.queue ─► Email Service\n                            ├── binding ────────►│ order.inv.queue   ─► Inventory Svc\n                            └── binding ────────►│ order.fraud.queue ─► Fraud Service\n\nEXCHANGE: receives messages, applies routing logic, sends to queues\nBINDING:  rule linking exchange to a queue (with optional routing key pattern)\nQUEUE:    buffer holding messages until a consumer picks them up\n```\n\n---\n\n## Exchange Types — The Four Routing Modes\n\n### Direct Exchange\n```\nRoutes to queues where binding_key == routing_key exactly.\n\nExchange: orders-direct\n  Binding: routing_key=\"order.created\" ──► queue: order-processing\n  Binding: routing_key=\"order.shipped\" ──► queue: shipping-notifications\n\nMessage with routing_key=\"order.created\" -> goes to order-processing queue ONLY.\nMessage with routing_key=\"order.shipped\" -> goes to shipping-notifications queue ONLY.\n\nUSE: When you know exactly which queue a message belongs to.\n```\n\n### Fanout Exchange\n```\nIgnores routing keys. Sends to ALL bound queues.\n\nExchange: order-events-fanout\n  ──► queue: email-service-queue\n  ──► queue: analytics-queue\n  ──► queue: audit-log-queue\n\nOne message -> all three queues receive it simultaneously.\n\nUSE: Broadcasting to multiple services (like Kafka's fan-out consumer groups).\n```\n\n### Topic Exchange\n```\nRoutes based on routing_key patterns using wildcards.\n* matches one word.  # matches zero or more words.\n\nExchange: app-events-topic\n  Binding: \"order.*\"     ──► queue: order-team-queue\n  Binding: \"order.#\"     ──► queue: order-all-queue (matches any depth)\n  Binding: \"*.created\"   ──► queue: new-items-queue\n  Binding: \"#.error\"     ──► queue: error-handler-queue\n\nrouting_key=\"order.created\":   matches \"order.*\", \"order.#\", \"*.created\" -> 3 queues\nrouting_key=\"order.item.added\": matches \"order.#\" only (order.* needs exactly 1 word after dot)\nrouting_key=\"payment.error\":   matches \"*.error\" and \"#.error\"\n\nUSE: Flexible routing by topic hierarchy. Most versatile exchange.\n```\n\n### Headers Exchange\n```\nRoutes based on message headers (key-value pairs), not routing key.\nUSE: Rarely used. Complex. Prefer Topic exchange.\n```\n\n---\n\n## Dead Letter Exchange (DLX) — Handling Failed Messages\n\n```\nWhen should a message be dead-lettered?\n  1. Message rejected by consumer (basic.reject or basic.nack)\n  2. Message TTL expired (sat in queue too long without being consumed)\n  3. Queue length limit exceeded (dropped the oldest messages)\n\nDLX SETUP:\n  Normal queue: orders-queue\n    x-dead-letter-exchange: \"dlx-exchange\"\n    x-dead-letter-routing-key: \"dead.order\"\n\n  DLX queue: dead-letter-queue\n    bound to dlx-exchange with routing key \"dead.order\"\n\nFLOW:\n  Message fails 3 times in orders-queue\n  -> Message moved to dead-letter-queue\n  -> Engineer investigates\n  -> Fix bug, re-publish fixed message to orders-queue\n\nWithout DLX: failed messages stay in queue being retried forever (\"poison pill\").\nWith DLX: isolate failures, inspect them, handle them separately.\n```\n\n---\n\n## Message Acknowledgments — Reliability\n\n```\nManual ACK (recommended for reliable processing):\n\n  consumer.basicConsume(queue, autoAck=false, callback)\n  |\n  ▼\n  [Process message]\n  |\n  ├── SUCCESS ──► channel.basicAck(deliveryTag)\n  |               Message permanently removed from queue\n  |\n  └── FAILURE ──► channel.basicNack(deliveryTag, requeue=true)\n                  Message put back in queue for retry\n               OR channel.basicNack(deliveryTag, requeue=false)\n                  Message dead-lettered (goes to DLX queue)\n\nAUTO-ACK:\n  Message removed as soon as consumer receives it.\n  If consumer crashes after receiving but before processing: MESSAGE LOST.\n  Only use in scenarios where message loss is acceptable.\n\nPREFETCH (QoS):\n  channel.basicQos(prefetchCount=10)\n  Consumer gets max 10 unacked messages at once.\n  Without prefetch: one fast consumer gets ALL messages,\n  other consumers sit idle.\n  With prefetch=1: fair dispatch (each consumer gets one at a time).\n```\n\n---\n\n## RabbitMQ vs Kafka — Pick the Right Tool\n\n```\n+-------------------+-------------------------+-------------------------+\n| Aspect            | RabbitMQ                | Kafka                   |\n+-------------------+-------------------------+-------------------------+\n| Primary model     | Message broker (routing)| Event log (streaming)   |\n| Message retention | Until ACK'd (consumed)  | Days/weeks (configurable|\n| Replay            | No                      | Yes                     |\n| Routing           | Powerful (4 exchange    | Topic/partition only    |\n|                   | types, patterns)        |                         |\n| Throughput        | ~50K msgs/sec           | Millions/sec            |\n| Protocol          | AMQP, STOMP, MQTT       | Custom (Kafka protocol) |\n| Ordering          | Per queue               | Per partition           |\n| Use case          | Task queues, RPC,       | Event streaming, CDC,   |\n|                   | complex routing         | audit logs, analytics   |\n+-------------------+-------------------------+-------------------------+\n\nCHOOSE RABBITMQ WHEN:\n  Complex routing logic (different queues for different message types)\n  Traditional task queue (work that gets done and deleted)\n  Request-response / RPC pattern over messaging\n  Existing AMQP ecosystem or protocol requirement\n  Simpler ops than Kafka (no ZooKeeper/KRaft, easier cluster management)\n  IoT: MQTT protocol support\n\nCHOOSE KAFKA WHEN:\n  Multiple consumer groups need same events (fan-out)\n  Event replay is required\n  High throughput (>100K msg/sec)\n  Event sourcing / CQRS architecture\n  Stream processing (Kafka Streams, Flink)\n```\n\n---\n\n## RabbitMQ Cluster and High Availability\n\n```\nCLASSIC QUEUES (not HA):\n  Queue exists on one node. If that node fails: queue gone.\n\nQUORUM QUEUES (recommended HA):\n  Queue replicated across majority of nodes (quorum).\n  3-node cluster: quorum = 2. Can lose 1 node without losing queue.\n  Uses Raft consensus. Default for new queues in RabbitMQ 3.10+.\n\nSETUP:\n  3-node cluster minimum for HA.\n  All nodes share exchange/queue metadata.\n  Quorum queues: data replicated across all 3 nodes.\n\nVERSUS KAFKA REPLICATION:\n  Kafka: partition leader + ISR replicas. Proven at massive scale.\n  RabbitMQ quorum queues: Raft-based, reliable but lower throughput than Kafka.\n```\n\n---\n\n## Mind Map\n\n```\nRABBITMQ\n|\n+-- CORE CONCEPTS\n|   +-- Exchange (routing logic)\n|   +-- Binding (exchange -> queue rule)\n|   +-- Queue (message buffer)\n|   +-- Consumer (reads from queue)\n|\n+-- EXCHANGE TYPES\n|   +-- Direct (exact routing key match)\n|   +-- Fanout (broadcast to all queues)\n|   +-- Topic (* and # wildcards)\n|   +-- Headers (by message headers, rarely used)\n|\n+-- RELIABILITY\n|   +-- Manual ACK (process then ack)\n|   +-- DLX (dead letter exchange for failures)\n|   +-- Prefetch/QoS (fair dispatch)\n|   +-- Quorum queues (HA replication)\n|\n+-- VS KAFKA\n    +-- RabbitMQ: task queue, complex routing, no replay\n    +-- Kafka: event log, fan-out, replay, high throughput\n```\n\n---\n\n## References and Further Learning\n\n### Videos\n- **RabbitMQ Tutorial** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=7rkeORD4jSw\n  - 30 minutes. RabbitMQ concepts and hands-on demo.\n- **RabbitMQ vs Kafka** by IBM Technology:\n  https://www.youtube.com/watch?v=GMmRtSFQ5Z0\n  - Clear side-by-side comparison with decision framework.\n\n### Articles\n- **RabbitMQ official tutorials** (code in 9 languages): https://www.rabbitmq.com/getstarted.html\n- **CloudAMQP RabbitMQ Simulator**: https://tryrabbitmq.com/ — visual exchange/routing simulator\n\n### Practice\n- **RabbitMQ with Docker**: docker run -it --rm --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3.12-management\n  Access management UI at http://localhost:15672 (guest/guest)\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Acknowledgement** — Consumer acks confirm processing completion; unacked messages requeue after the consumer disconnects; `basic_reject(requeue=False)` moves them to the DLX.\n\n**Durability** — Durable queues and persistent messages survive broker restarts; non-durable queues are lost on restart—always use durable for production workloads.\n\n**Expiry** — Message TTL (`x-message-ttl`) and queue TTL (`x-expires`) auto-expire messages or queues after a set millisecond duration.\n\n**Persistence** — Persistent messages are written to disk before the broker acks the publisher; combine with publisher confirms for end-to-end durability.\n\n**Priority** — `x-max-priority` (1–255) on a queue enables per-message priority; higher-priority messages are delivered first but add sorting overhead.\n\n**Scaling** — Scale RabbitMQ horizontally with a cluster of nodes; use quorum queues for replication and automatic leader election on node failure.",
   "questions": [
     {
       "id": "rmq-q1",
       "type": "mcq",
-      "prompt": "RabbitMQ exchange vs queue \u2014 what does each do?",
+      "prompt": "RabbitMQ exchange vs queue — what does each do?",
       "choices": [
         "Same thing",
         "Exchange: receives messages from producers and routes them to queues based on routing rules. Queue: stores messages until consumers process them. Exchange never stores messages",
@@ -32,7 +32,7 @@
       "prompt": "Why use manual acknowledgement instead of auto-ack?",
       "choices": [
         "Manual is faster",
-        "Auto-ack removes message from queue on delivery. If consumer crashes during processing, the message is lost. Manual ack removes message ONLY after successful processing \u2014 ensures at-least-once delivery",
+        "Auto-ack removes message from queue on delivery. If consumer crashes during processing, the message is lost. Manual ack removes message ONLY after successful processing — ensures at-least-once delivery",
         "Auto-ack is deprecated",
         "Manual prevents duplicates"
       ],
@@ -49,7 +49,7 @@
       "prompt": "What does `channel.prefetch(1)` do?",
       "choices": [
         "Sends 1 test message",
-        "Limits unacknowledged messages per consumer to 1 \u2014 fair dispatch. Without it, RabbitMQ floods one consumer with all messages, starving others",
+        "Limits unacknowledged messages per consumer to 1 — fair dispatch. Without it, RabbitMQ floods one consumer with all messages, starving others",
         "Requires proto1",
         "Sets message size limit"
       ],
@@ -71,7 +71,7 @@
         "A cluster node"
       ],
       "answerIndex": 1,
-      "explanation": "Exchange = smart router. Producer publishes to an exchange with a routing key. Exchange applies routing logic (direct/fanout/topic/headers) and sends to matching queues. Producer never writes directly to a queue \u2014 always via an exchange.",
+      "explanation": "Exchange = smart router. Producer publishes to an exchange with a routing key. Exchange applies routing logic (direct/fanout/topic/headers) and sends to matching queues. Producer never writes directly to a queue — always via an exchange.",
       "tags": [
         "rabbitmq",
         "exchange",
@@ -85,7 +85,7 @@
       "choices": [
         "Direct exchange",
         "Topic exchange",
-        "Fanout exchange \u2014 ignores routing keys entirely, sends to every queue bound to it",
+        "Fanout exchange — ignores routing keys entirely, sends to every queue bound to it",
         "Headers exchange"
       ],
       "answerIndex": 2,
@@ -120,7 +120,7 @@
       "prompt": "What is a Dead Letter Exchange (DLX) in RabbitMQ?",
       "choices": [
         "An exchange for high-priority messages",
-        "An exchange that receives messages that fail processing (rejected, TTL expired, queue full) \u2014 isolates problem messages for investigation",
+        "An exchange that receives messages that fail processing (rejected, TTL expired, queue full) — isolates problem messages for investigation",
         "A backup exchange",
         "An exchange for deleted queues"
       ],
@@ -138,7 +138,7 @@
       "prompt": "What is manual acknowledgment in RabbitMQ and why is it safer than autoAck?",
       "choices": [
         "Manual ack is slower and not recommended",
-        "Consumer sends ack ONLY after successfully processing \u2014 if consumer crashes before acking, message requeued. AutoAck removes message as soon as delivered (loss on crash).",
+        "Consumer sends ack ONLY after successfully processing — if consumer crashes before acking, message requeued. AutoAck removes message as soon as delivered (loss on crash).",
         "They are identical",
         "Manual ack requires encryption"
       ],
@@ -156,7 +156,7 @@
       "prompt": "What is the purpose of `channel.basicQos(prefetchCount=1)` in RabbitMQ?",
       "choices": [
         "Limits message size to 1KB",
-        "Tells RabbitMQ to send max 1 unacked message per consumer at a time \u2014 fair dispatch, prevents one fast consumer from getting all messages",
+        "Tells RabbitMQ to send max 1 unacked message per consumer at a time — fair dispatch, prevents one fast consumer from getting all messages",
         "Creates 1 channel",
         "Enables compression"
       ],
@@ -174,7 +174,7 @@
       "prompt": "What is the main difference between RabbitMQ and Kafka for message retention?",
       "choices": [
         "RabbitMQ retains messages longer",
-        "Kafka retains messages for days/weeks independently of consumption. RabbitMQ keeps messages only until they are consumed (or expired) \u2014 no replay possible.",
+        "Kafka retains messages for days/weeks independently of consumption. RabbitMQ keeps messages only until they are consumed (or expired) — no replay possible.",
         "They are the same",
         "Both delete after 24 hours"
       ],
@@ -192,7 +192,7 @@
       "prompt": "What are Quorum Queues in RabbitMQ?",
       "choices": [
         "Queues with priority",
-        "Replicated queues using Raft consensus \u2014 queue data exists on majority of cluster nodes. Recommended for HA over classic mirrored queues (deprecated).",
+        "Replicated queues using Raft consensus — queue data exists on majority of cluster nodes. Recommended for HA over classic mirrored queues (deprecated).",
         "Queues with message quotas",
         "Leader-only queues"
       ],
@@ -228,7 +228,7 @@
       "prompt": "What does `basicNack(deliveryTag, requeue=false)` do?",
       "choices": [
         "Acknowledges the message",
-        "Negatively acknowledges and DISCARDS the message (or sends to DLX if configured) \u2014 use when the message is malformed and retrying would always fail",
+        "Negatively acknowledges and DISCARDS the message (or sends to DLX if configured) — use when the message is malformed and retrying would always fail",
         "Requeues multiple times",
         "Pauses the consumer"
       ],
@@ -246,7 +246,7 @@
       "prompt": "What is the AMQP protocol?",
       "choices": [
         "A Kafka protocol",
-        "Advanced Message Queuing Protocol \u2014 open standard messaging protocol implemented by RabbitMQ. Defines wire format, exchange/queue semantics, acknowledgments.",
+        "Advanced Message Queuing Protocol — open standard messaging protocol implemented by RabbitMQ. Defines wire format, exchange/queue semantics, acknowledgments.",
         "A REST API standard",
         "A database protocol"
       ],
@@ -294,7 +294,7 @@
         1,
         0
       ],
-      "explanation": "Set prefetch \u2192 publish \u2192 route to queue \u2192 consumer receives \u2192 ack after success.",
+      "explanation": "Set prefetch → publish → route to queue → consumer receives → ack after success.",
       "tags": [
         "acknowledgement",
         "scaling"
@@ -308,7 +308,7 @@
         "fanout",
         "fanout exchange"
       ],
-      "explanation": "A fanout exchange ignores routing keys and delivers a copy of every message to all bound queues \u2014 useful for broadcasting events to multiple services.",
+      "explanation": "A fanout exchange ignores routing keys and delivers a copy of every message to all bound queues — useful for broadcasting events to multiple services.",
       "tags": [
         "durability",
         "persistence"
@@ -394,6 +394,60 @@
       "tags": [
         "acknowledgement",
         "expiry"
+      ]
+    },
+    {
+      "id": "rabbitmq-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain RabbitMQ in your own words. What problem does it solve, what trade-off does it introduce, and when would you use it?",
+      "sampleAnswer": "RabbitMQ matters because Master RabbitMQ: trade-offs, failure modes, and production patterns. A strong answer names the problem it solves, the constraints it responds to, and the trade-off it creates. In practice, use it when the system or learner goal needs rabbitmq, master, trade-offs, failure; avoid applying it mechanically when a simpler approach already satisfies the constraints.",
+      "criteria": [
+        {
+          "id": "rabbitmq-sa1-c1",
+          "concept": "Names the core RabbitMQ idea",
+          "keywords": [
+            "rabbitmq",
+            "master",
+            "trade-offs",
+            "failure",
+            "rabbitmq"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "rabbitmq-sa1-c2",
+          "concept": "Explains the problem or constraint it solves",
+          "keywords": [
+            "problem",
+            "constraint",
+            "use",
+            "solve",
+            "need"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "rabbitmq-sa1-c3",
+          "concept": "Mentions a trade-off or practical consequence",
+          "keywords": [
+            "tradeoff",
+            "trade-off",
+            "cost",
+            "risk",
+            "complexity",
+            "performance"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "RabbitMQ should be explained through the problem, the constraint, and the trade-off rather than as a memorized definition.",
+      "tags": [
+        "rabbitmq",
+        "systems",
+        "rabbitmq",
+        "master",
+        "trade-offs"
       ]
     }
   ],
@@ -511,7 +565,7 @@
     "labs": [
       {
         "id": "topology",
-        "title": "\ud83d\udc30 Lab 1 \u00b7 Exchanges + queues + bindings",
+        "title": "🐰 Lab 1 · Exchanges + queues + bindings",
         "description": "## Goal\nGrep exchange types, durable queues, DLX.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/rabbit-lab",
@@ -570,7 +624,7 @@
       },
       {
         "id": "publisher",
-        "title": "\ud83d\udce4 Lab 2 \u00b7 Publisher",
+        "title": "📤 Lab 2 · Publisher",
         "description": "## Goal\nGrep exchange/routing/delivery_mode.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/rabbit-lab",
@@ -611,7 +665,7 @@
       },
       {
         "id": "consumer",
-        "title": "\ud83d\udce5 Lab 3 \u00b7 Consumer with ack/nack",
+        "title": "📥 Lab 3 · Consumer with ack/nack",
         "description": "## Goal\nGrep prefetch, ack, nack.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/rabbit-lab",
@@ -648,6 +702,122 @@
             "prompt": "Find the `basic_nack(` call.",
             "expectCommand": "grep\\s+.*basic_nack.*consumer\\.py"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze how RabbitMQ changes a real production architecture.",
+    "items": [
+      {
+        "id": "rabbitmq-cc1",
+        "prompt": "Compare a naive approach with a RabbitMQ-aware approach for a production architecture.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Naive approach",
+          "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+        },
+        "dimensions": [
+          "scalability",
+          "latency",
+          "operational complexity",
+          "failure isolation"
+        ],
+        "expectedFindings": [
+          "The RabbitMQ-aware approach is stronger when its constraints match the problem.",
+          "The naive approach may be simpler, but it hides risk once scale, correctness, or collaboration pressure increases.",
+          "A strong analysis should name the trade-off, not just declare one option better."
+        ],
+        "explanation": "RabbitMQ is an Analyze-tier topic when you compare when it helps, when it adds cost, and which constraints justify it.",
+        "tags": [
+          "rabbitmq",
+          "systems",
+          "rabbitmq",
+          "master",
+          "trade-offs"
+        ],
+        "optionB": {
+          "label": "RabbitMQ-aware approach",
+          "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate candidate decisions that use RabbitMQ.",
+    "items": [
+      {
+        "id": "rabbitmq-sj1",
+        "prompt": "Which option is the better use of RabbitMQ for a realistic production architecture?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Naive option",
+            "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+          },
+          {
+            "id": "b",
+            "label": "RabbitMQ-aware option",
+            "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+          }
+        ],
+        "criteria": [
+          "scalability",
+          "reliability",
+          "operability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "rabbitmq-sj1-j1",
+            "concept": "Connects the choice to RabbitMQ",
+            "keywords": [
+              "rabbitmq",
+              "master",
+              "trade-offs",
+              "failure",
+              "scale",
+              "latency",
+              "failure",
+              "observability",
+              "tradeoff"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "rabbitmq-sj1-j2",
+            "concept": "Explains constraint or risk reduction",
+            "keywords": [
+              "constraint",
+              "risk",
+              "scale",
+              "failure",
+              "cost",
+              "correct"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "rabbitmq-sj1-j3",
+            "concept": "Acknowledges trade-offs",
+            "keywords": [
+              "tradeoff",
+              "trade-off",
+              "complexity",
+              "cost",
+              "overhead"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "The better choice applies RabbitMQ because it reasons from constraints and trade-offs instead of relying on a toy-case implementation.",
+        "tags": [
+          "rabbitmq",
+          "systems",
+          "rabbitmq",
+          "master",
+          "trade-offs"
         ]
       }
     ]

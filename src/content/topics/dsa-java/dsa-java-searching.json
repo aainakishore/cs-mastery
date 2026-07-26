@@ -7,7 +7,7 @@
   "prereqs": [
     "dsa-java-sorting"
   ],
-  "guide": "# Searching Algorithms in Java\n\nBinary search is deceptively simple to describe but easy to get wrong at the boundaries. The key mental model: **at every step you are cutting the search space in half and deciding which half to discard**. You must be able to prove your loop terminates and that you never discard the answer.\n\n## Classic binary search \u2014 visualise the shrinking window\n```java\n// [l ............. m ............. r]\n// If nums[m] == target \u2192 found at m\n// If nums[m] < target  \u2192 answer is RIGHT of m  \u2192 l = m + 1\n// If nums[m] > target  \u2192 answer is LEFT  of m  \u2192 r = m - 1\nint binarySearch(int[] nums, int target) {\n    int l = 0, r = nums.length - 1;\n    while (l <= r) {\n        int m = l + (r - l) / 2;   // avoids int overflow vs (l+r)/2\n        if (nums[m] == target) return m;\n        if (nums[m] < target)  l = m + 1;\n        else                   r = m - 1;\n    }\n    return -1;  // not found\n}\n```\n\n## Lower bound \u2014 first index where nums[i] >= target\n```java\n// Picture: [< target | >= target]\n// We want the LEFT boundary of the >= region.\nint lowerBound(int[] nums, int target) {\n    int l = 0, r = nums.length;  // r = length (open right bound)\n    while (l < r) {              // loop ends when l == r\n        int m = l + (r - l) / 2;\n        if (nums[m] < target) l = m + 1;  // m is too small, discard left\n        else                  r = m;       // m could be the answer, keep it\n    }\n    return l;  // l == r == first position with nums[i] >= target\n}\n```\n\n## Upper bound \u2014 first index where nums[i] > target\n```java\n// Picture: [<= target | > target]\n// Shift condition: discard when nums[m] <= target.\nint upperBound(int[] nums, int target) {\n    int l = 0, r = nums.length;\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        if (nums[m] <= target) l = m + 1;\n        else                   r = m;\n    }\n    return l;  // first position with nums[i] > target\n}\n// Count of target = upperBound(target) - lowerBound(target)\n```\n\n## Rotated sorted array \u2014 which half is sorted?\n```java\n// [4 5 6 | 1 2 3]  \u2014 rotation breaks global sort but ONE half is always sorted.\n// Key insight: compare nums[l] and nums[m] to find the sorted half,\n// then check if target lies inside it.\nint searchRotated(int[] nums, int target) {\n    int l = 0, r = nums.length - 1;\n    while (l <= r) {\n        int m = l + (r - l) / 2;\n        if (nums[m] == target) return m;\n        if (nums[l] <= nums[m]) {          // LEFT half is sorted\n            if (nums[l] <= target && target < nums[m]) r = m - 1;\n            else l = m + 1;\n        } else {                           // RIGHT half is sorted\n            if (nums[m] < target && target <= nums[r]) l = m + 1;\n            else r = m - 1;\n        }\n    }\n    return -1;\n}\n```\n\n## Binary search on the ANSWER \u2014 think outside the array\n```java\n// Problem: find minimum capacity so you can ship packages in D days.\n// Answer space: [max(packages), sum(packages)]\n// Predicate: canShip(capacity, packages, D) \u2014 monotonic in capacity.\nint lo = max(packages), hi = sum(packages);\nwhile (lo < hi) {\n    int mid = lo + (hi - lo) / 2;\n    if (canShip(mid)) hi = mid;   // mid works \u2014 try smaller\n    else              lo = mid + 1; // mid too small \u2014 go bigger\n}\nreturn lo;  // smallest capacity that works\n```\n\n## Common Pitfalls\n- Using (l + r) / 2 when l and r are large ints \u2014 overflows. Use l + (r-l)/2.\n- Off-by-one: loop condition l <= r vs l < r \u2014 wrong choice causes infinite loop or missing answer.\n- Setting r = m-1 vs r = m \u2014 crucial difference between classic search and lower-bound variants.\n- Assuming binary search only works on arrays \u2014 it works on any MONOTONIC predicate over an ordered space.\n\n## Connections\n- **Sorting**: binary search requires a sorted (or partially ordered) input\n- **Two Pointers**: both use left/right indices but two-pointer doesn't halve; they converge\n- **DP**: sometimes binary search finds the transition point in a monotonic DP table\n- **Rotated arrays**: combine binary search with the observation that one half is always sorted\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Applications** \u2014 Binary search applications: search in sorted array, find first/last position, search in rotated array, find peak element, allocate minimum pages.\n\n**Complexity** \u2014 Binary search is O(log n); linear search O(n). For n = 10\u2076, binary search does ~20 comparisons vs 1 million for linear.\n\n**Generalisation** \u2014 Binary search generalises to monotone functions: if a predicate flips from false\u2192true, binary search finds the boundary in O(log n) iterations.\n\n**Tracing** \u2014 Trace binary search by tracking lo, hi, mid values at each iteration; ensure the loop invariant holds (answer is always within [lo, hi]).\n\n---\n\n## Searching Deep Dive\n\n### Binary Search Generalisations\n\nBinary search works on any monotone predicate, not just sorted arrays:\n\n```java\n// Generic binary search: find the leftmost position where predicate is true\nint binarySearch(int lo, int hi) {\n    while (lo < hi) {\n        int mid = lo + (hi - lo) / 2;\n        if (predicate(mid)) hi = mid;   // mid might be the answer\n        else              lo = mid + 1; // mid is definitely not\n    }\n    return lo;  // leftmost true position\n}\n```\n\n**Examples using this template:**\n- First bad version: `predicate(v) = isBad(v)`\n- Minimum in rotated array: `predicate(i) = a[i] <= a[hi]`\n- Koko eating bananas: `predicate(k) = canFinish(piles, k, h)`\n- Allocate minimum pages: `predicate(pages) = feasible(pages, students)`\n\n### Binary Search on a Rotated Sorted Array\n\n```java\nint searchRotated(int[] a, int target) {\n    int lo = 0, hi = a.length - 1;\n    while (lo <= hi) {\n        int mid = (lo + hi) / 2;\n        if (a[mid] == target) return mid;\n        // Left half is sorted\n        if (a[lo] <= a[mid]) {\n            if (a[lo] <= target && target < a[mid]) hi = mid - 1;\n            else lo = mid + 1;\n        } else {  // Right half is sorted\n            if (a[mid] < target && target <= a[hi]) lo = mid + 1;\n            else hi = mid - 1;\n        }\n    }\n    return -1;\n}\n```\n\n### Linear Search with a Twist: Floyd's Tortoise and Hare\n\nFind a duplicate in array `[1..n]` in O(n) time and O(1) space by treating values as \"next pointers\":\n\n```java\nint findDuplicate(int[] nums) {\n    int slow = nums[0], fast = nums[0];\n    do {\n        slow = nums[slow];\n        fast = nums[nums[fast]];\n    } while (slow != fast);          // phase 1: detect cycle\n    slow = nums[0];\n    while (slow != fast) {           // phase 2: find entry point\n        slow = nums[slow];\n        fast = nums[fast];\n    }\n    return slow;\n}\n```\n\n### Complexity Comparison\n\n| Algorithm | Time | Space | Requirement |\n|---|---|---|---|\n| Linear search | O(n) | O(1) | None |\n| Binary search | O(log n) | O(1) | Sorted or monotone |\n| Hash-based | O(n) avg | O(n) | Hashable keys |\n| Interpolation search | O(log log n) avg | O(1) | Uniformly distributed sorted |\n| Jump search | O(\u221an) | O(1) | Sorted |\n\n",
+  "guide": "# Searching Algorithms in Java\n\nBinary search is deceptively simple to describe but easy to get wrong at the boundaries. The key mental model: **at every step you are cutting the search space in half and deciding which half to discard**. You must be able to prove your loop terminates and that you never discard the answer.\n\n## Classic binary search — visualise the shrinking window\n```java\n// [l ............. m ............. r]\n// If nums[m] == target → found at m\n// If nums[m] < target  → answer is RIGHT of m  → l = m + 1\n// If nums[m] > target  → answer is LEFT  of m  → r = m - 1\nint binarySearch(int[] nums, int target) {\n    int l = 0, r = nums.length - 1;\n    while (l <= r) {\n        int m = l + (r - l) / 2;   // avoids int overflow vs (l+r)/2\n        if (nums[m] == target) return m;\n        if (nums[m] < target)  l = m + 1;\n        else                   r = m - 1;\n    }\n    return -1;  // not found\n}\n```\n\n## Lower bound — first index where nums[i] >= target\n```java\n// Picture: [< target | >= target]\n// We want the LEFT boundary of the >= region.\nint lowerBound(int[] nums, int target) {\n    int l = 0, r = nums.length;  // r = length (open right bound)\n    while (l < r) {              // loop ends when l == r\n        int m = l + (r - l) / 2;\n        if (nums[m] < target) l = m + 1;  // m is too small, discard left\n        else                  r = m;       // m could be the answer, keep it\n    }\n    return l;  // l == r == first position with nums[i] >= target\n}\n```\n\n## Upper bound — first index where nums[i] > target\n```java\n// Picture: [<= target | > target]\n// Shift condition: discard when nums[m] <= target.\nint upperBound(int[] nums, int target) {\n    int l = 0, r = nums.length;\n    while (l < r) {\n        int m = l + (r - l) / 2;\n        if (nums[m] <= target) l = m + 1;\n        else                   r = m;\n    }\n    return l;  // first position with nums[i] > target\n}\n// Count of target = upperBound(target) - lowerBound(target)\n```\n\n## Rotated sorted array — which half is sorted?\n```java\n// [4 5 6 | 1 2 3]  — rotation breaks global sort but ONE half is always sorted.\n// Key insight: compare nums[l] and nums[m] to find the sorted half,\n// then check if target lies inside it.\nint searchRotated(int[] nums, int target) {\n    int l = 0, r = nums.length - 1;\n    while (l <= r) {\n        int m = l + (r - l) / 2;\n        if (nums[m] == target) return m;\n        if (nums[l] <= nums[m]) {          // LEFT half is sorted\n            if (nums[l] <= target && target < nums[m]) r = m - 1;\n            else l = m + 1;\n        } else {                           // RIGHT half is sorted\n            if (nums[m] < target && target <= nums[r]) l = m + 1;\n            else r = m - 1;\n        }\n    }\n    return -1;\n}\n```\n\n## Binary search on the ANSWER — think outside the array\n```java\n// Problem: find minimum capacity so you can ship packages in D days.\n// Answer space: [max(packages), sum(packages)]\n// Predicate: canShip(capacity, packages, D) — monotonic in capacity.\nint lo = max(packages), hi = sum(packages);\nwhile (lo < hi) {\n    int mid = lo + (hi - lo) / 2;\n    if (canShip(mid)) hi = mid;   // mid works — try smaller\n    else              lo = mid + 1; // mid too small — go bigger\n}\nreturn lo;  // smallest capacity that works\n```\n\n## Common Pitfalls\n- Using (l + r) / 2 when l and r are large ints — overflows. Use l + (r-l)/2.\n- Off-by-one: loop condition l <= r vs l < r — wrong choice causes infinite loop or missing answer.\n- Setting r = m-1 vs r = m — crucial difference between classic search and lower-bound variants.\n- Assuming binary search only works on arrays — it works on any MONOTONIC predicate over an ordered space.\n\n## Connections\n- **Sorting**: binary search requires a sorted (or partially ordered) input\n- **Two Pointers**: both use left/right indices but two-pointer doesn't halve; they converge\n- **DP**: sometimes binary search finds the transition point in a monotonic DP table\n- **Rotated arrays**: combine binary search with the observation that one half is always sorted\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Applications** — Binary search applications: search in sorted array, find first/last position, search in rotated array, find peak element, allocate minimum pages.\n\n**Complexity** — Binary search is O(log n); linear search O(n). For n = 10⁶, binary search does ~20 comparisons vs 1 million for linear.\n\n**Generalisation** — Binary search generalises to monotone functions: if a predicate flips from false→true, binary search finds the boundary in O(log n) iterations.\n\n**Tracing** — Trace binary search by tracking lo, hi, mid values at each iteration; ensure the loop invariant holds (answer is always within [lo, hi]).\n\n---\n\n## Searching Deep Dive\n\n### Binary Search Generalisations\n\nBinary search works on any monotone predicate, not just sorted arrays:\n\n```java\n// Generic binary search: find the leftmost position where predicate is true\nint binarySearch(int lo, int hi) {\n    while (lo < hi) {\n        int mid = lo + (hi - lo) / 2;\n        if (predicate(mid)) hi = mid;   // mid might be the answer\n        else              lo = mid + 1; // mid is definitely not\n    }\n    return lo;  // leftmost true position\n}\n```\n\n**Examples using this template:**\n- First bad version: `predicate(v) = isBad(v)`\n- Minimum in rotated array: `predicate(i) = a[i] <= a[hi]`\n- Koko eating bananas: `predicate(k) = canFinish(piles, k, h)`\n- Allocate minimum pages: `predicate(pages) = feasible(pages, students)`\n\n### Binary Search on a Rotated Sorted Array\n\n```java\nint searchRotated(int[] a, int target) {\n    int lo = 0, hi = a.length - 1;\n    while (lo <= hi) {\n        int mid = (lo + hi) / 2;\n        if (a[mid] == target) return mid;\n        // Left half is sorted\n        if (a[lo] <= a[mid]) {\n            if (a[lo] <= target && target < a[mid]) hi = mid - 1;\n            else lo = mid + 1;\n        } else {  // Right half is sorted\n            if (a[mid] < target && target <= a[hi]) lo = mid + 1;\n            else hi = mid - 1;\n        }\n    }\n    return -1;\n}\n```\n\n### Linear Search with a Twist: Floyd's Tortoise and Hare\n\nFind a duplicate in array `[1..n]` in O(n) time and O(1) space by treating values as \"next pointers\":\n\n```java\nint findDuplicate(int[] nums) {\n    int slow = nums[0], fast = nums[0];\n    do {\n        slow = nums[slow];\n        fast = nums[nums[fast]];\n    } while (slow != fast);          // phase 1: detect cycle\n    slow = nums[0];\n    while (slow != fast) {           // phase 2: find entry point\n        slow = nums[slow];\n        fast = nums[fast];\n    }\n    return slow;\n}\n```\n\n### Complexity Comparison\n\n| Algorithm | Time | Space | Requirement |\n|---|---|---|---|\n| Linear search | O(n) | O(1) | None |\n| Binary search | O(log n) | O(1) | Sorted or monotone |\n| Hash-based | O(n) avg | O(n) | Hashable keys |\n| Interpolation search | O(log log n) avg | O(1) | Uniformly distributed sorted |\n| Jump search | O(√n) | O(1) | Sorted |\n\n",
   "questions": [
     {
       "id": "dse-q1",
@@ -20,7 +20,7 @@
         "O(1)"
       ],
       "answerIndex": 1,
-      "explanation": "Each step discards half the remaining elements \u2014 log\u2082n steps maximum.",
+      "explanation": "Each step discards half the remaining elements — log₂n steps maximum.",
       "tags": [
         "complexity"
       ]
@@ -52,7 +52,7 @@
         "Only l <= r is correct"
       ],
       "answerIndex": 1,
-      "explanation": "Classic search exits when element found or space empty (l > r). Boundary variants exit when l == r \u2014 the answer.",
+      "explanation": "Classic search exits when element found or space empty (l > r). Boundary variants exit when l == r — the answer.",
       "tags": [
         "boundaries"
       ]
@@ -69,7 +69,7 @@
         "4"
       ],
       "answerIndex": 0,
-      "explanation": "6 is not in the array. l crosses r without finding it \u2192 return -1.",
+      "explanation": "6 is not in the array. l crosses r without finding it → return -1.",
       "tags": [
         "tracing"
       ]
@@ -142,12 +142,12 @@
       "id": "dse-q9",
       "type": "codeOutput",
       "prompt": "Search for 1 in [4,5,6,1,2,3]. Which half does the algorithm search first?",
-      "code": "// l=0 r=5 m=2, nums[m]=6\n// nums[l]=4 <= nums[m]=6 \u2192 left half [4,5,6] is sorted\n// Is 1 in [4..6)? No \u2192 go right",
+      "code": "// l=0 r=5 m=2, nums[m]=6\n// nums[l]=4 <= nums[m]=6 → left half [4,5,6] is sorted\n// Is 1 in [4..6)? No → go right",
       "choices": [
         "Left half [4,5,6]",
         "Right half [1,2,3]",
         "Both halves simultaneously",
-        "Neither \u2014 returns -1 immediately"
+        "Neither — returns -1 immediately"
       ],
       "answerIndex": 1,
       "explanation": "Left half is sorted [4,5,6]; 1 is not in it, so search moves to the right half.",
@@ -161,12 +161,12 @@
       "prompt": "Binary search requires the input to be:",
       "choices": [
         "Sorted in ascending order only",
-        "Monotonically ordered \u2014 sorted ascending OR the predicate is monotonic",
+        "Monotonically ordered — sorted ascending OR the predicate is monotonic",
         "An array specifically",
         "Free of duplicates"
       ],
       "answerIndex": 1,
-      "explanation": "Binary search generalises to any monotonic predicate \u2014 not just sorted arrays.",
+      "explanation": "Binary search generalises to any monotonic predicate — not just sorted arrays.",
       "tags": [
         "generalisation"
       ]
@@ -182,7 +182,7 @@
         "Only valid for integer answers"
       ],
       "answerIndex": 1,
-      "explanation": "If feasibility(x) is monotonic (false\u2026false\u2026true\u2026true), binary search finds the transition.",
+      "explanation": "If feasibility(x) is monotonic (false…false…true…true), binary search finds the transition.",
       "tags": [
         "answer-space"
       ]
@@ -195,10 +195,10 @@
         "[0, n]",
         "[0, n/2]",
         "[1, n]",
-        "[0, n\u00b2]"
+        "[0, n²]"
       ],
       "answerIndex": 0,
-      "explanation": "lo=0, hi=n. Predicate: is mid*mid <= n? Largest mid satisfying it is floor(\u221an).",
+      "explanation": "lo=0, hi=n. Predicate: is mid*mid <= n? Largest mid satisfying it is floor(√n).",
       "tags": [
         "answer-space"
       ]
@@ -209,12 +209,12 @@
       "prompt": "In lower-bound, the loop condition is l < r (not l <= r) because:",
       "choices": [
         "It is a convention",
-        "Loop exits when l == r pointing to the answer \u2014 no equality check needed mid-loop",
+        "Loop exits when l == r pointing to the answer — no equality check needed mid-loop",
         "It runs one fewer iteration",
         "It handles duplicates better"
       ],
       "answerIndex": 1,
-      "explanation": "When l == r both pointers are at the same answer location \u2014 no need to keep narrowing.",
+      "explanation": "When l == r both pointers are at the same answer location — no need to keep narrowing.",
       "tags": [
         "lower-bound"
       ]
@@ -245,7 +245,7 @@
       "prompt": "Setting r = m (not r = m-1) in lower-bound is necessary because:",
       "choices": [
         "m-1 could go negative",
-        "m might BE the answer \u2014 discarding it would lose it",
+        "m might BE the answer — discarding it would lose it",
         "It makes the loop faster",
         "Only even-sized arrays need it"
       ],
@@ -283,7 +283,7 @@
         "Both"
       ],
       "answerIndex": 1,
-      "explanation": "nums[l]=3 <= nums[m]=5 \u2192 left half [3,4,5] is sorted.",
+      "explanation": "nums[l]=3 <= nums[m]=5 → left half [3,4,5] is sorted.",
       "tags": [
         "rotated"
       ]
@@ -294,7 +294,7 @@
       "prompt": "Why does binary search on 'minimum days to make m bouquets' work?",
       "choices": [
         "Array is sorted",
-        "feasibility(days) is monotonic \u2014 more days always makes it easier",
+        "feasibility(days) is monotonic — more days always makes it easier",
         "The array has no duplicates",
         "It uses a heap internally"
       ],
@@ -308,7 +308,7 @@
       "id": "dse-q19",
       "type": "codeOutput",
       "prompt": "Binary search iterations to find target in array of size 1 000 000:",
-      "code": "// log2(1_000_000) \u2248 ?",
+      "code": "// log2(1_000_000) ≈ ?",
       "choices": [
         "10",
         "20",
@@ -316,7 +316,7 @@
         "500"
       ],
       "answerIndex": 1,
-      "explanation": "log\u2082(1 000 000) \u2248 19.9 \u2192 at most 20 iterations.",
+      "explanation": "log₂(1 000 000) ≈ 19.9 → at most 20 iterations.",
       "tags": [
         "complexity"
       ]
@@ -327,14 +327,64 @@
       "prompt": "When binary search returns l after a lower-bound search:",
       "choices": [
         "l is always the target index",
-        "l is the insertion point \u2014 where target would be inserted to keep array sorted",
+        "l is the insertion point — where target would be inserted to keep array sorted",
         "l could be past the array end",
         "Both B and C are correct"
       ],
       "answerIndex": 3,
-      "explanation": "l == nums.length if target is larger than all elements \u2014 always bounds-check before accessing nums[l].",
+      "explanation": "l == nums.length if target is larger than all elements — always bounds-check before accessing nums[l].",
       "tags": [
         "boundaries"
+      ]
+    },
+    {
+      "id": "dsa-java-searching-sa1",
+      "type": "shortAnswer",
+      "prompt": "Why does binary search require the array to be sorted, and what happens if you apply it to an unsorted array?",
+      "sampleAnswer": "Binary search works by comparing the target to the middle element and eliminating half the remaining search space based on whether the target is greater or less than the middle. This elimination is only valid if all elements on the 'greater' side are actually greater — i.e. the array is sorted. On an unsorted array, the comparison gives no information about which half contains the target, so the algorithm may terminate without finding an existing element, producing incorrect results (false not-found).",
+      "criteria": [
+        {
+          "id": "dsa-java-searching-sa1-c1",
+          "concept": "elimination of half the search space requires sorted order",
+          "keywords": [
+            "sorted",
+            "eliminate",
+            "half",
+            "comparison",
+            "valid"
+          ],
+          "weight": 45
+        },
+        {
+          "id": "dsa-java-searching-sa1-c2",
+          "concept": "on unsorted array, comparison gives no directional information",
+          "keywords": [
+            "unsorted",
+            "incorrect",
+            "false",
+            "invalid",
+            "direction"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "dsa-java-searching-sa1-c3",
+          "concept": "binary search prerequisite: sorted + random access (array not linked list)",
+          "keywords": [
+            "prerequisite",
+            "random access",
+            "sorted",
+            "array"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Binary search's O(log n) guarantee hinges entirely on the sorted invariant; violate it and the algorithm is wrong.",
+      "tags": [
+        "searching",
+        "binary-search",
+        "sorted"
       ]
     }
   ],
@@ -342,7 +392,7 @@
     {
       "id": "dse-fc1",
       "front": "Binary search complexity",
-      "back": "O(log n) \u2014 halves the search space each step.",
+      "back": "O(log n) — halves the search space each step.",
       "tags": [
         "searching"
       ]
@@ -350,7 +400,7 @@
     {
       "id": "dse-fc2",
       "front": "Overflow-safe midpoint",
-      "back": "m = l + (r - l) / 2  \u2014 never overflows unlike (l+r)/2.",
+      "back": "m = l + (r - l) / 2  — never overflows unlike (l+r)/2.",
       "tags": [
         "searching"
       ]
@@ -405,7 +455,7 @@
     }
   ],
   "project": {
-    "brief": "Write SearchingLab.java with:\n1. binarySearch(int[] nums, int target) \u2192 int  (classic)\n2. lowerBound(int[] nums, int target) \u2192 int\n3. upperBound(int[] nums, int target) \u2192 int\n4. searchRotated(int[] nums, int target) \u2192 int\n5. minCapacityToShip(int[] weights, int days) \u2192 int  (answer-space binary search)\nInclude main() tests covering: target absent, all-duplicates, single element, rotated at index 0.",
+    "brief": "Write SearchingLab.java with:\n1. binarySearch(int[] nums, int target) → int  (classic)\n2. lowerBound(int[] nums, int target) → int\n3. upperBound(int[] nums, int target) → int\n4. searchRotated(int[] nums, int target) → int\n5. minCapacityToShip(int[] weights, int days) → int  (answer-space binary search)\nInclude main() tests covering: target absent, all-duplicates, single element, rotated at index 0. Explain one design trade-off and justify why your approach fits the topic constraints.",
     "checklist": [
       {
         "id": "c1",
@@ -429,7 +479,7 @@
       },
       {
         "id": "c5",
-        "text": "minCapacityToShip finds the exact minimum \u2014 not just any valid capacity",
+        "text": "minCapacityToShip finds the exact minimum — not just any valid capacity",
         "weight": 1
       }
     ],
@@ -444,7 +494,7 @@
     "labs": [
       {
         "id": "inspect",
-        "title": "\ud83d\udcc2 Lab 1 \u00b7 Inspect the Searching Algorithms in Java solution",
+        "title": "📂 Lab 1 · Inspect the Searching Algorithms in Java solution",
         "description": "## Goal\nRead the seeded source and the input file.\n\n**Commands:** `ls`, `cat`, `head`, `wc`, `find`",
         "setup": {
           "scratchDir": "/home/student/dsa-searching",
@@ -492,7 +542,7 @@
       },
       {
         "id": "find-pattern",
-        "title": "\ud83d\udd0d Lab 2 \u00b7 Find the mid calc (lo + (hi-lo)/2) pattern",
+        "title": "🔍 Lab 2 · Find the mid calc (lo + (hi-lo)/2) pattern",
         "description": "## Goal\nUse grep to locate the mid calc (lo + (hi-lo)/2) in the solution and the binary search loop site.\n\n**Commands:** `grep`, `grep -n`, `grep -c`",
         "setup": {
           "scratchDir": "/home/student/dsa-searching",
@@ -527,7 +577,7 @@
       },
       {
         "id": "extend",
-        "title": "\u2795 Lab 3 \u00b7 Extend the Searching Algorithms in Java solution",
+        "title": "➕ Lab 3 · Extend the Searching Algorithms in Java solution",
         "description": "## Goal\nAppend a `// TODO: lower_bound` comment.\n\n**Commands:** `echo >>`",
         "setup": {
           "scratchDir": "/home/student/dsa-searching",
@@ -547,6 +597,111 @@
               "matches": "//\\s*TODO:\\s*lower_bound"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare linear search vs binary search.",
+    "items": [
+      {
+        "id": "dsa-java-searching-cc1",
+        "prompt": "Compare linear search and binary search for finding a target in an integer array.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Linear Search O(n)",
+          "content": "for (int i = 0; i < n; i++)\n  if (arr[i] == target) return i;\nreturn -1;\n// Works on unsorted arrays\n// O(n) worst case, O(1) best case\n// Cache-friendly sequential access"
+        },
+        "dimensions": [
+          "time complexity",
+          "preconditions",
+          "practical use"
+        ],
+        "expectedFindings": [
+          "Binary search is O(log n) vs O(n) for linear — massive gap at large n",
+          "Linear search works on unsorted arrays; binary search requires sorted input",
+          "For very small arrays (n<10), linear search may be faster due to cache effects",
+          "If array is searched repeatedly, sorting once O(n log n) + repeated O(log n) beats repeated O(n)"
+        ],
+        "explanation": "Binary search is superior for sorted data; linear search is the only option for unsorted data or linked lists.",
+        "tags": [
+          "searching",
+          "binary-search",
+          "linear-search"
+        ],
+        "optionB": {
+          "label": "Binary Search O(log n)",
+          "content": "int lo=0, hi=n-1;\nwhile (lo<=hi) {\n  int mid = lo + (hi-lo)/2; // avoids overflow\n  if (arr[mid]==target) return mid;\n  else if (arr[mid]<target) lo=mid+1;\n  else hi=mid-1;\n}\nreturn -1;\n// Requires sorted array\n// O(log n) worst case"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate search strategy for static vs dynamic datasets.",
+    "items": [
+      {
+        "id": "dsa-java-searching-sj1",
+        "prompt": "You have a dataset that is read 10,000 times but updated rarely (once per day). Which search strategy is optimal?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Keep unsorted, use linear search",
+            "content": "// No upfront cost\n// O(n) per search\n// 10,000 searches × O(n) = O(10000n) total"
+          },
+          {
+            "id": "b",
+            "label": "Sort once, use binary search",
+            "content": "// One-time sort: O(n log n)\n// Each search: O(log n)\n// 10,000 searches × O(log n)\n// Total: O(n log n + 10000 log n) ≈ O(10000 log n)"
+          }
+        ],
+        "criteria": [
+          "amortized cost",
+          "update frequency",
+          "scalability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "dsa-java-searching-sj1-j1",
+            "concept": "amortized cost of sort-once + many binary searches beats repeated linear search",
+            "keywords": [
+              "amortized",
+              "sort once",
+              "binary search",
+              "amortized cost"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "dsa-java-searching-sj1-j2",
+            "concept": "rare updates mean re-sorting cost is negligible",
+            "keywords": [
+              "rare",
+              "update",
+              "re-sort",
+              "once per day"
+            ],
+            "weight": 25
+          },
+          {
+            "id": "dsa-java-searching-sj1-j3",
+            "concept": "for very frequent updates, a balanced BST or hash table is better",
+            "keywords": [
+              "frequent",
+              "update",
+              "BST",
+              "hash"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "Sort once and binary search: amortized O(log n) per query far beats O(n) linear search when searches dominate updates.",
+        "tags": [
+          "searching",
+          "static-data",
+          "binary-search",
+          "amortized"
         ]
       }
     ]

@@ -7,12 +7,12 @@
   "prereqs": [
     "firewalls"
   ],
-  "guide": "# Proxies \u2014 Forward and Reverse\n\n## What Is a Proxy? Zero to Clear\n\nA proxy is a server that acts as an **intermediary** between a client and another server.\nThe client doesn't communicate directly with the destination \u2014 it talks to the proxy,\nand the proxy makes the request on the client's behalf.\n\n**Why use a proxy?**\n```\nDirect connection:\n  Client \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Server\n  Client's IP exposed to server\n\nVia proxy:\n  Client \u2500\u2500\u25ba Proxy \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Server\n  Server sees proxy's IP, not client's IP\n  Proxy can: inspect, filter, cache, transform, log requests\n```\n\nTwo completely different types exist, and they're often confused:\n- **Forward Proxy** \u2014 on behalf of the CLIENT (client-side)\n- **Reverse Proxy** \u2014 on behalf of the SERVER (server-side)\n\n---\n\n## Forward Proxy \u2014 On Behalf of Clients\n\n```\nPOSITION: Client side (between clients and the internet)\n\nHOW IT WORKS:\n  Client is configured to send all requests to the proxy.\n  Proxy makes the actual request to the internet.\n  Server sees proxy's IP, not client's IP.\n\n  Employee's PC \u2500\u2500\u25ba Forward Proxy \u2500\u2500\u25ba Internet (google.com, facebook.com)\n  Employee's PC \u2500\u2500\u25ba Forward Proxy \u2500\u2500\u25ba BLOCKED (social media)\n\nUSE CASES:\n\n1. CORPORATE INTERNET FILTER:\n   All employee traffic routed through proxy.\n   Proxy enforces: block adult sites, social media, known malware sites.\n   Log all internet activity for compliance.\n   Companies: Zscaler, Bluecoat, Squid proxy.\n\n2. CONTENT CACHING:\n   Many employees watch the same YouTube training video.\n   Without cache: 100 employees = 100 requests to YouTube = 100x bandwidth.\n   Proxy caches the video. 100 employees = 1 request to YouTube.\n   Saves bandwidth, speeds up repeated access.\n\n3. ANONYMISATION:\n   VPN and Tor are types of forward proxies.\n   Your ISP sees traffic going to proxy, not to the destination site.\n   Destination site sees proxy's IP, not yours.\n   Bypasses geo-restrictions.\n\n4. EGRESS CONTROL:\n   All outbound traffic from servers goes through proxy.\n   Audit log of every external API call.\n   Block unexpected destinations (DLP - Data Loss Prevention).\n```\n\n---\n\n## Reverse Proxy \u2014 On Behalf of Servers\n\n```\nPOSITION: Server side (between the internet and backend servers)\n\nHOW IT WORKS:\n  Client thinks it's talking to the destination server.\n  Actually talking to the reverse proxy.\n  Proxy forwards to backend server(s).\n\n  Browser \u2500\u2500\u25ba Reverse Proxy \u2500\u2500\u25ba App Server 1\n  (thinks it's         \u2502\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 App Server 2\n   talking to          \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 App Server 3\n   myapp.com)\n\nTHE CLIENT NEVER KNOWS the backend server exists.\nThe backend server's IP/port is hidden.\n\nUSE CASES:\n\n1. LOAD BALANCING:\n   Reverse proxy distributes requests across multiple backend servers.\n   Algorithms: round-robin, least connections, IP hash.\n   nginx: upstream { server backend1; server backend2; server backend3; }\n\n2. TLS TERMINATION:\n   HTTPS from browser -> Reverse proxy (decrypt TLS) -> HTTP to backends\n   Backend servers: don't need TLS certificates or TLS overhead.\n   Single cert at edge. Central cert management.\n\n3. CACHING:\n   Proxy caches backend responses.\n   GET /api/products -> cached for 60s -> 1000 requests = 1 backend call.\n   Varnish, nginx cache, Cloudflare Edge are reverse proxy caches.\n\n4. COMPRESSION:\n   Proxy compresses responses before sending to client.\n   Backend returns uncompressed JSON, proxy compresses with gzip/brotli.\n   50-70% bandwidth savings.\n\n5. SECURITY / RATE LIMITING:\n   Proxy applies rate limits before requests reach backend.\n   DDoS: proxy absorbs/blocks attack traffic before it hits app servers.\n   IP blocking, WAF rules at proxy level.\n   Backend servers never exposed to internet (only proxy's IP is public).\n\n6. CANARY DEPLOYMENTS:\n   5% of traffic -> new version (Canary)\n   95% of traffic -> old stable version\n   Monitor canary for errors before full rollout.\n   All handled at proxy routing level.\n```\n\n---\n\n## Nginx \u2014 The Most Common Reverse Proxy\n\n```nginx\n# nginx as reverse proxy with load balancing\n\nupstream backend_servers {\n    server 10.0.1.10:8080;\n    server 10.0.1.11:8080;\n    server 10.0.1.12:8080;\n    # least_conn;  # least-connections algorithm\n}\n\nserver {\n    listen 443 ssl;\n    server_name myapp.com;\n\n    ssl_certificate /etc/ssl/myapp.crt;   # TLS termination here\n    ssl_certificate_key /etc/ssl/myapp.key;\n\n    # Rate limiting zone\n    limit_req_zone $binary_remote_addr zone=api:10m rate=100r/m;\n\n    location /api/ {\n        limit_req zone=api;                # apply rate limit\n        proxy_pass http://backend_servers; # forward to backends\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;   # pass client IP\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    }\n\n    location /static/ {\n        root /var/www;                # serve static files directly\n        expires 1y;                   # cache-control header\n        add_header Cache-Control \"public, immutable\";\n    }\n}\n```\n\n---\n\n## Forward Proxy vs Reverse Proxy \u2014 Side by Side\n\n```\n+------------------+----------------------+----------------------+\n| Aspect           | Forward Proxy        | Reverse Proxy        |\n+------------------+----------------------+----------------------+\n| Position         | Client side          | Server side          |\n| Configured by    | Client/network admin | Server/DevOps        |\n| Client awareness | Client is configured | Client unaware       |\n|                  | to use it            | (thinks it's server) |\n| Server awareness | Server unaware       | Server unaware       |\n|                  | (sees proxy IP)      | (sees proxy, not client)|\n| Primary uses     | Content filter,      | Load balancing,      |\n|                  | caching, anonymity,  | TLS termination,     |\n|                  | access control       | caching, WAF         |\n| Examples         | Squid, Zscaler, VPN  | Nginx, HAProxy,      |\n|                  |                      | Cloudflare, AWS ALB  |\n+------------------+----------------------+----------------------+\n\nMEMORY TRICK:\n  Forward proxy: client's FRIEND (helps client reach internet)\n  Reverse proxy: server's FRIEND (helps server handle client requests)\n```\n\n---\n\n## Service Mesh \u2014 Modern Microservices Proxy\n\n```\nIn microservices, every service-to-service call can benefit from a proxy.\nService Mesh adds a sidecar proxy to every pod/container.\n\n  Service A \u2500\u2500\u25ba Sidecar A \u2500\u2500\u2500\u2500 [network] \u2500\u2500\u2500\u2500 Sidecar B \u2500\u2500\u25ba Service B\n\nSidecar handles:\n  mTLS (mutual TLS between services, zero-trust networking)\n  Retries (with exponential backoff)\n  Circuit breakers (stop calling downstream if it's failing)\n  Load balancing (between service instances)\n  Observability (metrics, traces for every service call)\n\nThe services themselves don't know about TLS, retries, or load balancing.\nThe mesh handles it transparently.\n\nExamples: Istio, Linkerd, Consul Connect, AWS App Mesh\n\nTRADE-OFF: added complexity, latency overhead of extra proxy hop.\nBest for: large microservices with 50+ services where cross-cutting\nconcerns (mTLS, observability, retries) are painful to implement everywhere.\n```\n\n---\n\n## Mind Map\n\n```\nPROXIES\n|\n+-- FORWARD PROXY (client-side)\n|   +-- Client configured to route through proxy\n|   +-- Server sees proxy IP not client\n|   +-- Uses: content filter, caching, VPN/anonymity, egress control\n|   +-- Examples: Squid, Zscaler, VPN\n|\n+-- REVERSE PROXY (server-side)\n|   +-- Client unaware (thinks it's talking to backend)\n|   +-- Uses: load balancing, TLS termination, caching, rate limiting\n|   +-- Canary deployments, WAF\n|   +-- Examples: Nginx, HAProxy, Cloudflare, AWS ALB\n|\n+-- SERVICE MESH\n    +-- Sidecar proxy per service\n    +-- mTLS, retries, circuit breakers, observability\n    +-- Istio, Linkerd\n```\n\n---\n\n## References\n\n### Videos\n- **Proxy vs Reverse Proxy Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=SqqrOspasag\n  - Visual animation of both types with real examples.\n- **Nginx Tutorial for Beginners** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=iInUBOVeBCc\n  - nginx as reverse proxy, load balancer, TLS termination.\n\n### Articles\n- **Nginx reverse proxy guide**: https://nginx.org/en/docs/http/ngx_http_proxy_module.html\n- **HAProxy documentation**: https://www.haproxy.com/documentation/\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Architecture** \u2014 Reverse proxy sits between clients and servers, providing load balancing, TLS termination, caching, and a single entry point for the service.\n\n**Cdn** \u2014 A CDN (Content Delivery Network) is a geographically distributed set of reverse proxies and caches; it serves static assets from the closest PoP to the user.\n\n**Comparison** \u2014 Forward proxy: client knows about it, used to anonymise outbound requests or bypass geo-restrictions. Reverse proxy: client is unaware, used to protect/scale backends.\n\n**Database** \u2014 Proxy databases (ProxySQL, RDS Proxy) route queries to the correct replica, pool connections, and gracefully handle failover without application changes.\n\n**Envoy** \u2014 Envoy is a high-performance, service-mesh proxy that runs as a sidecar; it handles retries, circuit breaking, observability, and mTLS between microservices.\n\n**Headers** \u2014 Reverse proxies forward the real client IP in `X-Forwarded-For`; backends must trust and read this header to log accurate IP addresses.\n\n**Tunnel** \u2014 An HTTP CONNECT tunnel asks the proxy to open a raw TCP connection to a host; used for HTTPS through an HTTP forward proxy.",
+  "guide": "# Proxies — Forward and Reverse\n\n## What Is a Proxy? Zero to Clear\n\nA proxy is a server that acts as an **intermediary** between a client and another server.\nThe client doesn't communicate directly with the destination — it talks to the proxy,\nand the proxy makes the request on the client's behalf.\n\n**Why use a proxy?**\n```\nDirect connection:\n  Client ──────────────────────────► Server\n  Client's IP exposed to server\n\nVia proxy:\n  Client ──► Proxy ──────────────► Server\n  Server sees proxy's IP, not client's IP\n  Proxy can: inspect, filter, cache, transform, log requests\n```\n\nTwo completely different types exist, and they're often confused:\n- **Forward Proxy** — on behalf of the CLIENT (client-side)\n- **Reverse Proxy** — on behalf of the SERVER (server-side)\n\n---\n\n## Forward Proxy — On Behalf of Clients\n\n```\nPOSITION: Client side (between clients and the internet)\n\nHOW IT WORKS:\n  Client is configured to send all requests to the proxy.\n  Proxy makes the actual request to the internet.\n  Server sees proxy's IP, not client's IP.\n\n  Employee's PC ──► Forward Proxy ──► Internet (google.com, facebook.com)\n  Employee's PC ──► Forward Proxy ──► BLOCKED (social media)\n\nUSE CASES:\n\n1. CORPORATE INTERNET FILTER:\n   All employee traffic routed through proxy.\n   Proxy enforces: block adult sites, social media, known malware sites.\n   Log all internet activity for compliance.\n   Companies: Zscaler, Bluecoat, Squid proxy.\n\n2. CONTENT CACHING:\n   Many employees watch the same YouTube training video.\n   Without cache: 100 employees = 100 requests to YouTube = 100x bandwidth.\n   Proxy caches the video. 100 employees = 1 request to YouTube.\n   Saves bandwidth, speeds up repeated access.\n\n3. ANONYMISATION:\n   VPN and Tor are types of forward proxies.\n   Your ISP sees traffic going to proxy, not to the destination site.\n   Destination site sees proxy's IP, not yours.\n   Bypasses geo-restrictions.\n\n4. EGRESS CONTROL:\n   All outbound traffic from servers goes through proxy.\n   Audit log of every external API call.\n   Block unexpected destinations (DLP - Data Loss Prevention).\n```\n\n---\n\n## Reverse Proxy — On Behalf of Servers\n\n```\nPOSITION: Server side (between the internet and backend servers)\n\nHOW IT WORKS:\n  Client thinks it's talking to the destination server.\n  Actually talking to the reverse proxy.\n  Proxy forwards to backend server(s).\n\n  Browser ──► Reverse Proxy ──► App Server 1\n  (thinks it's         │──────── App Server 2\n   talking to          └──────── App Server 3\n   myapp.com)\n\nTHE CLIENT NEVER KNOWS the backend server exists.\nThe backend server's IP/port is hidden.\n\nUSE CASES:\n\n1. LOAD BALANCING:\n   Reverse proxy distributes requests across multiple backend servers.\n   Algorithms: round-robin, least connections, IP hash.\n   nginx: upstream { server backend1; server backend2; server backend3; }\n\n2. TLS TERMINATION:\n   HTTPS from browser -> Reverse proxy (decrypt TLS) -> HTTP to backends\n   Backend servers: don't need TLS certificates or TLS overhead.\n   Single cert at edge. Central cert management.\n\n3. CACHING:\n   Proxy caches backend responses.\n   GET /api/products -> cached for 60s -> 1000 requests = 1 backend call.\n   Varnish, nginx cache, Cloudflare Edge are reverse proxy caches.\n\n4. COMPRESSION:\n   Proxy compresses responses before sending to client.\n   Backend returns uncompressed JSON, proxy compresses with gzip/brotli.\n   50-70% bandwidth savings.\n\n5. SECURITY / RATE LIMITING:\n   Proxy applies rate limits before requests reach backend.\n   DDoS: proxy absorbs/blocks attack traffic before it hits app servers.\n   IP blocking, WAF rules at proxy level.\n   Backend servers never exposed to internet (only proxy's IP is public).\n\n6. CANARY DEPLOYMENTS:\n   5% of traffic -> new version (Canary)\n   95% of traffic -> old stable version\n   Monitor canary for errors before full rollout.\n   All handled at proxy routing level.\n```\n\n---\n\n## Nginx — The Most Common Reverse Proxy\n\n```nginx\n# nginx as reverse proxy with load balancing\n\nupstream backend_servers {\n    server 10.0.1.10:8080;\n    server 10.0.1.11:8080;\n    server 10.0.1.12:8080;\n    # least_conn;  # least-connections algorithm\n}\n\nserver {\n    listen 443 ssl;\n    server_name myapp.com;\n\n    ssl_certificate /etc/ssl/myapp.crt;   # TLS termination here\n    ssl_certificate_key /etc/ssl/myapp.key;\n\n    # Rate limiting zone\n    limit_req_zone $binary_remote_addr zone=api:10m rate=100r/m;\n\n    location /api/ {\n        limit_req zone=api;                # apply rate limit\n        proxy_pass http://backend_servers; # forward to backends\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;   # pass client IP\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    }\n\n    location /static/ {\n        root /var/www;                # serve static files directly\n        expires 1y;                   # cache-control header\n        add_header Cache-Control \"public, immutable\";\n    }\n}\n```\n\n---\n\n## Forward Proxy vs Reverse Proxy — Side by Side\n\n```\n+------------------+----------------------+----------------------+\n| Aspect           | Forward Proxy        | Reverse Proxy        |\n+------------------+----------------------+----------------------+\n| Position         | Client side          | Server side          |\n| Configured by    | Client/network admin | Server/DevOps        |\n| Client awareness | Client is configured | Client unaware       |\n|                  | to use it            | (thinks it's server) |\n| Server awareness | Server unaware       | Server unaware       |\n|                  | (sees proxy IP)      | (sees proxy, not client)|\n| Primary uses     | Content filter,      | Load balancing,      |\n|                  | caching, anonymity,  | TLS termination,     |\n|                  | access control       | caching, WAF         |\n| Examples         | Squid, Zscaler, VPN  | Nginx, HAProxy,      |\n|                  |                      | Cloudflare, AWS ALB  |\n+------------------+----------------------+----------------------+\n\nMEMORY TRICK:\n  Forward proxy: client's FRIEND (helps client reach internet)\n  Reverse proxy: server's FRIEND (helps server handle client requests)\n```\n\n---\n\n## Service Mesh — Modern Microservices Proxy\n\n```\nIn microservices, every service-to-service call can benefit from a proxy.\nService Mesh adds a sidecar proxy to every pod/container.\n\n  Service A ──► Sidecar A ──── [network] ──── Sidecar B ──► Service B\n\nSidecar handles:\n  mTLS (mutual TLS between services, zero-trust networking)\n  Retries (with exponential backoff)\n  Circuit breakers (stop calling downstream if it's failing)\n  Load balancing (between service instances)\n  Observability (metrics, traces for every service call)\n\nThe services themselves don't know about TLS, retries, or load balancing.\nThe mesh handles it transparently.\n\nExamples: Istio, Linkerd, Consul Connect, AWS App Mesh\n\nTRADE-OFF: added complexity, latency overhead of extra proxy hop.\nBest for: large microservices with 50+ services where cross-cutting\nconcerns (mTLS, observability, retries) are painful to implement everywhere.\n```\n\n---\n\n## Mind Map\n\n```\nPROXIES\n|\n+-- FORWARD PROXY (client-side)\n|   +-- Client configured to route through proxy\n|   +-- Server sees proxy IP not client\n|   +-- Uses: content filter, caching, VPN/anonymity, egress control\n|   +-- Examples: Squid, Zscaler, VPN\n|\n+-- REVERSE PROXY (server-side)\n|   +-- Client unaware (thinks it's talking to backend)\n|   +-- Uses: load balancing, TLS termination, caching, rate limiting\n|   +-- Canary deployments, WAF\n|   +-- Examples: Nginx, HAProxy, Cloudflare, AWS ALB\n|\n+-- SERVICE MESH\n    +-- Sidecar proxy per service\n    +-- mTLS, retries, circuit breakers, observability\n    +-- Istio, Linkerd\n```\n\n---\n\n## References\n\n### Videos\n- **Proxy vs Reverse Proxy Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=SqqrOspasag\n  - Visual animation of both types with real examples.\n- **Nginx Tutorial for Beginners** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=iInUBOVeBCc\n  - nginx as reverse proxy, load balancer, TLS termination.\n\n### Articles\n- **Nginx reverse proxy guide**: https://nginx.org/en/docs/http/ngx_http_proxy_module.html\n- **HAProxy documentation**: https://www.haproxy.com/documentation/\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Architecture** — Reverse proxy sits between clients and servers, providing load balancing, TLS termination, caching, and a single entry point for the service.\n\n**Cdn** — A CDN (Content Delivery Network) is a geographically distributed set of reverse proxies and caches; it serves static assets from the closest PoP to the user.\n\n**Comparison** — Forward proxy: client knows about it, used to anonymise outbound requests or bypass geo-restrictions. Reverse proxy: client is unaware, used to protect/scale backends.\n\n**Database** — Proxy databases (ProxySQL, RDS Proxy) route queries to the correct replica, pool connections, and gracefully handle failover without application changes.\n\n**Envoy** — Envoy is a high-performance, service-mesh proxy that runs as a sidecar; it handles retries, circuit breaking, observability, and mTLS between microservices.\n\n**Headers** — Reverse proxies forward the real client IP in `X-Forwarded-For`; backends must trust and read this header to log accurate IP addresses.\n\n**Tunnel** — An HTTP CONNECT tunnel asks the proxy to open a raw TCP connection to a host; used for HTTPS through an HTTP forward proxy.",
   "questions": [
     {
       "id": "px-q1",
       "type": "mcq",
-      "prompt": "Forward proxy vs reverse proxy \u2014 where each sits in the architecture?",
+      "prompt": "Forward proxy vs reverse proxy — where each sits in the architecture?",
       "choices": [
         "Same location",
         "Forward: in front of CLIENTS (client knows about it). Reverse: in front of SERVERS (client is unaware, thinks it's talking to origin)",
@@ -20,7 +20,7 @@
         "Reverse is for UDP only"
       ],
       "answerIndex": 1,
-      "explanation": "Forward proxy represents the client to the internet (anonymity, filtering). Reverse proxy represents the server to the internet (load balancing, SSL, routing) \u2014 fundamental architectural difference.",
+      "explanation": "Forward proxy represents the client to the internet (anonymity, filtering). Reverse proxy represents the server to the internet (load balancing, SSL, routing) — fundamental architectural difference.",
       "tags": [
         "proxies",
         "architecture"
@@ -54,7 +54,7 @@
         "Clients connect with HTTP"
       ],
       "answerIndex": 1,
-      "explanation": "Centralized SSL termination: one certificate to renew, all traffic encrypted externally, backends handle HTTP. For stricter security, re-encrypt proxy\u2192backend (mTLS). Common in AWS ALB + ECS architectures.",
+      "explanation": "Centralized SSL termination: one certificate to renew, all traffic encrypted externally, backends handle HTTP. For stricter security, re-encrypt proxy→backend (mTLS). Common in AWS ALB + ECS architectures.",
       "tags": [
         "proxies",
         "SSL",
@@ -67,7 +67,7 @@
       "prompt": "What does a forward proxy do?",
       "choices": [
         "Routes traffic from servers to clients",
-        "Acts on behalf of CLIENTS \u2014 client routes requests through proxy, server sees proxy IP not client IP. Used for: content filtering, caching, VPN/anonymity",
+        "Acts on behalf of CLIENTS — client routes requests through proxy, server sees proxy IP not client IP. Used for: content filtering, caching, VPN/anonymity",
         "Balances load across servers",
         "Terminates TLS"
       ],
@@ -84,7 +84,7 @@
       "prompt": "What does a reverse proxy do?",
       "choices": [
         "Routes traffic back to clients",
-        "Acts on behalf of SERVERS \u2014 sits in front of backends, clients think they're talking directly to the destination. Used for: load balancing, TLS termination, caching",
+        "Acts on behalf of SERVERS — sits in front of backends, clients think they're talking directly to the destination. Used for: load balancing, TLS termination, caching",
         "Encrypts client requests",
         "DNS resolution"
       ],
@@ -119,7 +119,7 @@
       "prompt": "What is the X-Forwarded-For header and why is it needed with reverse proxies?",
       "choices": [
         "Security authentication header",
-        "Reverse proxy adds original client IP to this header \u2014 without it, backend servers see only proxy IP, losing the real client IP for logging/rate limiting",
+        "Reverse proxy adds original client IP to this header — without it, backend servers see only proxy IP, losing the real client IP for logging/rate limiting",
         "Cache control header",
         "Load balancer routing header"
       ],
@@ -172,7 +172,7 @@
       "prompt": "What role does Cloudflare play as a proxy?",
       "choices": [
         "DNS registrar only",
-        "Reverse proxy and CDN at scale \u2014 traffic to myapp.com hits Cloudflare edge first. Cloudflare: DDoS protection, WAF, TLS, caching, load balancing, performance optimization",
+        "Reverse proxy and CDN at scale — traffic to myapp.com hits Cloudflare edge first. Cloudflare: DDoS protection, WAF, TLS, caching, load balancing, performance optimization",
         "A forward proxy",
         "A VPN service"
       ],
@@ -189,7 +189,7 @@
       "type": "mcq",
       "prompt": "What is a service mesh sidecar proxy?",
       "choices": [
-        "A proxy running alongside the main process in each pod \u2014 handles mTLS, retries, circuit breaking, observability without modifying application code",
+        "A proxy running alongside the main process in each pod — handles mTLS, retries, circuit breaking, observability without modifying application code",
         "A proxy for database connections",
         "A hardware load balancer",
         "A database connection pool"
@@ -208,7 +208,7 @@
       "prompt": "What is a transparent proxy?",
       "choices": [
         "A proxy that is invisible to traffic",
-        "A proxy that intercepts network traffic WITHOUT requiring client configuration \u2014 network routes traffic through proxy automatically (common in ISPs and corporate networks)",
+        "A proxy that intercepts network traffic WITHOUT requiring client configuration — network routes traffic through proxy automatically (common in ISPs and corporate networks)",
         "A proxy with no caching",
         "A proxy that doesn't modify requests"
       ],
@@ -222,7 +222,7 @@
     {
       "id": "proxy-q13",
       "type": "mcq",
-      "prompt": "HAProxy vs Nginx \u2014 when to use each as a reverse proxy?",
+      "prompt": "HAProxy vs Nginx — when to use each as a reverse proxy?",
       "choices": [
         "Always use nginx",
         "HAProxy: Layer 4 (TCP) and Layer 7 load balancing, extreme performance, wire-speed. Nginx: HTTP reverse proxy, serving static files, SSL termination, flexible config. Both excellent for HTTP.",
@@ -243,7 +243,7 @@
       "prompt": "What does proxy caching do for API responses?",
       "choices": [
         "Caches client-side only",
-        "Reverse proxy stores API response for a TTL. Identical requests within TTL served from cache without hitting backend \u2014 1000 identical API calls = 1 backend call.",
+        "Reverse proxy stores API response for a TTL. Identical requests within TTL served from cache without hitting backend — 1000 identical API calls = 1 backend call.",
         "Caches database queries",
         "Proxy caching requires Redis"
       ],
@@ -288,7 +288,7 @@
         1,
         0
       ],
-      "explanation": "Client\u2192proxy (TLS termination + header injection)\u2192backend\u2192backend responds\u2192proxy returns to client.",
+      "explanation": "Client→proxy (TLS termination + header injection)→backend→backend responds→proxy returns to client.",
       "tags": [
         "architecture",
         "comparison"
@@ -389,6 +389,55 @@
       "tags": [
         "architecture",
         "headers"
+      ]
+    },
+    {
+      "id": "proxies-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between a forward proxy and a reverse proxy?",
+      "sampleAnswer": "A forward proxy sits between clients and the internet — clients configure it explicitly, and it makes requests on their behalf (hiding the client's IP, enabling filtering, or bypassing geo-restrictions). A reverse proxy sits in front of servers — clients don't know it exists; it handles incoming requests on behalf of backend servers (load balancing, TLS termination, caching, rate limiting). Examples: forward proxy = Squid; reverse proxy = Nginx, HAProxy, AWS ALB.",
+      "criteria": [
+        {
+          "id": "proxies-sa1-c1",
+          "concept": "forward proxy: between client and internet, client-configured, hides client",
+          "keywords": [
+            "forward proxy",
+            "client",
+            "hide",
+            "internet",
+            "bypass"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "proxies-sa1-c2",
+          "concept": "reverse proxy: in front of servers, transparent to client, protects servers",
+          "keywords": [
+            "reverse proxy",
+            "servers",
+            "transparent",
+            "Nginx",
+            "load balance"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "proxies-sa1-c3",
+          "concept": "forward hides the client; reverse hides the server",
+          "keywords": [
+            "hides client",
+            "hides server",
+            "distinction"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Forward proxy hides clients; reverse proxy hides servers.",
+      "tags": [
+        "proxies",
+        "forward",
+        "reverse"
       ]
     }
   ],
@@ -504,7 +553,7 @@
     "labs": [
       {
         "id": "find-proxy-config",
-        "title": "\ud83d\udd01 Lab 1 \u00b7 Forward vs reverse",
+        "title": "🔁 Lab 1 · Forward vs reverse",
         "description": "## Goal\nGrep both configs and pick out the directional clues.\n\n**Commands:** `grep`, `grep -r`",
         "setup": {
           "scratchDir": "/home/student/proxy-lab",
@@ -543,6 +592,112 @@
             "prompt": "Find the `http_port` of the forward proxy.",
             "expectCommand": "grep\\s+.*http_port.*forward\\.conf"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare Nginx reverse proxy vs HAProxy.",
+    "items": [
+      {
+        "id": "proxies-cc1",
+        "prompt": "Compare Nginx and HAProxy as reverse proxy/load balancer choices.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Nginx",
+          "content": "# Dual role: web server + reverse proxy\nupstream backend {\n  server app1:8080;\n  server app2:8080;\n}\nserver {\n  location / { proxy_pass http://backend; }\n}\n# Serves static files natively\n# SSL termination built-in\n# HTTP, HTTPS, WebSocket, TCP\n# Slower for pure L4 load balancing"
+        },
+        "dimensions": [
+          "static file serving",
+          "load balancing performance",
+          "use case"
+        ],
+        "expectedFindings": [
+          "Nginx is better when you need both static file serving AND reverse proxying",
+          "HAProxy is better for pure load balancing — faster raw throughput",
+          "Both support health checks, SSL, and session persistence",
+          "Cloud load balancers (AWS ALB/NLB) replace both for cloud deployments"
+        ],
+        "explanation": "Nginx when you also serve static content; HAProxy for pure, high-performance load balancing.",
+        "tags": [
+          "proxies",
+          "nginx",
+          "haproxy"
+        ],
+        "optionB": {
+          "label": "HAProxy",
+          "content": "# Pure load balancer / proxy\nfrontend http\n  bind *:80\n  default_backend webservers\nbackend webservers\n  balance roundrobin\n  server s1 app1:8080 check\n  server s2 app2:8080 check\n# Best-in-class L4/L7 load balancing\n# Excellent stats dashboard\n# No static file serving\n# Slightly faster raw throughput than Nginx"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate caching proxy vs non-caching proxy for API gateway.",
+    "items": [
+      {
+        "id": "proxies-sj1",
+        "prompt": "Your API gateway serves mostly idempotent GET requests for product data. Caching or non-caching proxy?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Non-caching (pure reverse proxy)",
+            "content": "# Pass-through — every request hits origin\nnginx: proxy_pass http://backend;\n# Fresh data every request\n# Backend must handle full traffic load\n# Simple — no cache invalidation logic"
+          },
+          {
+            "id": "b",
+            "label": "Caching proxy",
+            "content": "# Cache GET responses\nnginx: proxy_cache_path /cache keys_zone=api_cache:10m;\n  proxy_cache api_cache;\n  proxy_cache_valid 200 5m;\n# Cache hit: origin bypassed\n# Reduces backend load by 80-90%\n# Cache-Control headers control TTL\n# Need invalidation strategy for updated data"
+          }
+        ],
+        "criteria": [
+          "backend load reduction",
+          "data freshness",
+          "invalidation complexity"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "proxies-sj1-j1",
+            "concept": "caching GET responses reduces backend load by 80-90% for product data",
+            "keywords": [
+              "caching",
+              "reduce load",
+              "80%",
+              "GET",
+              "backend"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "proxies-sj1-j2",
+            "concept": "product data changes infrequently — 5-minute TTL is acceptable",
+            "keywords": [
+              "infrequently",
+              "TTL",
+              "acceptable",
+              "5 minutes"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "proxies-sj1-j3",
+            "concept": "cache invalidation needed when product data changes — use cache-busting or CDN purge",
+            "keywords": [
+              "invalidation",
+              "cache-busting",
+              "purge",
+              "CDN"
+            ],
+            "weight": 15
+          }
+        ],
+        "explanation": "Caching proxy is correct for mostly-static GET data — the load reduction justifies the invalidation complexity.",
+        "tags": [
+          "proxies",
+          "caching",
+          "CDN",
+          "load-reduction"
         ]
       }
     ]

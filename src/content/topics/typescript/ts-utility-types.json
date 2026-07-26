@@ -3,24 +3,24 @@
   "unit": 3,
   "order": 23,
   "title": "TypeScript Utility Types",
-  "summary": "Partial, Required, Readonly, Pick, Omit, Record, Exclude, Extract, ReturnType and NonNullable \u2014 the standard library of type transformations.",
+  "summary": "Partial, Required, Readonly, Pick, Omit, Record, Exclude, Extract, ReturnType and NonNullable — the standard library of type transformations.",
   "prereqs": [
     "ts-generics"
   ],
-  "guide": "# TypeScript Utility Types\n\nUtility types are **pre-built generic type transformers** in the TypeScript standard library. The mental model: they are functions at the type level. You pass a type in, you get a modified type out \u2014 without writing any runtime code.\n\n```\nValue-level function:          Type-level utility:\n\nfunction omit(obj, keys) {     type Omit<T, K> = ...\n  ...                            \u2191\n}                           TypeScript evaluates this\n                            at compile time, not runtime\nomit(user, ['password'])    Omit<User, 'password'>\n  \u2192 runtime object            \u2192 compile-time type\n```\n\n## Partial and Required\n\n```ts\ninterface User {\n  name: string;\n  age: number;\n  email: string;\n}\n\n// Partial<T> \u2014 makes every property optional\ntype UserDraft = Partial<User>;\n// { name?: string; age?: number; email?: string }\n\n// Use case: update/patch functions \u2014 you only need the changed fields\nfunction updateUser(id: string, changes: Partial<User>): void {\n  // 'changes' can have any subset of User fields\n}\n\n// Required<T> \u2014 makes every property required (removes ?)\ninterface Config { host?: string; port?: number; }\ntype FullConfig = Required<Config>;\n// { host: string; port: number } \u2014 no more optionals\n```\n\n## Readonly\n\n```ts\n// Readonly<T> \u2014 makes every property readonly\ntype ImmutableUser = Readonly<User>;\n// { readonly name: string; readonly age: number; readonly email: string }\n\nconst u: ImmutableUser = { name: 'Alice', age: 30, email: 'a@b.com' };\nu.name = 'Bob';  // \u2717 Error \u2014 cannot assign to readonly property\n\n// Commonly used with arrays:\ntype ReadonlyArr = ReadonlyArray<number>;\nconst arr: ReadonlyArr = [1, 2, 3];\narr.push(4);     // \u2717 Error \u2014 no mutating methods on ReadonlyArray\narr[0] = 99;     // \u2717 Error \u2014 index assignment disallowed\n```\n\n## Pick and Omit\n\n```ts\ninterface User {\n  id: string;\n  name: string;\n  email: string;\n  password: string;\n  createdAt: Date;\n}\n\n// Pick<T, K> \u2014 keep only the listed keys\ntype PublicUser = Pick<User, 'id' | 'name' | 'email'>;\n// { id: string; name: string; email: string }\n\n// Omit<T, K> \u2014 keep everything EXCEPT the listed keys\ntype SafeUser = Omit<User, 'password'>;\n// { id: string; name: string; email: string; createdAt: Date }\n\n// Mental model:\n// Pick = whitelist (say what you WANT)\n// Omit = blacklist (say what you DON'T WANT)\n```\n\n```\nPick vs Omit visual:\n\n  User = { id, name, email, password, createdAt }\n\n  Pick<User, 'id' | 'name'>       Omit<User, 'password'>\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510   \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502  id     \u2713  keep          \u2502   \u2502  id        \u2713  keep       \u2502\n  \u2502  name   \u2713  keep          \u2502   \u2502  name      \u2713  keep       \u2502\n  \u2502  email     discard       \u2502   \u2502  email     \u2713  keep       \u2502\n  \u2502  password  discard       \u2502   \u2502  password  \u2717  remove     \u2502\n  \u2502  createdAt discard       \u2502   \u2502  createdAt \u2713  keep       \u2502\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518   \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n```\n\n## Record\n\n```ts\n// Record<K, V> \u2014 create an object type mapping keys K to values V\ntype Status = 'idle' | 'loading' | 'success' | 'error';\ntype StatusConfig = Record<Status, { label: string; color: string }>;\n\nconst statusMap: StatusConfig = {\n  idle:    { label: 'Idle',    color: 'grey'   },\n  loading: { label: 'Loading', color: 'blue'   },\n  success: { label: 'Done',    color: 'green'  },\n  error:   { label: 'Failed',  color: 'red'    },\n  // TypeScript enforces ALL four keys are present\n};\n\n// Record with string keys:\ntype Cache = Record<string, unknown>;  // any string key \u2192 unknown value\n```\n\n## Exclude and Extract (union operators)\n\n```ts\ntype T = 'a' | 'b' | 'c' | 'd';\n\n// Exclude<T, U> \u2014 remove from T the members assignable to U\ntype WithoutAB = Exclude<T, 'a' | 'b'>;  // 'c' | 'd'\n\n// Extract<T, U> \u2014 keep ONLY the members assignable to U\ntype JustAB = Extract<T, 'a' | 'b'>;     // 'a' | 'b'\n\n// Practical use \u2014 filter a union by category:\ntype Event = MouseEvent | KeyboardEvent | FocusEvent;\ntype PointerEvents = Extract<Event, MouseEvent>;  // MouseEvent\n```\n\n## NonNullable\n\n```ts\n// NonNullable<T> \u2014 removes null and undefined from T\ntype MaybeString = string | null | undefined;\ntype DefiniteString = NonNullable<MaybeString>;  // string\n\n// Useful when you've already null-checked and want TypeScript to know:\nfunction process<T>(val: T | null): NonNullable<T> {\n  if (val === null) throw new Error();\n  return val as NonNullable<T>;  // safe after the guard\n}\n```\n\n## ReturnType and Parameters\n\n```ts\n// ReturnType<F> \u2014 extract what a function returns\nfunction getUser() {\n  return { id: '1', name: 'Alice', age: 30 };\n}\ntype UserReturnType = ReturnType<typeof getUser>;\n// { id: string; name: string; age: number }\n\n// Parameters<F> \u2014 extract the parameter types as a tuple\nfunction add(a: number, b: number): number { return a + b; }\ntype AddParams = Parameters<typeof add>;\n// [a: number, b: number]\n\n// These are vital for typing wrappers without re-declaring signatures:\nfunction logged<T extends (...args: any[]) => any>(\n  fn: T\n): (...args: Parameters<T>) => ReturnType<T> {\n  return (...args) => {\n    console.log('calling with', args);\n    return fn(...args);\n  };\n}\n```\n\n## Utility Types Cheatsheet\n\n```\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502 Utility Type       \u2502 What it does                      \u2502\n\u251c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2524\n\u2502 Partial<T>         \u2502 All props optional                \u2502\n\u2502 Required<T>        \u2502 All props required                \u2502\n\u2502 Readonly<T>        \u2502 All props readonly                \u2502\n\u2502 Pick<T, K>         \u2502 Keep only keys K                  \u2502\n\u2502 Omit<T, K>         \u2502 Remove keys K                     \u2502\n\u2502 Record<K, V>       \u2502 Object with keys K, values V      \u2502\n\u2502 Exclude<T, U>      \u2502 Remove union members in U         \u2502\n\u2502 Extract<T, U>      \u2502 Keep union members in U           \u2502\n\u2502 NonNullable<T>     \u2502 Remove null and undefined         \u2502\n\u2502 ReturnType<F>      \u2502 Return type of function F         \u2502\n\u2502 Parameters<F>      \u2502 Params of function F as tuple     \u2502\n\u2502 InstanceType<C>    \u2502 Instance type of class C          \u2502\n\u2502 Awaited<T>         \u2502 Unwrap Promise<T> recursively     \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n```\n\n## Common Pitfalls\n- `Partial<T>` is shallow \u2014 nested object props remain required. Use a recursive DeepPartial for truly optional deep objects\n- `Readonly<T>` is also shallow \u2014 nested arrays can still be mutated\n- `Pick` and `Omit` don't work on union types the way you'd expect \u2014 use `Extract`/`Exclude` for unions\n- `ReturnType<typeof fn>` requires `typeof` \u2014 `ReturnType<fn>` is an error (fn is a value, not a type)\n- `Record<string, T>` makes TypeScript believe every string key exists \u2014 use `Record<string, T | undefined>` or an index signature with undefined to be honest\n\n## Connections\n- **ts-generics** \u2014 all utility types are generic; understanding generics is prerequisite\n- **ts-advanced-types** \u2014 utility types are implemented as mapped types and conditional types\n- **ts-interfaces-types** \u2014 Pick/Omit operate on interface shapes\n- **react-hooks** \u2014 Partial<State> is the classic pattern for setState with partial updates\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Async** \u2014 `Awaited<T>` recursively unwraps Promise types: `Awaited<Promise<string>>` \u2192 `string`; essential for typing the resolved value of async functions.\n\n**Comparison** \u2014 Comparison: `Partial<T>` makes all props optional; `Required<T>` removes optional; `Pick<T, K>` keeps named keys; `Omit<T, K>` drops them.\n\n**Indexed Access** \u2014 Indexed access type: `T[K]` extracts the type of property K from T; `Person['age']` returns `number`; `Person[keyof Person]` returns the union of all value types.\n\n**Patterns** \u2014 Common patterns: `ReturnType<typeof fn>` captures a function's return type; `Parameters<typeof fn>` captures its parameter tuple; `InstanceType<typeof Cls>` captures class instance type.\n\n**Tuples** \u2014 Variadic tuple type: `type Concat<T extends unknown[], U extends unknown[]> = [...T, ...U]`; enables type-safe argument forwarding and pipeline composition.",
+  "guide": "# TypeScript Utility Types\n\nUtility types are **pre-built generic type transformers** in the TypeScript standard library. The mental model: they are functions at the type level. You pass a type in, you get a modified type out — without writing any runtime code.\n\n```\nValue-level function:          Type-level utility:\n\nfunction omit(obj, keys) {     type Omit<T, K> = ...\n  ...                            ↑\n}                           TypeScript evaluates this\n                            at compile time, not runtime\nomit(user, ['password'])    Omit<User, 'password'>\n  → runtime object            → compile-time type\n```\n\n## Partial and Required\n\n```ts\ninterface User {\n  name: string;\n  age: number;\n  email: string;\n}\n\n// Partial<T> — makes every property optional\ntype UserDraft = Partial<User>;\n// { name?: string; age?: number; email?: string }\n\n// Use case: update/patch functions — you only need the changed fields\nfunction updateUser(id: string, changes: Partial<User>): void {\n  // 'changes' can have any subset of User fields\n}\n\n// Required<T> — makes every property required (removes ?)\ninterface Config { host?: string; port?: number; }\ntype FullConfig = Required<Config>;\n// { host: string; port: number } — no more optionals\n```\n\n## Readonly\n\n```ts\n// Readonly<T> — makes every property readonly\ntype ImmutableUser = Readonly<User>;\n// { readonly name: string; readonly age: number; readonly email: string }\n\nconst u: ImmutableUser = { name: 'Alice', age: 30, email: 'a@b.com' };\nu.name = 'Bob';  // ✗ Error — cannot assign to readonly property\n\n// Commonly used with arrays:\ntype ReadonlyArr = ReadonlyArray<number>;\nconst arr: ReadonlyArr = [1, 2, 3];\narr.push(4);     // ✗ Error — no mutating methods on ReadonlyArray\narr[0] = 99;     // ✗ Error — index assignment disallowed\n```\n\n## Pick and Omit\n\n```ts\ninterface User {\n  id: string;\n  name: string;\n  email: string;\n  password: string;\n  createdAt: Date;\n}\n\n// Pick<T, K> — keep only the listed keys\ntype PublicUser = Pick<User, 'id' | 'name' | 'email'>;\n// { id: string; name: string; email: string }\n\n// Omit<T, K> — keep everything EXCEPT the listed keys\ntype SafeUser = Omit<User, 'password'>;\n// { id: string; name: string; email: string; createdAt: Date }\n\n// Mental model:\n// Pick = whitelist (say what you WANT)\n// Omit = blacklist (say what you DON'T WANT)\n```\n\n```\nPick vs Omit visual:\n\n  User = { id, name, email, password, createdAt }\n\n  Pick<User, 'id' | 'name'>       Omit<User, 'password'>\n  ┌──────────────────────────┐   ┌──────────────────────────┐\n  │  id     ✓  keep          │   │  id        ✓  keep       │\n  │  name   ✓  keep          │   │  name      ✓  keep       │\n  │  email     discard       │   │  email     ✓  keep       │\n  │  password  discard       │   │  password  ✗  remove     │\n  │  createdAt discard       │   │  createdAt ✓  keep       │\n  └──────────────────────────┘   └──────────────────────────┘\n```\n\n## Record\n\n```ts\n// Record<K, V> — create an object type mapping keys K to values V\ntype Status = 'idle' | 'loading' | 'success' | 'error';\ntype StatusConfig = Record<Status, { label: string; color: string }>;\n\nconst statusMap: StatusConfig = {\n  idle:    { label: 'Idle',    color: 'grey'   },\n  loading: { label: 'Loading', color: 'blue'   },\n  success: { label: 'Done',    color: 'green'  },\n  error:   { label: 'Failed',  color: 'red'    },\n  // TypeScript enforces ALL four keys are present\n};\n\n// Record with string keys:\ntype Cache = Record<string, unknown>;  // any string key → unknown value\n```\n\n## Exclude and Extract (union operators)\n\n```ts\ntype T = 'a' | 'b' | 'c' | 'd';\n\n// Exclude<T, U> — remove from T the members assignable to U\ntype WithoutAB = Exclude<T, 'a' | 'b'>;  // 'c' | 'd'\n\n// Extract<T, U> — keep ONLY the members assignable to U\ntype JustAB = Extract<T, 'a' | 'b'>;     // 'a' | 'b'\n\n// Practical use — filter a union by category:\ntype Event = MouseEvent | KeyboardEvent | FocusEvent;\ntype PointerEvents = Extract<Event, MouseEvent>;  // MouseEvent\n```\n\n## NonNullable\n\n```ts\n// NonNullable<T> — removes null and undefined from T\ntype MaybeString = string | null | undefined;\ntype DefiniteString = NonNullable<MaybeString>;  // string\n\n// Useful when you've already null-checked and want TypeScript to know:\nfunction process<T>(val: T | null): NonNullable<T> {\n  if (val === null) throw new Error();\n  return val as NonNullable<T>;  // safe after the guard\n}\n```\n\n## ReturnType and Parameters\n\n```ts\n// ReturnType<F> — extract what a function returns\nfunction getUser() {\n  return { id: '1', name: 'Alice', age: 30 };\n}\ntype UserReturnType = ReturnType<typeof getUser>;\n// { id: string; name: string; age: number }\n\n// Parameters<F> — extract the parameter types as a tuple\nfunction add(a: number, b: number): number { return a + b; }\ntype AddParams = Parameters<typeof add>;\n// [a: number, b: number]\n\n// These are vital for typing wrappers without re-declaring signatures:\nfunction logged<T extends (...args: any[]) => any>(\n  fn: T\n): (...args: Parameters<T>) => ReturnType<T> {\n  return (...args) => {\n    console.log('calling with', args);\n    return fn(...args);\n  };\n}\n```\n\n## Utility Types Cheatsheet\n\n```\n┌────────────────────────────────────────────────────────┐\n│ Utility Type       │ What it does                      │\n├────────────────────┼───────────────────────────────────┤\n│ Partial<T>         │ All props optional                │\n│ Required<T>        │ All props required                │\n│ Readonly<T>        │ All props readonly                │\n│ Pick<T, K>         │ Keep only keys K                  │\n│ Omit<T, K>         │ Remove keys K                     │\n│ Record<K, V>       │ Object with keys K, values V      │\n│ Exclude<T, U>      │ Remove union members in U         │\n│ Extract<T, U>      │ Keep union members in U           │\n│ NonNullable<T>     │ Remove null and undefined         │\n│ ReturnType<F>      │ Return type of function F         │\n│ Parameters<F>      │ Params of function F as tuple     │\n│ InstanceType<C>    │ Instance type of class C          │\n│ Awaited<T>         │ Unwrap Promise<T> recursively     │\n└────────────────────────────────────────────────────────┘\n```\n\n## Common Pitfalls\n- `Partial<T>` is shallow — nested object props remain required. Use a recursive DeepPartial for truly optional deep objects\n- `Readonly<T>` is also shallow — nested arrays can still be mutated\n- `Pick` and `Omit` don't work on union types the way you'd expect — use `Extract`/`Exclude` for unions\n- `ReturnType<typeof fn>` requires `typeof` — `ReturnType<fn>` is an error (fn is a value, not a type)\n- `Record<string, T>` makes TypeScript believe every string key exists — use `Record<string, T | undefined>` or an index signature with undefined to be honest\n\n## Connections\n- **ts-generics** — all utility types are generic; understanding generics is prerequisite\n- **ts-advanced-types** — utility types are implemented as mapped types and conditional types\n- **ts-interfaces-types** — Pick/Omit operate on interface shapes\n- **react-hooks** — Partial<State> is the classic pattern for setState with partial updates\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Async** — `Awaited<T>` recursively unwraps Promise types: `Awaited<Promise<string>>` → `string`; essential for typing the resolved value of async functions.\n\n**Comparison** — Comparison: `Partial<T>` makes all props optional; `Required<T>` removes optional; `Pick<T, K>` keeps named keys; `Omit<T, K>` drops them.\n\n**Indexed Access** — Indexed access type: `T[K]` extracts the type of property K from T; `Person['age']` returns `number`; `Person[keyof Person]` returns the union of all value types.\n\n**Patterns** — Common patterns: `ReturnType<typeof fn>` captures a function's return type; `Parameters<typeof fn>` captures its parameter tuple; `InstanceType<typeof Cls>` captures class instance type.\n\n**Tuples** — Variadic tuple type: `type Concat<T extends unknown[], U extends unknown[]> = [...T, ...U]`; enables type-safe argument forwarding and pipeline composition.",
   "questions": [
     {
       "id": "tsut-q1",
       "type": "mcq",
       "prompt": "What does `Partial<User>` produce if `User = { name: string; age: number }`?",
       "choices": [
-        "{ name: string; age: number }  \u2014 unchanged",
-        "{ name?: string; age?: number }  \u2014 all properties optional",
+        "{ name: string; age: number }  — unchanged",
+        "{ name?: string; age?: number }  — all properties optional",
         "{ name: string | undefined; age: number | undefined }",
         "Partial is not a valid TypeScript type"
       ],
       "answerIndex": 1,
-      "explanation": "`Partial<T>` adds `?` to every property \u2014 making them optional. This is not the same as `| undefined`, though `?` does include undefined in practice. The key difference: `?` means the key can be absent entirely.",
+      "explanation": "`Partial<T>` adds `?` to every property — making them optional. This is not the same as `| undefined`, though `?` does include undefined in practice. The key difference: `?` means the key can be absent entirely.",
       "tags": [
         "partial",
         "utility-types"
@@ -32,7 +32,7 @@
       "prompt": "Why is `Partial<T>` commonly used for update/patch function parameters?",
       "choices": [
         "Because you can't pass a full object to a function",
-        "Because a patch only contains the fields that changed \u2014 you shouldn't need to provide every field",
+        "Because a patch only contains the fields that changed — you shouldn't need to provide every field",
         "Partial is faster at runtime",
         "TypeScript requires Partial for any function that mutates"
       ],
@@ -50,13 +50,13 @@
       "prompt": "Does this compile?",
       "code": "type ImmUser = Readonly<{ name: string; scores: number[] }>;\nconst u: ImmUser = { name: 'Alice', scores: [1, 2, 3] };\nu.scores.push(4);",
       "choices": [
-        "Error \u2014 Readonly prevents all mutation",
-        "Compiles \u2014 Readonly is shallow; it prevents reassigning scores but not mutating the array",
-        "Error \u2014 you cannot call push on Readonly arrays",
+        "Error — Readonly prevents all mutation",
+        "Compiles — Readonly is shallow; it prevents reassigning scores but not mutating the array",
+        "Error — you cannot call push on Readonly arrays",
         "Compiles and has no effect"
       ],
       "answerIndex": 1,
-      "explanation": "`Readonly<T>` is shallow. `u.scores = []` is an error (reassignment blocked). But `u.scores.push(4)` mutates the existing array through its reference \u2014 Readonly doesn't protect nested objects. Use `ReadonlyArray<number>` for the array itself.",
+      "explanation": "`Readonly<T>` is shallow. `u.scores = []` is an error (reassignment blocked). But `u.scores.push(4)` mutates the existing array through its reference — Readonly doesn't protect nested objects. Use `ReadonlyArray<number>` for the array itself.",
       "tags": [
         "readonly",
         "utility-types",
@@ -71,7 +71,7 @@
         "{ id: string; name: string; email: string; password: string }",
         "{ name: string; email: string }",
         "{ id: string; password: string }",
-        "Error \u2014 cannot Pick more than one key"
+        "Error — cannot Pick more than one key"
       ],
       "answerIndex": 1,
       "explanation": "Pick keeps only the listed keys. `'name' | 'email'` means only those two survive. All other properties (`id`, `password`) are dropped from the resulting type.",
@@ -88,7 +88,7 @@
         "Omit is faster",
         "Omit specifies what to REMOVE (blacklist), Pick specifies what to KEEP (whitelist)",
         "Omit only works with single keys",
-        "They are identical \u2014 just different names"
+        "They are identical — just different names"
       ],
       "answerIndex": 1,
       "explanation": "Pick = whitelist: list what you want. Omit = blacklist: list what you don't want. With many fields, Omit can be cleaner when you just want to hide one field (like password). Pick is cleaner when you want only a few of many fields.",
@@ -104,13 +104,13 @@
       "prompt": "What type is `statusMap` forced to contain?",
       "code": "type Status = 'idle' | 'loading' | 'error';\ntype Config = Record<Status, string>;\nconst statusMap: Config = { idle: 'grey', loading: 'blue' };",
       "choices": [
-        "Compiles \u2014 partial records are fine",
-        "Error \u2014 'error' key is missing; Record requires all keys in the union",
-        "Compiles \u2014 Config is just Record<string, string>",
-        "Error \u2014 Status cannot be used as a Record key"
+        "Compiles — partial records are fine",
+        "Error — 'error' key is missing; Record requires all keys in the union",
+        "Compiles — Config is just Record<string, string>",
+        "Error — Status cannot be used as a Record key"
       ],
       "answerIndex": 1,
-      "explanation": "`Record<Status, string>` creates `{ idle: string; loading: string; error: string }`. All three keys are required. Missing `error` is a compile error. This is Record's superpower \u2014 it enforces at compile time that every case is handled.",
+      "explanation": "`Record<Status, string>` creates `{ idle: string; loading: string; error: string }`. All three keys are required. Missing `error` is a compile error. This is Record's superpower — it enforces at compile time that every case is handled.",
       "tags": [
         "record",
         "utility-types"
@@ -164,7 +164,7 @@
         "never"
       ],
       "answerIndex": 2,
-      "explanation": "`NonNullable<T>` removes `null` and `undefined` from T. `MaybeString = string | null | undefined` \u2192 after NonNullable: `string`.",
+      "explanation": "`NonNullable<T>` removes `null` and `undefined` from T. `MaybeString = string | null | undefined` → after NonNullable: `string`.",
       "tags": [
         "nonnullable",
         "utility-types"
@@ -199,7 +199,7 @@
         "Parameters<add> would be correct; typeof is wrong"
       ],
       "answerIndex": 1,
-      "explanation": "`Parameters<F>` extracts parameter types as a labeled tuple. `add(a: number, b: number)` \u2192 `[a: number, b: number]`. This is a tuple, not an array \u2014 order and count are fixed.",
+      "explanation": "`Parameters<F>` extracts parameter types as a labeled tuple. `add(a: number, b: number)` → `[a: number, b: number]`. This is a tuple, not an array — order and count are fixed.",
       "tags": [
         "parameters",
         "utility-types",
@@ -221,7 +221,7 @@
         1,
         3
       ],
-      "explanation": "`Exclude`, `Extract`, and `NonNullable` all filter union type members. `Partial` transforms object shape properties \u2014 it doesn't make sense on a union.",
+      "explanation": "`Exclude`, `Extract`, and `NonNullable` all filter union type members. `Partial` transforms object shape properties — it doesn't make sense on a union.",
       "tags": [
         "utility-types",
         "union",
@@ -234,12 +234,12 @@
       "prompt": "A colleague writes `Record<string, User>` for a user cache. What hidden assumption does this make?",
       "choices": [
         "All users have the same id",
-        "Every possible string key maps to a full User \u2014 accessing any key appears valid to TypeScript, even if it doesn't exist",
+        "Every possible string key maps to a full User — accessing any key appears valid to TypeScript, even if it doesn't exist",
         "The cache is immutable",
         "Users are sorted alphabetically"
       ],
       "answerIndex": 1,
-      "explanation": "`Record<string, User>` tells TypeScript every string key exists and has type `User`. No `undefined` in the value type. Accessing `cache['nonexistent']` returns `User` to TypeScript \u2014 but `undefined` at runtime. Fix: `Record<string, User | undefined>` or enable `noUncheckedIndexedAccess`.",
+      "explanation": "`Record<string, User>` tells TypeScript every string key exists and has type `User`. No `undefined` in the value type. Accessing `cache['nonexistent']` returns `User` to TypeScript — but `undefined` at runtime. Fix: `Record<string, User | undefined>` or enable `noUncheckedIndexedAccess`.",
       "tags": [
         "record",
         "utility-types",
@@ -257,7 +257,7 @@
         "unknown"
       ],
       "answerIndex": 2,
-      "explanation": "`Awaited<T>` recursively unwraps nested Promises. `Awaited<Promise<Promise<string>>>` \u2192 `Awaited<Promise<string>>` \u2192 `string`. This is how TypeScript infers the resolved value of chained or nested async operations.",
+      "explanation": "`Awaited<T>` recursively unwraps nested Promises. `Awaited<Promise<Promise<string>>>` → `Awaited<Promise<string>>` → `string`. This is how TypeScript infers the resolved value of chained or nested async operations.",
       "tags": [
         "awaited",
         "utility-types",
@@ -273,10 +273,10 @@
         "[sql: string]",
         "[host: string, port: number]",
         "(host: string, port: number) => void",
-        "Error \u2014 Parameters requires typeof"
+        "Error — Parameters requires typeof"
       ],
       "answerIndex": 1,
-      "explanation": "`DB['connect']` is an indexed access type \u2014 it gets the type of the `connect` property, which is `(host: string, port: number) => void`. `Parameters` of that function type is `[host: string, port: number]`.",
+      "explanation": "`DB['connect']` is an indexed access type — it gets the type of the `connect` property, which is `(host: string, port: number) => void`. `Parameters` of that function type is `[host: string, port: number]`.",
       "tags": [
         "parameters",
         "indexed-access",
@@ -290,7 +290,7 @@
       "choices": [
         "TypeScript doesn't support recursive types",
         "Partial<T> is always deep",
-        "The standard Partial<T> is intentionally shallow \u2014 deep versions require custom recursive type aliases",
+        "The standard Partial<T> is intentionally shallow — deep versions require custom recursive type aliases",
         "DeepPartial is in TypeScript 6"
       ],
       "answerIndex": 2,
@@ -308,12 +308,12 @@
       "prompt": "Which utility type would you use to model all the possible state keys for a status reducer (where the same enum drives both the type and the config)?",
       "choices": [
         "Partial<Status>",
-        "Record<Status, StateConfig> \u2014 enforces every status has a config entry",
+        "Record<Status, StateConfig> — enforces every status has a config entry",
         "Pick<Status, 'idle'>",
         "Exclude<Status, never>"
       ],
       "answerIndex": 1,
-      "explanation": "`Record<Status, StateConfig>` creates an object type where each member of the Status union is a required key. TypeScript flags missing cases at compile time \u2014 if you add a new status and forget its config, it's an immediate error.",
+      "explanation": "`Record<Status, StateConfig>` creates an object type where each member of the Status union is a required key. TypeScript flags missing cases at compile time — if you add a new status and forget its config, it's an immediate error.",
       "tags": [
         "record",
         "utility-types",
@@ -335,7 +335,7 @@
         1,
         3
       ],
-      "explanation": "`ReturnType<F>`, `Parameters<F>`, and `InstanceType<C>` take type arguments. `fn` is a value \u2014 you need `typeof fn` to get its type. `Partial` takes an object type, not a function type.",
+      "explanation": "`ReturnType<F>`, `Parameters<F>`, and `InstanceType<C>` take type arguments. `fn` is a value — you need `typeof fn` to get its type. `Partial` takes an object type, not a function type.",
       "tags": [
         "returntype",
         "parameters",
@@ -355,7 +355,7 @@
         "Partial<User>"
       ],
       "answerIndex": 0,
-      "explanation": "`Omit<User, 'password' | 'createdAt'>` removes both `password` and `createdAt`. What remains is `{ id: string; name: string }`. This is the canonical 'safe for serialization' pattern \u2014 strip sensitive fields before sending to the client.",
+      "explanation": "`Omit<User, 'password' | 'createdAt'>` removes both `password` and `createdAt`. What remains is `{ id: string; name: string }`. This is the canonical 'safe for serialization' pattern — strip sensitive fields before sending to the client.",
       "tags": [
         "omit",
         "utility-types"
@@ -372,12 +372,62 @@
         "TypeScript cannot type wrappers generically"
       ],
       "answerIndex": 1,
-      "explanation": "`(...args: Parameters<typeof fn>) => ReturnType<typeof fn>` creates a perfectly matching wrapper signature. If `fn` is updated, the wrapper's type updates automatically \u2014 no manual sync needed. This is the standard pattern for decorators, logging wrappers, and memoization.",
+      "explanation": "`(...args: Parameters<typeof fn>) => ReturnType<typeof fn>` creates a perfectly matching wrapper signature. If `fn` is updated, the wrapper's type updates automatically — no manual sync needed. This is the standard pattern for decorators, logging wrappers, and memoization.",
       "tags": [
         "parameters",
         "returntype",
         "utility-types",
         "patterns"
+      ]
+    },
+    {
+      "id": "ts-utility-types-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain when to use Partial, Required, and Pick from TypeScript's utility types.",
+      "sampleAnswer": "Partial<T> makes all properties of T optional — used for update operations where only some fields are provided. Required<T> makes all properties required (removes optionality) — used to enforce that all fields are populated. Pick<T, K> creates a new type with only the specified subset of keys from T — used for DTOs, API responses, or when you only need part of a large type.",
+      "criteria": [
+        {
+          "id": "ts-utility-types-sa1-c1",
+          "concept": "Partial makes all properties optional — useful for patch/update operations",
+          "keywords": [
+            "Partial",
+            "optional",
+            "update",
+            "patch"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "ts-utility-types-sa1-c2",
+          "concept": "Required makes all properties required — removes all ?",
+          "keywords": [
+            "Required",
+            "required",
+            "optional",
+            "remove"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "ts-utility-types-sa1-c3",
+          "concept": "Pick selects a subset of keys — useful for DTOs and projection",
+          "keywords": [
+            "Pick",
+            "subset",
+            "keys",
+            "DTO",
+            "projection"
+          ],
+          "weight": 35
+        }
+      ],
+      "minWords": 15,
+      "explanation": "These utility types enable safe type transformations without redefining interfaces.",
+      "tags": [
+        "typescript",
+        "utility-types",
+        "Partial",
+        "Pick"
       ]
     }
   ],
@@ -385,7 +435,7 @@
     {
       "id": "tsut-fc1",
       "front": "Partial<T>",
-      "back": "Makes ALL properties optional. Shallow only \u2014 nested objects stay required. Use for update/patch function params where caller provides only changed fields.",
+      "back": "Makes ALL properties optional. Shallow only — nested objects stay required. Use for update/patch function params where caller provides only changed fields.",
       "tags": [
         "utility-types",
         "partial"
@@ -404,7 +454,7 @@
     {
       "id": "tsut-fc3",
       "front": "Record<K, V>",
-      "back": "Creates `{ [key in K]: V }`. Enforces ALL keys in K are present. Use for exhaustive mappings like `Record<Status, Config>` \u2014 adding a new Status causes a compile error.",
+      "back": "Creates `{ [key in K]: V }`. Enforces ALL keys in K are present. Use for exhaustive mappings like `Record<Status, Config>` — adding a new Status causes a compile error.",
       "tags": [
         "utility-types",
         "record"
@@ -423,7 +473,7 @@
     {
       "id": "tsut-fc5",
       "front": "ReturnType<typeof fn>",
-      "back": "Extracts the return type of a function. Requires `typeof fn` (value \u2192 type). Use in wrappers to avoid manually syncing return type declarations.",
+      "back": "Extracts the return type of a function. Requires `typeof fn` (value → type). Use in wrappers to avoid manually syncing return type declarations.",
       "tags": [
         "utility-types",
         "returntype"
@@ -431,7 +481,7 @@
     },
     {
       "id": "tsut-fc6",
-      "front": "Readonly<T> \u2014 what it doesn't protect",
+      "front": "Readonly<T> — what it doesn't protect",
       "back": "Shallow immutability only. `Readonly<{ arr: number[] }>` prevents re-assigning `arr`, but NOT `arr.push()`. Use `ReadonlyArray<number>` for array contents.",
       "tags": [
         "utility-types",
@@ -460,7 +510,7 @@
     }
   ],
   "project": {
-    "brief": "You are building a user API with a `User` interface: `{ id: string; name: string; email: string; password: string; createdAt: Date; role: 'admin' | 'user' | 'guest' }`. Design the TypeScript types for four API operations using only utility types (no inline object types): 1) GET /users/:id \u2014 returns a user safe for the client (no password). 2) POST /users \u2014 accepts all fields except id and createdAt (those are server-generated). 3) PATCH /users/:id \u2014 accepts any subset of fields except id and createdAt. 4) A role-config map where each role must have a `{ label: string; permissions: string[] }` entry \u2014 adding a new role must be a compile error if this map isn't updated. For each, write the type alias and the utility type expression that creates it.",
+    "brief": "You are building a user API with a `User` interface: `{ id: string; name: string; email: string; password: string; createdAt: Date; role: 'admin' | 'user' | 'guest' }`. Design the TypeScript types for four API operations using only utility types (no inline object types): 1) GET /users/:id — returns a user safe for the client (no password). 2) POST /users — accepts all fields except id and createdAt (those are server-generated). 3) PATCH /users/:id — accepts any subset of fields except id and createdAt. 4) A role-config map where each role must have a `{ label: string; permissions: string[] }` entry — adding a new role must be a compile error if this map isn't updated. For each, write the type alias and the utility type expression that creates it.",
     "checklist": [
       {
         "id": "c1",
@@ -474,7 +524,7 @@
       },
       {
         "id": "c3",
-        "text": "PATCH body: Partial<Omit<User, 'id' | 'createdAt'>> \u2014 nested utility types",
+        "text": "PATCH body: Partial<Omit<User, 'id' | 'createdAt'>> — nested utility types",
         "weight": 1
       },
       {
@@ -490,9 +540,9 @@
     ],
     "hints": [
       "GET: Omit<User, 'password'> removes the password. The id and timestamps are safe to expose.",
-      "POST: server generates id and createdAt \u2014 Omit<User, 'id' | 'createdAt'>.",
-      "PATCH: combine Omit and Partial \u2014 Partial<Omit<User, 'id' | 'createdAt'>>.",
-      "Record key: `User['role']` is an indexed access type that extracts `'admin' | 'user' | 'guest'` \u2014 so adding 'moderator' to the role union immediately flags the Record as incomplete."
+      "POST: server generates id and createdAt — Omit<User, 'id' | 'createdAt'>.",
+      "PATCH: combine Omit and Partial — Partial<Omit<User, 'id' | 'createdAt'>>.",
+      "Record key: `User['role']` is an indexed access type that extracts `'admin' | 'user' | 'guest'` — so adding 'moderator' to the role union immediately flags the Record as incomplete."
     ]
   },
   "practice": {
@@ -500,7 +550,7 @@
     "labs": [
       {
         "id": "find-utility",
-        "title": "\ud83d\udee0 Lab 1 \u00b7 Find utility-type usages",
+        "title": "🛠 Lab 1 · Find utility-type usages",
         "description": "## Goal\nGrep every utility type in `user.ts`.\n\n**Commands:** `grep`, `grep -c`",
         "setup": {
           "scratchDir": "/home/student/ts-util",
@@ -546,7 +596,7 @@
       },
       {
         "id": "add-readonly",
-        "title": "\ud83d\udd12 Lab 2 \u00b7 Add a `Readonly<User>` alias",
+        "title": "🔒 Lab 2 · Add a `Readonly<User>` alias",
         "description": "## Goal\nAppend the missing utility alias.\n\n**Commands:** `echo >>`",
         "setup": {
           "scratchDir": "/home/student/ts-util",
@@ -564,6 +614,111 @@
               "matches": "type\\s+FrozenUser\\s*=\\s*Readonly\\s*<\\s*User\\s*>"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare Omit vs Pick for type projection.",
+    "items": [
+      {
+        "id": "ts-utility-types-cc1",
+        "prompt": "You have a User type with 10 fields and need a public-safe version without 'password' and 'ssn'. Compare Omit vs Pick.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Pick<User, 'id'|'name'|'email'|...>",
+          "content": "type PublicUser = Pick<User,\n  'id' | 'name' | 'email' | 'avatar' | 'createdAt'\n  | 'role' | 'plan'\n>;\n// Must list all fields you want to keep\n// Safe: adding new fields to User won't auto-include them\n// Verbose when keeping most fields"
+        },
+        "dimensions": [
+          "verbosity",
+          "safety on schema change",
+          "use-case fit"
+        ],
+        "expectedFindings": [
+          "Omit is concise but auto-includes new sensitive fields added to the base type",
+          "Pick is verbose but safe — new fields are never accidentally included",
+          "For security-sensitive projections (removing secrets), Pick is safer",
+          "For non-sensitive projections (removing internal IDs), Omit is fine"
+        ],
+        "explanation": "Pick is safer for public/security projections; Omit is convenient for non-sensitive exclusions.",
+        "tags": [
+          "typescript",
+          "Omit",
+          "Pick"
+        ],
+        "optionB": {
+          "label": "Omit<User, 'password'|'ssn'>",
+          "content": "type PublicUser = Omit<User, 'password' | 'ssn'>;\n// List only fields to exclude\n// Concise when excluding few fields\n// RISK: adding a new sensitive field to User\n// auto-includes it in PublicUser — silently unsafe"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate Record vs Map for typed dictionaries in TypeScript.",
+    "items": [
+      {
+        "id": "ts-utility-types-sj1",
+        "prompt": "You need a dictionary mapping role strings ('admin','user') to permissions arrays. Record or Map?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Record<K, V>",
+            "content": "type Role = 'admin' | 'user';\nconst perms: Record<Role, string[]> = {\n  admin: ['read','write','delete'],\n  user: ['read'],\n};\n// Type-safe: only 'admin' | 'user' keys allowed\n// TypeScript errors if a key is missing\n// Serializes to JSON naturally\n// Static key set known at compile time"
+          },
+          {
+            "id": "b",
+            "label": "Map<K, V>",
+            "content": "const perms = new Map<string, string[]>();\nperms.set('admin', ['read','write']);\n// Dynamic keys — can add at runtime\n// No compile-time key validation\n// Does NOT serialize to JSON directly\n// Better for runtime-dynamic key sets"
+          }
+        ],
+        "criteria": [
+          "compile-time safety",
+          "JSON serialization",
+          "key set dynamism"
+        ],
+        "correctChoiceId": "a",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "ts-utility-types-sj1-j1",
+            "concept": "Record provides compile-time key validation — TypeScript errors on missing/extra keys",
+            "keywords": [
+              "Record",
+              "compile-time",
+              "key validation",
+              "error"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "ts-utility-types-sj1-j2",
+            "concept": "Record serializes to JSON naturally; Map does not",
+            "keywords": [
+              "Record",
+              "JSON",
+              "serialize",
+              "Map",
+              "does not"
+            ],
+            "weight": 25
+          },
+          {
+            "id": "ts-utility-types-sj1-j3",
+            "concept": "Map is better for dynamic key sets known only at runtime",
+            "keywords": [
+              "Map",
+              "dynamic",
+              "runtime",
+              "keys"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "Record for static, type-safe key-value maps; Map for dynamic key sets that grow at runtime.",
+        "tags": [
+          "typescript",
+          "Record",
+          "Map"
         ]
       }
     ]

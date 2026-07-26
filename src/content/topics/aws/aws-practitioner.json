@@ -7,7 +7,7 @@
   "prereqs": [
     "cloud-fundamentals"
   ],
-  "guide": "# AWS Practitioner Fundamentals\n\n## AWS in Plain English \u2014 Why It Exists\n\nAWS (Amazon Web Services) started because Amazon built a huge internal infrastructure\nto run amazon.com, then realised other companies needed the same thing.\nIn 2006 they opened it up \u2014 rent Amazon's servers and infrastructure on-demand.\nToday AWS is the world's largest cloud provider, used by Netflix, Airbnb, NASA, startups,\nand Fortune 500 companies alike.\n\n**The core promise:** You get access to world-class infrastructure \u2014 data centres,\nnetworking, databases, security \u2014 without buying or managing any hardware.\nPay only for what you use. Scale in minutes. Global in hours.\n\n```\nAWS has 200+ services across every category:\n  Compute:    EC2, Lambda, ECS, EKS, Fargate\n  Storage:    S3, EBS, EFS, Glacier\n  Database:   RDS, DynamoDB, ElastiCache, Redshift\n  Networking: VPC, CloudFront, Route 53, API Gateway\n  Security:   IAM, KMS, WAF, Shield, GuardDuty\n  AI/ML:      SageMaker, Bedrock, Rekognition, Transcribe\n  DevOps:     CodePipeline, CodeBuild, CloudFormation, CDK\n  Monitoring: CloudWatch, X-Ray, CloudTrail\n```\n\n---\n\n## Core Compute: EC2\n\nEC2 (Elastic Compute Cloud) is a virtual machine (VM) in the cloud.\nIt is the most fundamental AWS service \u2014 everything else often runs on top of EC2.\n\n```\nEC2 instance = a Linux (or Windows) server you rent by the hour\n\nInstance types: different CPU/RAM/storage combinations\n  t3.micro:   2 vCPU,  1GB RAM   ($0.01/hr) - free tier, dev/test\n  t3.medium:  2 vCPU,  4GB RAM   ($0.04/hr) - small apps\n  m5.xlarge:  4 vCPU, 16GB RAM   ($0.19/hr) - general workloads\n  c5.2xlarge: 8 vCPU, 16GB RAM   ($0.34/hr) - CPU-intensive\n  r5.4xlarge:16 vCPU,128GB RAM   ($1.00/hr) - memory-intensive (Redis,DBs)\n  p3.2xlarge: 8 vCPU, 61GB RAM + V100 GPU  - ML training\n\nInstance type naming convention:\n  [family][generation].[size]\n  m5.xlarge\n  |  | ---\n  |  +-- generation (5th gen is newer/better than 4th gen)\n  +----- family: m=general, c=compute, r=memory, p=GPU\n```\n\n**Launching an EC2 instance (mental model):**\n```\n1. Choose AMI (Amazon Machine Image) = the OS template\n   Amazon Linux 2023, Ubuntu 22.04, Windows Server 2022\n\n2. Choose instance type (CPU/RAM)\n\n3. Configure networking\n   Which VPC? Which subnet (public/private)?\n\n4. Configure storage (EBS volume)\n   Root volume: OS disk (default 8GB, encrypted)\n\n5. Configure security group (firewall rules)\n   Allow port 22 (SSH) from your IP\n   Allow port 443 (HTTPS) from anywhere\n\n6. Choose or create key pair (for SSH access)\n\n7. Launch -> running in ~60 seconds\n\n8. SSH: ssh -i mykey.pem ec2-user@<public-ip>\n```\n\n---\n\n## S3 \u2014 Simple Storage Service\n\nS3 is AWS's object storage. Think of it as an infinitely large, durable,\nglobally accessible hard drive for files.\n\n```\nKey concepts:\n\nBUCKET:\n  Container for objects (files)\n  Globally unique name across all AWS accounts\n  Belongs to one region\n  Example: my-company-logs-2026\n\nOBJECT:\n  A file stored in a bucket\n  Key = the 'path': photos/2026/01/vacation.jpg\n  Value = the file data (any format, up to 5TB)\n  Metadata: content-type, custom tags\n\nURL: https://my-bucket.s3.amazonaws.com/photos/vacation.jpg\n\nSTORAGE CLASSES (cost vs retrieval speed):\n  S3 Standard:            Frequent access, millisecond retrieval\n  S3-IA (Infrequent):     Lower cost, retrieval fee, 30-day min\n  S3 Glacier Instant:     Archive, millisecond retrieval\n  S3 Glacier Flexible:    Archive, 1-5 hour retrieval, cheapest storage\n\nCOMMON USE CASES:\n  Static website hosting (React/Vue SPA)\n  Application logs and backups\n  Large file storage (videos, datasets)\n  Data lake for analytics\n  Docker image layer caching\n  CloudFront origin (serve files globally)\n```\n\n**S3 access control:**\n```\nBucket Policy (JSON):  who can access which objects\nIAM Policy:            which IAM identities can access which bucket\nACLs:                  legacy, avoid for new buckets\nPre-signed URLs:       temporary URLs giving time-limited access to private objects\n\nBlock Public Access:   account-level setting, blocks all public access\n  Enable this on all buckets unless the bucket hosts a public website.\n  A misconfigured S3 public bucket has leaked millions of records.\n```\n\n---\n\n## VPC \u2014 Virtual Private Cloud\n\nVPC is your private network in AWS. All your resources (EC2, RDS, Lambda) live inside a VPC.\n\n```\nVPC: 10.0.0.0/16  (65,536 IP addresses)\n|\n+-- Public Subnet: 10.0.1.0/24\n|   +-- Internet Gateway (allows inbound + outbound internet)\n|   +-- Load Balancer (public IP, receives external traffic)\n|   +-- Bastion Host (SSH jump server)\n|\n+-- Private Subnet: 10.0.2.0/24\n|   +-- EC2 App Servers (no public IP)\n|   +-- RDS Database (no public IP)\n|   +-- ElastiCache (no public IP)\n|\n+-- NAT Gateway (in public subnet)\n    Allows private subnet resources to reach internet (outbound only)\n    e.g. EC2 app server downloads packages from internet\n    but internet cannot initiate connections TO private EC2\n\nSecurity Groups:  stateful firewall attached to instances\n  ALLOW port 443 from 0.0.0.0/0   (anyone can reach HTTPS)\n  ALLOW port 5432 from sg-app      (only app security group can reach DB)\n\nRoute Tables:  rules for how traffic is routed\n  Public subnet route: 0.0.0.0/0 -> Internet Gateway\n  Private subnet route: 0.0.0.0/0 -> NAT Gateway\n```\n\n---\n\n## IAM \u2014 Identity and Access Management\n\nIAM controls who can do what in your AWS account. Get this wrong and\nyour entire AWS account can be compromised.\n\n```\nUSERS:    Human identities (Alice, Bob)\n          Credentials: password (console) or access keys (CLI/API)\n          Best practice: human users should use SSO, not long-term access keys\n\nGROUPS:   Collections of users sharing permissions\n          'developers' group: read S3, describe EC2, invoke Lambda\n          'admins' group: full access\n\nROLES:    Identities for services (not humans)\n          EC2 instance assumes role -> gets temporary credentials\n          Lambda assumes role -> can write to DynamoDB\n          No hardcoded secrets! Credentials auto-rotate every hour\n\nPOLICIES: JSON permission documents attached to users/groups/roles\n  {\n    'Effect': 'Allow',\n    'Action': 's3:GetObject',\n    'Resource': 'arn:aws:s3:::my-bucket/*'\n  }\n\nCRITICAL RULE: Never use root account for daily work.\n  Root = god mode. Create an admin IAM user for yourself.\n  Enable MFA on root account immediately.\n  Root account credentials = keys to the kingdom.\n```\n\n---\n\n## RDS \u2014 Relational Database Service\n\nRDS is managed relational database. AWS handles: installation, patching,\nbackups, replication, failover. You manage: schema, queries, data.\n\n```\nSupported engines:\n  PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, Aurora\n\nAurora:\n  AWS's own MySQL/PostgreSQL-compatible engine\n  5x faster than MySQL, 3x faster than PostgreSQL\n  Storage auto-scales up to 128TB\n  Multi-AZ by default, automated failover\n  Aurora Serverless: scales compute to zero when idle\n\nKey RDS features:\n  Multi-AZ:           automatic standby in another AZ, failover in 60-120s\n  Read Replicas:      read-only copies for offloading read traffic\n  Automated backups:  daily snapshot + transaction logs (point-in-time recovery)\n  Encryption at rest: KMS-managed keys\n\nRDS in your VPC (always):\n  RDS in private subnet = not reachable from internet\n  Only your app servers (same VPC) can reach it\n  Security group: ALLOW port 5432 from app-server security group only\n```\n\n---\n\n## DynamoDB \u2014 NoSQL at Scale\n\nDynamoDB is AWS's serverless NoSQL database. Zero servers to manage.\nSingle-digit millisecond latency at any scale.\n\n```\nCore concepts:\n  TABLE:          collection of items (like a table in SQL, but schemaless)\n  ITEM:           a record (like a row), JSON-like, up to 400KB\n  PRIMARY KEY:    uniquely identifies each item\n    Partition key:         single attribute (userId)\n    Partition + Sort key:  two attributes (userId + timestamp)\n\nCapacity modes:\n  ON-DEMAND:    pay per read/write request, scales automatically, good for unpredictable\n  PROVISIONED:  specify RCU/WCU, predictable traffic, cheaper at steady load\n\nGlobal Secondary Index (GSI):\n  Query on non-primary-key attributes\n  Table has userId as PK, but you want to query by email -> add GSI on email\n\nDynamoDB Streams:\n  Record every change (insert/update/delete) as a stream\n  Trigger Lambda on change -> event-driven architecture\n\nWhen to use DynamoDB vs RDS:\n  DynamoDB:  simple access patterns, high throughput, unlimited scale, serverless\n  RDS:       complex queries, JOINs, transactions, relational data model\n```\n\n---\n\n## CloudWatch \u2014 Monitoring and Observability\n\n```\nCloudWatch is AWS's monitoring service. Collect, visualise, alert on:\n  - Metrics: CPU, memory, request count, error rate, latency\n  - Logs: application logs, Lambda logs, VPC flow logs\n  - Alarms: trigger actions when metric crosses threshold\n  - Dashboards: visualise metrics in real-time\n\nKey metrics to monitor:\n  EC2:    CPUUtilization, NetworkIn/Out, DiskReadOps\n  RDS:    DatabaseConnections, FreeStorageSpace, CPUUtilization, ReadLatency\n  Lambda: Duration, Errors, Throttles, ConcurrentExecutions\n  SQS:    ApproximateNumberOfMessagesVisible, AgeOfOldestMessage\n  ALB:    RequestCount, TargetResponseTime, HTTPCode_ELB_5XX\n\nCloudWatch Alarms:\n  Metric: Lambda Errors > 10 per 5 min\n  Action: Send SNS notification -> trigger PagerDuty -> wake up engineer\n\nCloudWatch Logs Insights (query language):\n  fields @timestamp, @message\n  | filter @message like /ERROR/\n  | stats count() by bin(5m)\n  | sort @timestamp desc\n  | limit 100\n\nCloudTrail (different from CloudWatch!):\n  Logs ALL AWS API calls: who did what, when, from where\n  'Who deleted that S3 bucket at 3am?' -> CloudTrail shows you\n  Enable in all accounts and regions. Required for compliance.\n```\n\n---\n\n## Elastic Load Balancing (ELB)\n\n```\nLoad balancer distributes incoming traffic across multiple EC2/containers.\n\nALB (Application Load Balancer) - Layer 7 (HTTP):\n  Routes by URL path, hostname, headers\n  /api/* -> target group 1 (API servers)\n  /static/* -> target group 2 (static file servers)\n  Header: X-Version: v2 -> new version canary group\n  Supports WebSockets, HTTP/2, gRPC\n\nNLB (Network Load Balancer) - Layer 4 (TCP):\n  Ultra-low latency (millions of requests per second)\n  Routes by IP/port, no HTTP awareness\n  Use for: gaming, financial trading, IoT\n\nHealth checks:\n  ALB sends requests to /health endpoint on each target\n  Unhealthy target -> removed from rotation until healthy\n  New EC2 instance -> waits for N consecutive health checks -> added to rotation\n\nAuto Scaling Group:\n  Automatically add/remove EC2 instances based on load\n  Scale out when CPU > 70%, scale in when CPU < 30%\n  ALB automatically routes to new instances as they join\n```\n\n---\n\n## Well-Architected Framework \u2014 Five Pillars\n\n```\nAWS Well-Architected Framework = best practices guide for cloud architecture.\nFive pillars:\n\n1. OPERATIONAL EXCELLENCE:\n   Run and monitor systems, improve processes continuously.\n   IaC for everything, small reversible changes, automate operations.\n\n2. SECURITY:\n   Protect data and systems. Least privilege IAM, encrypt at rest and in transit,\n   enable CloudTrail, patch regularly, use private subnets.\n\n3. RELIABILITY:\n   Recover from failures, meet demand.\n   Multi-AZ deployments, auto-scaling, backups, chaos engineering.\n\n4. PERFORMANCE EFFICIENCY:\n   Use resources efficiently. Right-size instances, use managed services,\n   CloudFront for global distribution, caching.\n\n5. COST OPTIMISATION:\n   Avoid waste. Right-size, use Reserved Instances for steady workloads,\n   Spot for batch, turn off dev environments at night, use S3 lifecycle policies.\n```\n\n---\n\n## Mind Map\n\n```\nAWS PRACTITIONER\n|\n+-- COMPUTE\n|   +-- EC2 (VMs, hourly billing, AMI, instance types)\n|   +-- Lambda (serverless functions)\n|   +-- ECS/EKS (containers)\n|\n+-- STORAGE\n|   +-- S3 (object storage, static websites, backups)\n|   +-- EBS (block storage for EC2)\n|   +-- EFS (shared filesystem)\n|\n+-- DATABASE\n|   +-- RDS (managed relational: PostgreSQL/MySQL/Aurora)\n|   +-- DynamoDB (NoSQL, serverless, ms latency)\n|   +-- ElastiCache (managed Redis/Memcached)\n|\n+-- NETWORKING\n|   +-- VPC (private network, subnets, routing)\n|   +-- ALB/NLB (load balancers)\n|   +-- CloudFront (CDN)\n|   +-- Route 53 (DNS)\n|\n+-- SECURITY\n|   +-- IAM (users, roles, policies, least privilege)\n|   +-- KMS (key management)\n|   +-- CloudTrail (API audit log)\n|\n+-- MONITORING\n    +-- CloudWatch (metrics, logs, alarms)\n    +-- X-Ray (distributed tracing)\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **AWS Certified Cloud Practitioner - Full Course** by freeCodeCamp:\n  https://www.youtube.com/watch?v=SOTamWNgDKc\n  - 13 hours. Complete beginner to practitioner. Chapters 1-5 are essential.\n- **AWS Services Explained** by Fireship:\n  https://www.youtube.com/watch?v=M988_fsOSWo\n  - Quick 6-minute overview. Great starting point.\n\n### Free Books and Articles\n- **AWS Well-Architected Framework**: https://aws.amazon.com/architecture/well-architected/\n- **AWS Architecture Center**: https://aws.amazon.com/architecture/\n  - Reference architectures for common patterns (3-tier web, serverless, etc.)\n\n### Practice\n- **AWS Skill Builder** (official free training): https://skillbuilder.aws/\n  - 'AWS Cloud Practitioner Essentials' = 6 hours, free.\n- **AWS Free Tier**: https://aws.amazon.com/free/\n  - 12 months free EC2, always-free Lambda/DynamoDB tier.\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Auditing** \u2014 AWS CloudTrail records every API call (who, what resource, when); use it for compliance audits and incident forensics.\n\n**Elasticity** \u2014 Elasticity is the ability to scale capacity up AND down automatically in response to demand\u2014only pay for what you use.\n\n**Pricing** \u2014 AWS pricing pillars: pay-per-use (EC2 On-Demand), reserved (1-3 yr commitment for discount), spot (spare capacity for 90% off with interruption risk).\n\n**Route53** \u2014 Route 53 is AWS's managed DNS; it supports routing policies: Simple, Weighted (A/B), Latency-based, Failover, Geolocation, and Multi-Value.",
+  "guide": "# AWS Practitioner Fundamentals\n\n## AWS in Plain English — Why It Exists\n\nAWS (Amazon Web Services) started because Amazon built a huge internal infrastructure\nto run amazon.com, then realised other companies needed the same thing.\nIn 2006 they opened it up — rent Amazon's servers and infrastructure on-demand.\nToday AWS is the world's largest cloud provider, used by Netflix, Airbnb, NASA, startups,\nand Fortune 500 companies alike.\n\n**The core promise:** You get access to world-class infrastructure — data centres,\nnetworking, databases, security — without buying or managing any hardware.\nPay only for what you use. Scale in minutes. Global in hours.\n\n```\nAWS has 200+ services across every category:\n  Compute:    EC2, Lambda, ECS, EKS, Fargate\n  Storage:    S3, EBS, EFS, Glacier\n  Database:   RDS, DynamoDB, ElastiCache, Redshift\n  Networking: VPC, CloudFront, Route 53, API Gateway\n  Security:   IAM, KMS, WAF, Shield, GuardDuty\n  AI/ML:      SageMaker, Bedrock, Rekognition, Transcribe\n  DevOps:     CodePipeline, CodeBuild, CloudFormation, CDK\n  Monitoring: CloudWatch, X-Ray, CloudTrail\n```\n\n---\n\n## Core Compute: EC2\n\nEC2 (Elastic Compute Cloud) is a virtual machine (VM) in the cloud.\nIt is the most fundamental AWS service — everything else often runs on top of EC2.\n\n```\nEC2 instance = a Linux (or Windows) server you rent by the hour\n\nInstance types: different CPU/RAM/storage combinations\n  t3.micro:   2 vCPU,  1GB RAM   ($0.01/hr) - free tier, dev/test\n  t3.medium:  2 vCPU,  4GB RAM   ($0.04/hr) - small apps\n  m5.xlarge:  4 vCPU, 16GB RAM   ($0.19/hr) - general workloads\n  c5.2xlarge: 8 vCPU, 16GB RAM   ($0.34/hr) - CPU-intensive\n  r5.4xlarge:16 vCPU,128GB RAM   ($1.00/hr) - memory-intensive (Redis,DBs)\n  p3.2xlarge: 8 vCPU, 61GB RAM + V100 GPU  - ML training\n\nInstance type naming convention:\n  [family][generation].[size]\n  m5.xlarge\n  |  | ---\n  |  +-- generation (5th gen is newer/better than 4th gen)\n  +----- family: m=general, c=compute, r=memory, p=GPU\n```\n\n**Launching an EC2 instance (mental model):**\n```\n1. Choose AMI (Amazon Machine Image) = the OS template\n   Amazon Linux 2023, Ubuntu 22.04, Windows Server 2022\n\n2. Choose instance type (CPU/RAM)\n\n3. Configure networking\n   Which VPC? Which subnet (public/private)?\n\n4. Configure storage (EBS volume)\n   Root volume: OS disk (default 8GB, encrypted)\n\n5. Configure security group (firewall rules)\n   Allow port 22 (SSH) from your IP\n   Allow port 443 (HTTPS) from anywhere\n\n6. Choose or create key pair (for SSH access)\n\n7. Launch -> running in ~60 seconds\n\n8. SSH: ssh -i mykey.pem ec2-user@<public-ip>\n```\n\n---\n\n## S3 — Simple Storage Service\n\nS3 is AWS's object storage. Think of it as an infinitely large, durable,\nglobally accessible hard drive for files.\n\n```\nKey concepts:\n\nBUCKET:\n  Container for objects (files)\n  Globally unique name across all AWS accounts\n  Belongs to one region\n  Example: my-company-logs-2026\n\nOBJECT:\n  A file stored in a bucket\n  Key = the 'path': photos/2026/01/vacation.jpg\n  Value = the file data (any format, up to 5TB)\n  Metadata: content-type, custom tags\n\nURL: https://my-bucket.s3.amazonaws.com/photos/vacation.jpg\n\nSTORAGE CLASSES (cost vs retrieval speed):\n  S3 Standard:            Frequent access, millisecond retrieval\n  S3-IA (Infrequent):     Lower cost, retrieval fee, 30-day min\n  S3 Glacier Instant:     Archive, millisecond retrieval\n  S3 Glacier Flexible:    Archive, 1-5 hour retrieval, cheapest storage\n\nCOMMON USE CASES:\n  Static website hosting (React/Vue SPA)\n  Application logs and backups\n  Large file storage (videos, datasets)\n  Data lake for analytics\n  Docker image layer caching\n  CloudFront origin (serve files globally)\n```\n\n**S3 access control:**\n```\nBucket Policy (JSON):  who can access which objects\nIAM Policy:            which IAM identities can access which bucket\nACLs:                  legacy, avoid for new buckets\nPre-signed URLs:       temporary URLs giving time-limited access to private objects\n\nBlock Public Access:   account-level setting, blocks all public access\n  Enable this on all buckets unless the bucket hosts a public website.\n  A misconfigured S3 public bucket has leaked millions of records.\n```\n\n---\n\n## VPC — Virtual Private Cloud\n\nVPC is your private network in AWS. All your resources (EC2, RDS, Lambda) live inside a VPC.\n\n```\nVPC: 10.0.0.0/16  (65,536 IP addresses)\n|\n+-- Public Subnet: 10.0.1.0/24\n|   +-- Internet Gateway (allows inbound + outbound internet)\n|   +-- Load Balancer (public IP, receives external traffic)\n|   +-- Bastion Host (SSH jump server)\n|\n+-- Private Subnet: 10.0.2.0/24\n|   +-- EC2 App Servers (no public IP)\n|   +-- RDS Database (no public IP)\n|   +-- ElastiCache (no public IP)\n|\n+-- NAT Gateway (in public subnet)\n    Allows private subnet resources to reach internet (outbound only)\n    e.g. EC2 app server downloads packages from internet\n    but internet cannot initiate connections TO private EC2\n\nSecurity Groups:  stateful firewall attached to instances\n  ALLOW port 443 from 0.0.0.0/0   (anyone can reach HTTPS)\n  ALLOW port 5432 from sg-app      (only app security group can reach DB)\n\nRoute Tables:  rules for how traffic is routed\n  Public subnet route: 0.0.0.0/0 -> Internet Gateway\n  Private subnet route: 0.0.0.0/0 -> NAT Gateway\n```\n\n---\n\n## IAM — Identity and Access Management\n\nIAM controls who can do what in your AWS account. Get this wrong and\nyour entire AWS account can be compromised.\n\n```\nUSERS:    Human identities (Alice, Bob)\n          Credentials: password (console) or access keys (CLI/API)\n          Best practice: human users should use SSO, not long-term access keys\n\nGROUPS:   Collections of users sharing permissions\n          'developers' group: read S3, describe EC2, invoke Lambda\n          'admins' group: full access\n\nROLES:    Identities for services (not humans)\n          EC2 instance assumes role -> gets temporary credentials\n          Lambda assumes role -> can write to DynamoDB\n          No hardcoded secrets! Credentials auto-rotate every hour\n\nPOLICIES: JSON permission documents attached to users/groups/roles\n  {\n    'Effect': 'Allow',\n    'Action': 's3:GetObject',\n    'Resource': 'arn:aws:s3:::my-bucket/*'\n  }\n\nCRITICAL RULE: Never use root account for daily work.\n  Root = god mode. Create an admin IAM user for yourself.\n  Enable MFA on root account immediately.\n  Root account credentials = keys to the kingdom.\n```\n\n---\n\n## RDS — Relational Database Service\n\nRDS is managed relational database. AWS handles: installation, patching,\nbackups, replication, failover. You manage: schema, queries, data.\n\n```\nSupported engines:\n  PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, Aurora\n\nAurora:\n  AWS's own MySQL/PostgreSQL-compatible engine\n  5x faster than MySQL, 3x faster than PostgreSQL\n  Storage auto-scales up to 128TB\n  Multi-AZ by default, automated failover\n  Aurora Serverless: scales compute to zero when idle\n\nKey RDS features:\n  Multi-AZ:           automatic standby in another AZ, failover in 60-120s\n  Read Replicas:      read-only copies for offloading read traffic\n  Automated backups:  daily snapshot + transaction logs (point-in-time recovery)\n  Encryption at rest: KMS-managed keys\n\nRDS in your VPC (always):\n  RDS in private subnet = not reachable from internet\n  Only your app servers (same VPC) can reach it\n  Security group: ALLOW port 5432 from app-server security group only\n```\n\n---\n\n## DynamoDB — NoSQL at Scale\n\nDynamoDB is AWS's serverless NoSQL database. Zero servers to manage.\nSingle-digit millisecond latency at any scale.\n\n```\nCore concepts:\n  TABLE:          collection of items (like a table in SQL, but schemaless)\n  ITEM:           a record (like a row), JSON-like, up to 400KB\n  PRIMARY KEY:    uniquely identifies each item\n    Partition key:         single attribute (userId)\n    Partition + Sort key:  two attributes (userId + timestamp)\n\nCapacity modes:\n  ON-DEMAND:    pay per read/write request, scales automatically, good for unpredictable\n  PROVISIONED:  specify RCU/WCU, predictable traffic, cheaper at steady load\n\nGlobal Secondary Index (GSI):\n  Query on non-primary-key attributes\n  Table has userId as PK, but you want to query by email -> add GSI on email\n\nDynamoDB Streams:\n  Record every change (insert/update/delete) as a stream\n  Trigger Lambda on change -> event-driven architecture\n\nWhen to use DynamoDB vs RDS:\n  DynamoDB:  simple access patterns, high throughput, unlimited scale, serverless\n  RDS:       complex queries, JOINs, transactions, relational data model\n```\n\n---\n\n## CloudWatch — Monitoring and Observability\n\n```\nCloudWatch is AWS's monitoring service. Collect, visualise, alert on:\n  - Metrics: CPU, memory, request count, error rate, latency\n  - Logs: application logs, Lambda logs, VPC flow logs\n  - Alarms: trigger actions when metric crosses threshold\n  - Dashboards: visualise metrics in real-time\n\nKey metrics to monitor:\n  EC2:    CPUUtilization, NetworkIn/Out, DiskReadOps\n  RDS:    DatabaseConnections, FreeStorageSpace, CPUUtilization, ReadLatency\n  Lambda: Duration, Errors, Throttles, ConcurrentExecutions\n  SQS:    ApproximateNumberOfMessagesVisible, AgeOfOldestMessage\n  ALB:    RequestCount, TargetResponseTime, HTTPCode_ELB_5XX\n\nCloudWatch Alarms:\n  Metric: Lambda Errors > 10 per 5 min\n  Action: Send SNS notification -> trigger PagerDuty -> wake up engineer\n\nCloudWatch Logs Insights (query language):\n  fields @timestamp, @message\n  | filter @message like /ERROR/\n  | stats count() by bin(5m)\n  | sort @timestamp desc\n  | limit 100\n\nCloudTrail (different from CloudWatch!):\n  Logs ALL AWS API calls: who did what, when, from where\n  'Who deleted that S3 bucket at 3am?' -> CloudTrail shows you\n  Enable in all accounts and regions. Required for compliance.\n```\n\n---\n\n## Elastic Load Balancing (ELB)\n\n```\nLoad balancer distributes incoming traffic across multiple EC2/containers.\n\nALB (Application Load Balancer) - Layer 7 (HTTP):\n  Routes by URL path, hostname, headers\n  /api/* -> target group 1 (API servers)\n  /static/* -> target group 2 (static file servers)\n  Header: X-Version: v2 -> new version canary group\n  Supports WebSockets, HTTP/2, gRPC\n\nNLB (Network Load Balancer) - Layer 4 (TCP):\n  Ultra-low latency (millions of requests per second)\n  Routes by IP/port, no HTTP awareness\n  Use for: gaming, financial trading, IoT\n\nHealth checks:\n  ALB sends requests to /health endpoint on each target\n  Unhealthy target -> removed from rotation until healthy\n  New EC2 instance -> waits for N consecutive health checks -> added to rotation\n\nAuto Scaling Group:\n  Automatically add/remove EC2 instances based on load\n  Scale out when CPU > 70%, scale in when CPU < 30%\n  ALB automatically routes to new instances as they join\n```\n\n---\n\n## Well-Architected Framework — Five Pillars\n\n```\nAWS Well-Architected Framework = best practices guide for cloud architecture.\nFive pillars:\n\n1. OPERATIONAL EXCELLENCE:\n   Run and monitor systems, improve processes continuously.\n   IaC for everything, small reversible changes, automate operations.\n\n2. SECURITY:\n   Protect data and systems. Least privilege IAM, encrypt at rest and in transit,\n   enable CloudTrail, patch regularly, use private subnets.\n\n3. RELIABILITY:\n   Recover from failures, meet demand.\n   Multi-AZ deployments, auto-scaling, backups, chaos engineering.\n\n4. PERFORMANCE EFFICIENCY:\n   Use resources efficiently. Right-size instances, use managed services,\n   CloudFront for global distribution, caching.\n\n5. COST OPTIMISATION:\n   Avoid waste. Right-size, use Reserved Instances for steady workloads,\n   Spot for batch, turn off dev environments at night, use S3 lifecycle policies.\n```\n\n---\n\n## Mind Map\n\n```\nAWS PRACTITIONER\n|\n+-- COMPUTE\n|   +-- EC2 (VMs, hourly billing, AMI, instance types)\n|   +-- Lambda (serverless functions)\n|   +-- ECS/EKS (containers)\n|\n+-- STORAGE\n|   +-- S3 (object storage, static websites, backups)\n|   +-- EBS (block storage for EC2)\n|   +-- EFS (shared filesystem)\n|\n+-- DATABASE\n|   +-- RDS (managed relational: PostgreSQL/MySQL/Aurora)\n|   +-- DynamoDB (NoSQL, serverless, ms latency)\n|   +-- ElastiCache (managed Redis/Memcached)\n|\n+-- NETWORKING\n|   +-- VPC (private network, subnets, routing)\n|   +-- ALB/NLB (load balancers)\n|   +-- CloudFront (CDN)\n|   +-- Route 53 (DNS)\n|\n+-- SECURITY\n|   +-- IAM (users, roles, policies, least privilege)\n|   +-- KMS (key management)\n|   +-- CloudTrail (API audit log)\n|\n+-- MONITORING\n    +-- CloudWatch (metrics, logs, alarms)\n    +-- X-Ray (distributed tracing)\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **AWS Certified Cloud Practitioner - Full Course** by freeCodeCamp:\n  https://www.youtube.com/watch?v=SOTamWNgDKc\n  - 13 hours. Complete beginner to practitioner. Chapters 1-5 are essential.\n- **AWS Services Explained** by Fireship:\n  https://www.youtube.com/watch?v=M988_fsOSWo\n  - Quick 6-minute overview. Great starting point.\n\n### Free Books and Articles\n- **AWS Well-Architected Framework**: https://aws.amazon.com/architecture/well-architected/\n- **AWS Architecture Center**: https://aws.amazon.com/architecture/\n  - Reference architectures for common patterns (3-tier web, serverless, etc.)\n\n### Practice\n- **AWS Skill Builder** (official free training): https://skillbuilder.aws/\n  - 'AWS Cloud Practitioner Essentials' = 6 hours, free.\n- **AWS Free Tier**: https://aws.amazon.com/free/\n  - 12 months free EC2, always-free Lambda/DynamoDB tier.\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Auditing** — AWS CloudTrail records every API call (who, what resource, when); use it for compliance audits and incident forensics.\n\n**Elasticity** — Elasticity is the ability to scale capacity up AND down automatically in response to demand—only pay for what you use.\n\n**Pricing** — AWS pricing pillars: pay-per-use (EC2 On-Demand), reserved (1-3 yr commitment for discount), spot (spare capacity for 90% off with interruption risk).\n\n**Route53** — Route 53 is AWS's managed DNS; it supports routing policies: Simple, Weighted (A/B), Latency-based, Failover, Geolocation, and Multi-Value.",
   "questions": [
     {
       "id": "aws-prac-q1",
@@ -16,7 +16,7 @@
       "choices": [
         "AWS email service",
         "A serverless function",
-        "A virtual machine (server) you rent in the cloud \u2014 choose OS, CPU, RAM, and pay by the hour",
+        "A virtual machine (server) you rent in the cloud — choose OS, CPU, RAM, and pay by the hour",
         "AWS database service"
       ],
       "answerIndex": 2,
@@ -33,11 +33,11 @@
       "choices": [
         "Virtual machines",
         "Running code",
-        "Objects (any file up to 5TB) in globally unique named buckets \u2014 images, videos, backups, static websites, datasets",
+        "Objects (any file up to 5TB) in globally unique named buckets — images, videos, backups, static websites, datasets",
         "Container images only"
       ],
       "answerIndex": 2,
-      "explanation": "S3 is object storage. Not a filesystem \u2014 each object has a key (like a path) and value (file data). 11 nines durability. Used for: static websites, application backups, data lakes, logs, ML datasets, CloudFront origins.",
+      "explanation": "S3 is object storage. Not a filesystem — each object has a key (like a path) and value (file data). 11 nines durability. Used for: static websites, application backups, data lakes, logs, ML datasets, CloudFront origins.",
       "tags": [
         "s3",
         "storage"
@@ -49,7 +49,7 @@
       "prompt": "What is the core purpose of an IAM Role?",
       "choices": [
         "An IAM role is for human users",
-        "An IAM role provides temporary, automatically-rotated credentials to AWS services (EC2, Lambda) \u2014 eliminates the need for hardcoded access keys",
+        "An IAM role provides temporary, automatically-rotated credentials to AWS services (EC2, Lambda) — eliminates the need for hardcoded access keys",
         "IAM Roles are for read-only access",
         "IAM Roles are required for billing"
       ],
@@ -86,7 +86,7 @@
       "choices": [
         "Private subnets are faster",
         "To reduce costs",
-        "Databases in public subnets are directly accessible from the internet \u2014 a security risk. Private subnet = only VPC-internal resources can connect.",
+        "Databases in public subnets are directly accessible from the internet — a security risk. Private subnet = only VPC-internal resources can connect.",
         "RDS requires private subnets"
       ],
       "answerIndex": 2,
@@ -103,7 +103,7 @@
       "prompt": "What does CloudTrail record?",
       "choices": [
         "Application logs",
-        "AWS API calls \u2014 who did what action, when, from which IP, with what result across your entire AWS account",
+        "AWS API calls — who did what action, when, from which IP, with what result across your entire AWS account",
         "Network traffic",
         "CloudWatch metrics"
       ],
@@ -139,7 +139,7 @@
       "prompt": "What is CloudFront?",
       "choices": [
         "A compute service",
-        "AWS CDN (Content Delivery Network) \u2014 caches content at 400+ edge locations worldwide so users get content from a nearby server, reducing latency",
+        "AWS CDN (Content Delivery Network) — caches content at 400+ edge locations worldwide so users get content from a nearby server, reducing latency",
         "A database service",
         "A VPN service"
       ],
@@ -157,12 +157,12 @@
       "prompt": "What is the Principle of Least Privilege in IAM?",
       "choices": [
         "Grant all permissions and revoke as needed",
-        "Give every IAM identity only the exact minimum permissions it needs \u2014 nothing more. Limits blast radius if credentials are compromised.",
+        "Give every IAM identity only the exact minimum permissions it needs — nothing more. Limits blast radius if credentials are compromised.",
         "Only root account should have policies",
         "Never deny any action"
       ],
       "answerIndex": 1,
-      "explanation": "An EC2 with only s3:GetObject on one bucket can only read that bucket \u2014 even if credentials are stolen. An EC2 with AdministratorAccess: attacker controls your entire AWS account. Start with zero, add permissions as needed.",
+      "explanation": "An EC2 with only s3:GetObject on one bucket can only read that bucket — even if credentials are stolen. An EC2 with AdministratorAccess: attacker controls your entire AWS account. Start with zero, add permissions as needed.",
       "tags": [
         "iam",
         "security",
@@ -175,7 +175,7 @@
       "prompt": "What is an AWS Security Group?",
       "choices": [
         "An IAM group for security engineers",
-        "A stateful virtual firewall for EC2/RDS instances \u2014 controls which inbound/outbound traffic is allowed by IP address, port, and protocol",
+        "A stateful virtual firewall for EC2/RDS instances — controls which inbound/outbound traffic is allowed by IP address, port, and protocol",
         "A VPC routing table",
         "An encryption service"
       ],
@@ -193,7 +193,7 @@
       "prompt": "What is the S3 Block Public Access setting?",
       "choices": [
         "Prevents S3 from being accessed from other regions",
-        "Account-level safeguard that overrides all bucket policies/ACLs to prevent any public access \u2014 prevents accidental data exposure",
+        "Account-level safeguard that overrides all bucket policies/ACLs to prevent any public access — prevents accidental data exposure",
         "Encrypts all S3 data",
         "Limits S3 storage size"
       ],
@@ -211,7 +211,7 @@
       "prompt": "What is Auto Scaling in AWS?",
       "choices": [
         "Automatically provisions new AWS accounts",
-        "Automatically adds or removes EC2 instances based on demand \u2014 scale out during traffic spikes, scale in when traffic drops",
+        "Automatically adds or removes EC2 instances based on demand — scale out during traffic spikes, scale in when traffic drops",
         "Automatically upgrades instance types",
         "Automatic cost optimisation"
       ],
@@ -229,7 +229,7 @@
       "prompt": "What is AWS CloudFormation?",
       "choices": [
         "A monitoring service",
-        "Infrastructure as Code \u2014 define AWS resources in YAML/JSON templates, deploy and manage them consistently",
+        "Infrastructure as Code — define AWS resources in YAML/JSON templates, deploy and manage them consistently",
         "A billing service",
         "A container registry"
       ],
@@ -247,12 +247,12 @@
       "prompt": "What is AWS KMS used for?",
       "choices": [
         "Key-based routing in DynamoDB",
-        "Managed encryption key service \u2014 create, store, and control cryptographic keys used to encrypt S3, EBS, RDS, DynamoDB data",
+        "Managed encryption key service — create, store, and control cryptographic keys used to encrypt S3, EBS, RDS, DynamoDB data",
         "Kubernetes service",
         "Load balancing"
       ],
       "answerIndex": 1,
-      "explanation": "KMS (Key Management Service) manages encryption keys. You never see the raw key material \u2014 you just say 'encrypt this data with my key'. AWS handles key storage, rotation, and access control. All major AWS services integrate with KMS for encryption at rest.",
+      "explanation": "KMS (Key Management Service) manages encryption keys. You never see the raw key material — you just say 'encrypt this data with my key'. AWS handles key storage, rotation, and access control. All major AWS services integrate with KMS for encryption at rest.",
       "tags": [
         "kms",
         "security",
@@ -264,13 +264,13 @@
       "type": "mcq",
       "prompt": "What is a NAT Gateway and why is it needed?",
       "choices": [
-        "Network Address Table \u2014 routes traffic between regions",
+        "Network Address Table — routes traffic between regions",
         "Allows resources in PRIVATE subnets to make OUTBOUND internet connections (download packages, call APIs) without being reachable FROM the internet",
         "A VPN endpoint",
         "A firewall for public subnets"
       ],
       "answerIndex": 1,
-      "explanation": "Private subnet EC2s need to download OS updates, call third-party APIs \u2014 but should not have public IPs. NAT Gateway (in public subnet) receives their outbound traffic, routes it to internet with NAT Gateway's public IP. Internet sees NAT Gateway IP, not EC2.",
+      "explanation": "Private subnet EC2s need to download OS updates, call third-party APIs — but should not have public IPs. NAT Gateway (in public subnet) receives their outbound traffic, routes it to internet with NAT Gateway's public IP. Internet sees NAT Gateway IP, not EC2.",
       "tags": [
         "nat",
         "vpc",
@@ -301,7 +301,7 @@
       "prompt": "What is Route 53?",
       "choices": [
         "EC2 instance type",
-        "AWS's managed DNS service \u2014 translates domain names (myapp.com) to IP addresses. Also supports health checks and failover routing.",
+        "AWS's managed DNS service — translates domain names (myapp.com) to IP addresses. Also supports health checks and failover routing.",
         "A load balancer",
         "A CDN service"
       ],
@@ -319,7 +319,7 @@
       "prompt": "What is ElastiCache?",
       "choices": [
         "A custom cache service you deploy on EC2",
-        "Managed Redis or Memcached \u2014 in-memory cache that sits in front of your database to serve frequent queries in microseconds instead of hitting the DB",
+        "Managed Redis or Memcached — in-memory cache that sits in front of your database to serve frequent queries in microseconds instead of hitting the DB",
         "AWS caching for Lambda only",
         "CDN cache"
       ],
@@ -346,7 +346,7 @@
         2,
         3
       ],
-      "explanation": "ALB must be in a public subnet to receive internet traffic. App servers, databases, and caches have no reason to be publicly accessible \u2014 private subnet protects them from direct internet exposure. Only ALB (and NAT GW) go in public subnets.",
+      "explanation": "ALB must be in a public subnet to receive internet traffic. App servers, databases, and caches have no reason to be publicly accessible — private subnet protects them from direct internet exposure. Only ALB (and NAT GW) go in public subnets.",
       "tags": [
         "vpc",
         "architecture",
@@ -359,7 +359,7 @@
       "prompt": "What is the AWS Free Tier?",
       "choices": [
         "All AWS services are free",
-        "Selected services are free up to defined usage limits \u2014 t2.micro EC2 for 12 months, Lambda 1M requests forever, S3 5GB forever, DynamoDB 25GB forever",
+        "Selected services are free up to defined usage limits — t2.micro EC2 for 12 months, Lambda 1M requests forever, S3 5GB forever, DynamoDB 25GB forever",
         "Free tier applies only to new services",
         "Free tier requires a credit card with no charge"
       ],
@@ -368,6 +368,58 @@
       "tags": [
         "free-tier",
         "pricing"
+      ]
+    },
+    {
+      "id": "aws-practitioner-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the AWS Shared Responsibility Model?",
+      "sampleAnswer": "AWS is responsible for security 'of' the cloud — physical hardware, hypervisor, global network, and managed service infrastructure. The customer is responsible for security 'in' the cloud — operating system patches, application code, data encryption, IAM configuration, security groups, and everything running on top of AWS infrastructure. The boundary shifts depending on the service: for EC2 (IaaS) customers manage the OS; for Lambda (PaaS) AWS manages the OS.",
+      "criteria": [
+        {
+          "id": "aws-practitioner-sa1-c1",
+          "concept": "AWS: security 'of' the cloud — hardware, hypervisor, global network",
+          "keywords": [
+            "AWS",
+            "security of",
+            "hardware",
+            "hypervisor",
+            "physical"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "aws-practitioner-sa1-c2",
+          "concept": "customer: security 'in' the cloud — OS, app, data, IAM, security groups",
+          "keywords": [
+            "customer",
+            "security in",
+            "OS",
+            "IAM",
+            "data",
+            "security groups"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "aws-practitioner-sa1-c3",
+          "concept": "boundary shifts by service: IaaS (EC2) customer manages OS; PaaS (Lambda) AWS does",
+          "keywords": [
+            "boundary",
+            "EC2",
+            "Lambda",
+            "IaaS",
+            "PaaS",
+            "shifts"
+          ],
+          "weight": 25
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Shared responsibility: AWS secures the infrastructure; you secure what runs on it.",
+      "tags": [
+        "aws",
+        "shared-responsibility"
       ]
     }
   ],
@@ -490,7 +542,7 @@
     "labs": [
       {
         "id": "service-taxonomy",
-        "title": "\ud83d\uddfa Lab 1 \u00b7 Service taxonomy",
+        "title": "🗺 Lab 1 · Service taxonomy",
         "description": "## Goal\nMap AWS services to categories.\n\n**Commands:** `ls`, `cat`, `grep`, `wc -l`",
         "setup": {
           "scratchDir": "/home/student/aws-fund",
@@ -539,7 +591,7 @@
       },
       {
         "id": "iam-policy",
-        "title": "\ud83d\udd11 Lab 2 \u00b7 Inspect an IAM policy",
+        "title": "🔑 Lab 2 · Inspect an IAM policy",
         "description": "## Goal\nRead the policy JSON.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/aws-fund",
@@ -585,7 +637,7 @@
       },
       {
         "id": "pricing",
-        "title": "\ud83d\udcb5 Lab 3 \u00b7 Inspect pricing tiers",
+        "title": "💵 Lab 3 · Inspect pricing tiers",
         "description": "## Goal\nCompare costs across tiers.\n\n**Commands:** `cat`, `grep`, `sort`, `awk`",
         "setup": {
           "scratchDir": "/home/student/aws-fund",
@@ -626,7 +678,7 @@
       },
       {
         "id": "shared-responsibility",
-        "title": "\ud83e\udd1d Lab 4 \u00b7 Shared responsibility",
+        "title": "🤝 Lab 4 · Shared responsibility",
         "description": "## Goal\nClassify who owns what.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/aws-fund",
@@ -658,6 +710,114 @@
             "prompt": "Find the KMS mention.",
             "expectCommand": "grep\\s+.*\\bKMS\\b.*shared-responsibility\\.md"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare EC2 vs Lambda.",
+    "items": [
+      {
+        "id": "aws-practitioner-cc1",
+        "prompt": "Compare AWS EC2 and Lambda for running a Python data processing job.",
+        "mode": "compare",
+        "optionA": {
+          "label": "EC2 (virtual machine)",
+          "content": "# Full VM — you manage OS, runtime, patches\n# Always-on pricing: ~$0.10/hr for t3.medium\n# Max compute: 192 vCPU instances available\n# No execution time limit\n# Cold start: 0 (server always running)\n# Good for: long-running, stateful, complex workloads"
+        },
+        "dimensions": [
+          "execution duration",
+          "cost model",
+          "operational overhead"
+        ],
+        "expectedFindings": [
+          "Lambda is much cheaper for low/variable traffic — scales to zero when idle",
+          "EC2 has lower latency (no cold start) for latency-sensitive workloads",
+          "EC2 is required for jobs > 15 minutes or needing > 10GB RAM",
+          "Lambda is preferred for event-driven processing (S3, SQS, API Gateway triggers)"
+        ],
+        "explanation": "Lambda for event-driven short tasks; EC2 for long-running or large-resource workloads.",
+        "tags": [
+          "aws",
+          "EC2",
+          "Lambda"
+        ],
+        "optionB": {
+          "label": "Lambda (serverless function)",
+          "content": "# Function-as-a-service — AWS manages OS\n# Pay per invocation + ms\n# Max 10GB RAM, 15min execution\n# Cold start: 100ms-3s\n# Scales to 1000s automatically\n# Good for: event-driven, short tasks, variable traffic"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate S3 vs EFS for file storage.",
+    "items": [
+      {
+        "id": "aws-practitioner-sj1",
+        "prompt": "A machine learning training job needs to read 500GB of training data. S3 or EFS?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Amazon S3",
+            "content": "# Object storage — HTTP API\ns3.download_file('bucket', 'data.zip', '/tmp/data.zip')\n# Must download before using (or stream)\n# $0.023/GB-month storage\n# Unlimited scale\n# Best for: batch read, one-time download"
+          },
+          {
+            "id": "b",
+            "label": "Amazon EFS (NFS)",
+            "content": "# POSIX filesystem — mount like a disk\ndf -h /mnt/efs\n# Read directly without downloading\n# Multiple EC2 instances mount simultaneously\n# $0.30/GB-month (10x more expensive)\n# Lower latency for random file access\n# Best for: shared mutable data, multiple concurrent readers"
+          }
+        ],
+        "criteria": [
+          "access pattern",
+          "cost",
+          "shared access"
+        ],
+        "correctChoiceId": "a",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "aws-practitioner-sj1-j1",
+            "concept": "S3 is 10x cheaper per GB — most ML training reads data sequentially (batch)",
+            "keywords": [
+              "S3",
+              "cheaper",
+              "batch",
+              "sequential",
+              "10x"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "aws-practitioner-sj1-j2",
+            "concept": "ML training typically reads data once sequentially — S3 streaming is efficient",
+            "keywords": [
+              "sequential",
+              "streaming",
+              "S3",
+              "once",
+              "efficient"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "aws-practitioner-sj1-j3",
+            "concept": "EFS is justified when multiple jobs need simultaneous mutable file access",
+            "keywords": [
+              "EFS",
+              "multiple",
+              "simultaneous",
+              "mutable",
+              "shared"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "S3 is the standard for ML training data — cheaper and sufficient for sequential batch reads.",
+        "tags": [
+          "aws",
+          "S3",
+          "EFS",
+          "storage"
         ]
       }
     ]

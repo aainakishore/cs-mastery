@@ -3,11 +3,11 @@
   "unit": 11,
   "order": 101,
   "title": "Vector Databases",
-  "summary": "Embedding storage + Approximate Nearest Neighbour search \u2014 the backbone of RAG, semantic search and agent memory.",
+  "summary": "Embedding storage + Approximate Nearest Neighbour search — the backbone of RAG, semantic search and agent memory.",
   "prereqs": [
     "rag"
   ],
-  "guide": "# Vector Databases\n\nA **vector database** stores high-dimensional embedding vectors and lets you search them by **similarity** (nearest-neighbour) rather than exact match. They are the storage layer underneath RAG, semantic search, recommendations, and many agent memories.\n\n## Why not a regular database?\n\n```\nRelational DB (Postgres):\n  Best at:  exact matches, JOINs, ACID transactions\n  Question: \"WHERE email = 'x@y.com'\"\n\nVector DB (Pinecone / Weaviate / Milvus / Qdrant / pgvector):\n  Best at:  \"find the 10 documents most similar to THIS query\"\n  Question: cosine_similarity(query_vec, every_doc_vec) \u2192 top 10\n```\n\n## Embedding workflow\n\n```\n1. Chunk text         \u2192 ['paragraph 1', 'paragraph 2', ...]\n2. Embed each chunk   \u2192 text-embedding-3-small (OpenAI) / bge-base / e5-small\n                         \u2192 1536-dim float vector\n3. Insert into DB     \u2192 (id, embedding, metadata)\n4. At query time:     embed the user's question \u2192 ANN search \u2192 top-k chunks\n5. Stuff chunks into the LLM prompt \u2192 grounded answer\n```\n\n## ANN vs exact search\n\nExact nearest-neighbour over 10M vectors is O(N\u00b7d) per query \u2014 far too slow. Vector DBs use **Approximate Nearest Neighbour (ANN)** indexes that trade a tiny bit of recall for orders of magnitude in latency:\n\n```\n\u2022 HNSW       \u2014 hierarchical graph; great recall, RAM-heavy, default for many DBs\n\u2022 IVF        \u2014 inverted file (centroid-based clusters); cheap, lower recall\n\u2022 IVF+PQ     \u2014 IVF + product quantisation, compresses vectors 8-32x\n\u2022 ScaNN      \u2014 Google's, mixes anisotropic quantisation\n\u2022 DiskANN    \u2014 keeps the graph on SSD, RAM-friendly for billion-scale\n```\n\n## Distance metrics\n\n```\nCosine    \u2014 angle-only; pick when vectors are L2-normalised (most LLM embeddings)\nDot       \u2014 fastest; correct when vectors aren't normalised\nEuclidean \u2014 L2 distance; classic, fine for image / audio embeddings\n```\n\n## Metadata filters\n\nProduction queries are rarely \"semantic only\" \u2014 you also filter on `tenant_id`, `language`, `date_range`, etc.\n\n```python\nresults = index.query(\n    vector=q_vec, top_k=5,\n    filter={'tenant_id': 'acme', 'lang': {'$eq': 'en'},\n            'created_at': {'$gte': '2024-01-01'}}\n)\n```\n\nTwo strategies inside the DB:\n\u2022 **Pre-filter**: filter rows first \u2192 then ANN over the remainder. Accurate but can underfill top-k.\n\u2022 **Post-filter**: ANN first \u2192 drop rows that fail the filter. Fast but may return fewer than k.\n\n## Hybrid search\n\nPure semantic search misses exact keywords (\"GPT-4o\", error codes, SKUs). Hybrid = combine BM25 (lexical) with dense vectors. **Reciprocal Rank Fusion** or weighted score merges the two ranked lists.\n\n## Common pitfalls\n- **Wrong embedding model** at query vs index time \u2192 garbage results.\n- **No re-embed pipeline** after a model upgrade.\n- **No chunk overlap** \u2192 key facts get split across boundaries.\n- **Forgot to L2-normalise** when using cosine \u2192 silently wrong rankings.\n- **Tiny top_k** \u2192 RAG misses obvious context.\n\n## References & Further Learning\n- \ud83d\udcc4 \"Efficient and robust approximate nearest neighbor search using HNSW\" \u2014 Malkov & Yashunin, 2018\n- \ud83d\udcd6 Pinecone learning center: pinecone.io/learn\n- \ud83d\udcd6 Weaviate vector search docs\n- \ud83c\udfa5 Andrej Karpathy \u2014 \"State of GPT\" (sections on retrieval)\n- \ud83d\udcd6 pgvector extension for Postgres (open source)\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Chunking** \u2014 Chunking splits documents into overlapping segments (e.g., 512 tokens, 64-token overlap) so embeddings capture local semantics.\n\n**Compression** \u2014 Product Quantisation (PQ) and scalar quantisation compress vectors from fp32 to int8, reducing RAM at the cost of slight recall drop.\n\n**Engines** \u2014 Popular vector engines: Chroma (local), Pinecone (managed), Weaviate, Qdrant, Milvus; each differs on index type, scale, and latency.\n\n**Errors** \u2014 ANN search is approximate; recall@k measures how many true nearest neighbours appear in the top-k results (target > 0.9 in production).\n\n**Expansion** \u2014 Query expansion (HyDE, synonym injection) improves recall when the raw query is under-specified.\n\n**Fundamentals** \u2014 A vector database indexes high-dimensional embeddings for approximate nearest-neighbour (ANN) search in sub-millisecond latency at scale.\n\n**Math** \u2014 Similarity is measured by cosine similarity (angle) or dot product (magnitude + angle); cosine is preferred for normalised embeddings.\n\n**Normalisation** \u2014 L2-normalise embeddings before indexing so cosine similarity equals dot product, simplifying ANN index tuning.\n\n**Ops** \u2014 Production ops: monitor index freshness (new writes take effect after re-index or upsert), track p99 query latency, and set memory limits.\n\n**Tuning** \u2014 Tune the `ef` (HNSW search expansion factor) and `nprobe` (IVF probe count) to trade recall against query latency.\n**Api** \u2014 Vector DB APIs expose `upsert(id, vector, metadata)`, `query(vector, top_k)`, and `delete(id)` operations; most SDKs wrap a REST or gRPC interface.",
+  "guide": "# Vector Databases\n\nA **vector database** stores high-dimensional embedding vectors and lets you search them by **similarity** (nearest-neighbour) rather than exact match. They are the storage layer underneath RAG, semantic search, recommendations, and many agent memories.\n\n## Why not a regular database?\n\n```\nRelational DB (Postgres):\n  Best at:  exact matches, JOINs, ACID transactions\n  Question: \"WHERE email = 'x@y.com'\"\n\nVector DB (Pinecone / Weaviate / Milvus / Qdrant / pgvector):\n  Best at:  \"find the 10 documents most similar to THIS query\"\n  Question: cosine_similarity(query_vec, every_doc_vec) → top 10\n```\n\n## Embedding workflow\n\n```\n1. Chunk text         → ['paragraph 1', 'paragraph 2', ...]\n2. Embed each chunk   → text-embedding-3-small (OpenAI) / bge-base / e5-small\n                         → 1536-dim float vector\n3. Insert into DB     → (id, embedding, metadata)\n4. At query time:     embed the user's question → ANN search → top-k chunks\n5. Stuff chunks into the LLM prompt → grounded answer\n```\n\n## ANN vs exact search\n\nExact nearest-neighbour over 10M vectors is O(N·d) per query — far too slow. Vector DBs use **Approximate Nearest Neighbour (ANN)** indexes that trade a tiny bit of recall for orders of magnitude in latency:\n\n```\n• HNSW       — hierarchical graph; great recall, RAM-heavy, default for many DBs\n• IVF        — inverted file (centroid-based clusters); cheap, lower recall\n• IVF+PQ     — IVF + product quantisation, compresses vectors 8-32x\n• ScaNN      — Google's, mixes anisotropic quantisation\n• DiskANN    — keeps the graph on SSD, RAM-friendly for billion-scale\n```\n\n## Distance metrics\n\n```\nCosine    — angle-only; pick when vectors are L2-normalised (most LLM embeddings)\nDot       — fastest; correct when vectors aren't normalised\nEuclidean — L2 distance; classic, fine for image / audio embeddings\n```\n\n## Metadata filters\n\nProduction queries are rarely \"semantic only\" — you also filter on `tenant_id`, `language`, `date_range`, etc.\n\n```python\nresults = index.query(\n    vector=q_vec, top_k=5,\n    filter={'tenant_id': 'acme', 'lang': {'$eq': 'en'},\n            'created_at': {'$gte': '2024-01-01'}}\n)\n```\n\nTwo strategies inside the DB:\n• **Pre-filter**: filter rows first → then ANN over the remainder. Accurate but can underfill top-k.\n• **Post-filter**: ANN first → drop rows that fail the filter. Fast but may return fewer than k.\n\n## Hybrid search\n\nPure semantic search misses exact keywords (\"GPT-4o\", error codes, SKUs). Hybrid = combine BM25 (lexical) with dense vectors. **Reciprocal Rank Fusion** or weighted score merges the two ranked lists.\n\n## Common pitfalls\n- **Wrong embedding model** at query vs index time → garbage results.\n- **No re-embed pipeline** after a model upgrade.\n- **No chunk overlap** → key facts get split across boundaries.\n- **Forgot to L2-normalise** when using cosine → silently wrong rankings.\n- **Tiny top_k** → RAG misses obvious context.\n\n## References & Further Learning\n- 📄 \"Efficient and robust approximate nearest neighbor search using HNSW\" — Malkov & Yashunin, 2018\n- 📖 Pinecone learning center: pinecone.io/learn\n- 📖 Weaviate vector search docs\n- 🎥 Andrej Karpathy — \"State of GPT\" (sections on retrieval)\n- 📖 pgvector extension for Postgres (open source)\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Chunking** — Chunking splits documents into overlapping segments (e.g., 512 tokens, 64-token overlap) so embeddings capture local semantics.\n\n**Compression** — Product Quantisation (PQ) and scalar quantisation compress vectors from fp32 to int8, reducing RAM at the cost of slight recall drop.\n\n**Engines** — Popular vector engines: Chroma (local), Pinecone (managed), Weaviate, Qdrant, Milvus; each differs on index type, scale, and latency.\n\n**Errors** — ANN search is approximate; recall@k measures how many true nearest neighbours appear in the top-k results (target > 0.9 in production).\n\n**Expansion** — Query expansion (HyDE, synonym injection) improves recall when the raw query is under-specified.\n\n**Fundamentals** — A vector database indexes high-dimensional embeddings for approximate nearest-neighbour (ANN) search in sub-millisecond latency at scale.\n\n**Math** — Similarity is measured by cosine similarity (angle) or dot product (magnitude + angle); cosine is preferred for normalised embeddings.\n\n**Normalisation** — L2-normalise embeddings before indexing so cosine similarity equals dot product, simplifying ANN index tuning.\n\n**Ops** — Production ops: monitor index freshness (new writes take effect after re-index or upsert), track p99 query latency, and set memory limits.\n\n**Tuning** — Tune the `ef` (HNSW search expansion factor) and `nprobe` (IVF probe count) to trade recall against query latency.\n**Api** — Vector DB APIs expose `upsert(id, vector, metadata)`, `query(vector, top_k)`, and `delete(id)` operations; most SDKs wrap a REST or gRPC interface.",
   "questions": [
     {
       "id": "vdb-q1",
@@ -32,7 +32,7 @@
       "prompt": "What does ANN stand for in this context?",
       "choices": [
         "Artificial Neural Network",
-        "Approximate Nearest Neighbour \u2014 trades a small recall loss for huge speed-ups vs exact search",
+        "Approximate Nearest Neighbour — trades a small recall loss for huge speed-ups vs exact search",
         "Asynchronous Network Node",
         "Anchored Numeric Norm"
       ],
@@ -66,12 +66,12 @@
       "prompt": "You L2-normalise your embeddings. Which distance metric is appropriate?",
       "choices": [
         "Euclidean only",
-        "Cosine (or equivalently dot product) \u2014 angle-only comparison",
+        "Cosine (or equivalently dot product) — angle-only comparison",
         "Hamming",
         "Jaccard"
       ],
       "answerIndex": 1,
-      "explanation": "Once vectors are unit length, cosine and dot product are equivalent \u2014 both measure angle.",
+      "explanation": "Once vectors are unit length, cosine and dot product are equivalent — both measure angle.",
       "tags": [
         "distance",
         "cosine"
@@ -83,7 +83,7 @@
       "prompt": "Why is **pre-filtering** sometimes better than post-filtering on metadata?",
       "choices": [
         "It's always faster",
-        "It guarantees the top-k come from the filtered subset \u2014 post-filter can leave you with fewer than k results",
+        "It guarantees the top-k come from the filtered subset — post-filter can leave you with fewer than k results",
         "Pre-filter doesn't use the index",
         "It avoids using metadata"
       ],
@@ -117,7 +117,7 @@
       "prompt": "Why MUST you re-embed your corpus when you upgrade the embedding model?",
       "choices": [
         "The DB software requires it",
-        "Different models map text to different vector spaces \u2014 mixing them is comparing apples to oranges",
+        "Different models map text to different vector spaces — mixing them is comparing apples to oranges",
         "It's a licensing requirement",
         "Re-embedding is optional"
       ],
@@ -134,7 +134,7 @@
       "prompt": "Product Quantisation (PQ) helps by:",
       "choices": [
         "Improving recall",
-        "Compressing each vector to a few bytes via subspace codebooks \u2014 massive RAM savings, some recall loss",
+        "Compressing each vector to a few bytes via subspace codebooks — massive RAM savings, some recall loss",
         "Adding metadata filters",
         "Generating embeddings"
       ],
@@ -205,7 +205,7 @@
       "prompt": "Why is metadata stored alongside the vector?",
       "choices": [
         "For backups",
-        "To filter, partition, and display results \u2014 and to enforce tenancy / ACLs",
+        "To filter, partition, and display results — and to enforce tenancy / ACLs",
         "It's required by ANN",
         "To compress"
       ],
@@ -226,7 +226,7 @@
         "Number of shards"
       ],
       "answerIndex": 1,
-      "explanation": "Larger k \u2192 more context for RAG but more tokens / latency.",
+      "explanation": "Larger k → more context for RAG but more tokens / latency.",
       "tags": [
         "api"
       ]
@@ -271,9 +271,9 @@
       "prompt": "When using cosine, you should normalise vectors **before**:",
       "choices": [
         "Querying only",
-        "Both indexing and querying \u2014 otherwise distances are inconsistent",
+        "Both indexing and querying — otherwise distances are inconsistent",
         "Inserting only",
-        "Never \u2014 the DB handles it"
+        "Never — the DB handles it"
       ],
       "answerIndex": 1,
       "explanation": "Both index time and query time must use the same normalisation.",
@@ -287,7 +287,7 @@
       "prompt": "Reciprocal Rank Fusion combines result lists by:",
       "choices": [
         "Multiplying scores",
-        "Summing 1/(k + rank) across each list per doc \u2014 robust to different score scales",
+        "Summing 1/(k + rank) across each list per doc — robust to different score scales",
         "Picking the union",
         "Voting"
       ],
@@ -303,7 +303,7 @@
       "prompt": "Why is **upsert** more useful than insert-only in a vector DB?",
       "choices": [
         "It's faster",
-        "Documents change \u2014 upsert re-embeds and replaces the existing vector by id, keeping data fresh",
+        "Documents change — upsert re-embeds and replaces the existing vector by id, keeping data fresh",
         "It compresses",
         "It enables ACID"
       ],
@@ -319,7 +319,7 @@
       "prompt": "A query embedding is 1024-dim but the index is 1536-dim. Likely result:",
       "choices": [
         "The DB pads with zeros silently",
-        "Mismatch error \u2014 dimension must match exactly",
+        "Mismatch error — dimension must match exactly",
         "Returns random results",
         "Returns empty"
       ],
@@ -345,13 +345,64 @@
       "tags": [
         "expansion"
       ]
+    },
+    {
+      "id": "vector-databases-sa1",
+      "type": "shortAnswer",
+      "prompt": "Why do vector databases use Approximate Nearest Neighbor search instead of exact search?",
+      "sampleAnswer": "Exact nearest neighbor search compares a query vector to all stored vectors — O(n×d) where n is the number of vectors and d is dimension. For millions of high-dimensional vectors (d=1536 for OpenAI embeddings), exact search is too slow for real-time applications. ANN algorithms (HNSW, IVF) trade a small accuracy loss (recall of 95-99%) for orders-of-magnitude faster query times by using graph-based or cluster-based indexes. At production scale (10M+ vectors), ANN can be 100-1000x faster than brute force.",
+      "criteria": [
+        {
+          "id": "vector-databases-sa1-c1",
+          "concept": "exact search is O(n×d) — too slow for millions of vectors at inference time",
+          "keywords": [
+            "exact",
+            "O(n*d)",
+            "slow",
+            "brute force",
+            "millions"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "vector-databases-sa1-c2",
+          "concept": "ANN trades small accuracy loss (~1-5% recall drop) for massive speed gain",
+          "keywords": [
+            "ANN",
+            "approximate",
+            "recall",
+            "speed",
+            "trade-off"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "vector-databases-sa1-c3",
+          "concept": "HNSW and IVF are the dominant ANN algorithms",
+          "keywords": [
+            "HNSW",
+            "IVF",
+            "approximate",
+            "graph",
+            "cluster"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "ANN = acceptable accuracy loss for 100-1000x speed gain — the right trade-off at scale.",
+      "tags": [
+        "vector-databases",
+        "ANN",
+        "search"
+      ]
     }
   ],
   "flashcards": [
     {
       "id": "vdb-fc1",
       "front": "Vector DB in one line",
-      "back": "Storage + ANN index for high-dim embeddings \u2014 answers 'nearest k vectors to this one' in milliseconds.",
+      "back": "Storage + ANN index for high-dim embeddings — answers 'nearest k vectors to this one' in milliseconds.",
       "tags": [
         "vector-db"
       ]
@@ -367,7 +418,7 @@
     {
       "id": "vdb-fc3",
       "front": "Cosine vs dot",
-      "back": "Normalised vectors \u2192 cosine == dot. If not normalised, pick the one matching your model card.",
+      "back": "Normalised vectors → cosine == dot. If not normalised, pick the one matching your model card.",
       "tags": [
         "distance"
       ]
@@ -443,7 +494,7 @@
       }
     ],
     "hints": [
-      "Start from the queries you expect \u2014 what filters and what recall do they need?",
+      "Start from the queries you expect — what filters and what recall do they need?",
       "If your docs change daily, an upsert-by-id pipeline is mandatory.",
       "Monitor: p50/p99 latency, recall on a golden eval set, % queries that hit metadata pre-filter."
     ]
@@ -453,7 +504,7 @@
     "labs": [
       {
         "id": "index-config",
-        "title": "\ud83d\uddc2 Lab 1 \u00b7 Index config",
+        "title": "🗂 Lab 1 · Index config",
         "description": "## Goal\nGrep collection params.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/vdb-lab",
@@ -505,7 +556,7 @@
       },
       {
         "id": "hybrid",
-        "title": "\ud83e\udd1d Lab 2 \u00b7 Hybrid search",
+        "title": "🤝 Lab 2 · Hybrid search",
         "description": "## Goal\nGrep dense + sparse mixing.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/vdb-lab",
@@ -535,6 +586,113 @@
             "prompt": "Find the final `sorted(` call (reranking).",
             "expectCommand": "grep\\s+.*sorted\\(.*hybrid-search\\.py"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare HNSW vs IVF index for vector search.",
+    "items": [
+      {
+        "id": "vector-databases-cc1",
+        "prompt": "Compare HNSW and IVF (Inverted File Index) for indexing 10M vectors in a vector database.",
+        "mode": "compare",
+        "optionA": {
+          "label": "HNSW (Hierarchical Navigable Small World)",
+          "content": "# Graph-based index\n# Build: O(n log n) — slower to build\n# Query: very fast — O(log n) traversal\n# High recall (97-99%)\n# High memory: stores graph structure\n# Best for: low-latency queries on static datasets"
+        },
+        "dimensions": [
+          "query latency",
+          "build time",
+          "memory usage"
+        ],
+        "expectedFindings": [
+          "HNSW has lower query latency; IVF has lower memory footprint",
+          "HNSW is the default for Pinecone, Weaviate, and most production vector DBs",
+          "IVF+FLAT or IVF+PQ is used when memory is constrained (billion-scale)",
+          "Recall@10 for HNSW typically 97-99%; IVF 90-95% for same speed"
+        ],
+        "explanation": "HNSW for latency-sensitive applications; IVF when memory is the constraint.",
+        "tags": [
+          "vector-databases",
+          "HNSW",
+          "IVF"
+        ],
+        "optionB": {
+          "label": "IVF (Inverted File Index)",
+          "content": "# Cluster-based (Voronoi cells)\n# Build: fast — k-means clustering\n# Query: O(n/k) — check top k clusters\n# Lower recall than HNSW at same speed\n# Lower memory than HNSW\n# Best for: large datasets with memory constraints"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate pgvector vs Pinecone for vector storage.",
+    "items": [
+      {
+        "id": "vector-databases-sj1",
+        "prompt": "A startup building a RAG app needs vector storage. Evaluate pgvector (PostgreSQL extension) vs Pinecone.",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "pgvector",
+            "content": "-- Run in existing PostgreSQL\nCREATE EXTENSION vector;\nCREATE TABLE docs (id SERIAL, embedding vector(1536));\nCREATE INDEX ON docs USING hnsw(embedding vector_cosine_ops);\n-- Combined with relational queries\n-- Free, no extra service\n-- Scales to ~10M vectors well\n-- Operational: same DB team manages it"
+          },
+          {
+            "id": "b",
+            "label": "Pinecone (managed vector DB)",
+            "content": "# Fully managed, scales to billions\n# Sub-millisecond at 1B+ vectors\n# Pay-per-query and storage\n# No infrastructure to manage\n# High cost at scale\n# Cannot combine with relational queries directly"
+          }
+        ],
+        "criteria": [
+          "operational simplicity",
+          "scalability",
+          "cost"
+        ],
+        "correctChoiceId": "a",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "vector-databases-sj1-j1",
+            "concept": "pgvector runs in existing PostgreSQL — no new service, combined queries possible",
+            "keywords": [
+              "pgvector",
+              "existing",
+              "PostgreSQL",
+              "combined",
+              "no service"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "vector-databases-sj1-j2",
+            "concept": "pgvector is free and sufficient for most RAG apps (< 10M vectors)",
+            "keywords": [
+              "free",
+              "sufficient",
+              "10M",
+              "RAG",
+              "pgvector"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "vector-databases-sj1-j3",
+            "concept": "Pinecone is better for billion-scale vectors requiring sub-millisecond latency",
+            "keywords": [
+              "Pinecone",
+              "billion",
+              "sub-millisecond",
+              "scale"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "pgvector for most RAG apps — free, simple, and sufficient; Pinecone for billion-scale production.",
+        "tags": [
+          "vector-databases",
+          "pgvector",
+          "Pinecone",
+          "RAG"
         ]
       }
     ]

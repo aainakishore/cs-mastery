@@ -7,7 +7,7 @@
   "prereqs": [
     "react-forms"
   ],
-  "guide": "# React Performance Optimisation\n\n## The Performance Mind Map\n\n```\nPerformance problems in React come from two sources:\n\n1. Too many renders\n   \u2514\u2500\u2500 Fix: React.memo, useMemo, useCallback, split context\n\n2. Renders are too expensive\n   \u2514\u2500\u2500 Fix: virtualize long lists, defer expensive work,\n             code split to reduce initial bundle\n\nAdditionally:\n3. Bundle too large \u2192 slow initial load\n   \u2514\u2500\u2500 Fix: code splitting, tree shaking, lazy imports\n```\n\n## Code Splitting \u2014 only load what you need\n\nWithout code splitting, every route's code is in one JavaScript bundle. Users download ALL of it on first visit \u2014 even if they only visit `/home`.\n\n```\nWithout splitting:\n  User visits / \u2192 downloads app.js (1.2 MB)\n  app.js includes: Home + Dashboard + Admin + Charts + ...\n  Most of it unused on /\n\nWith splitting:\n  User visits / \u2192 downloads home-chunk.js (100 KB)\n  User visits /dashboard \u2192 downloads dashboard-chunk.js (300 KB) on demand\n  Admin never visited? Admin code never downloaded.\n```\n\n```tsx\n// React.lazy: dynamically import a component\nconst Dashboard = React.lazy(() => import('./routes/Dashboard'));\nconst Admin     = React.lazy(() => import('./routes/Admin'));\n\n// Wrap with Suspense to handle loading state\nfunction App() {\n  return (\n    <Suspense fallback={<PageSpinner />}>\n      <Routes>\n        <Route path='/dashboard' element={<Dashboard />} />\n        <Route path='/admin'     element={<Admin />}     />\n      </Routes>\n    </Suspense>\n  );\n}\n// Dashboard.js only loads when user navigates to /dashboard\n```\n\n## Suspense \u2014 declarative loading states\n\n```\nSuspense works by catching a 'promise throw' from lazy components\nand rendering the fallback until the promise resolves.\n\n<Suspense fallback={<Spinner />}>\n  <LazyComponent />\n</Suspense>\n\nTimeline:\n  1. React renders LazyComponent\n  2. LazyComponent throws a Promise (the dynamic import)\n  3. Suspense catches the Promise \u2192 renders <Spinner />\n  4. Promise resolves (JS loaded) \u2192 React renders LazyComponent\n  5. Spinner goes away, real content appears\n\nNesting Suspense boundaries:\n  <Suspense fallback={<PageSpinner />}>   \u2190 outer (full page)\n    <Header />\n    <Suspense fallback={<CardSkeleton />}> \u2190 inner (just this section)\n      <SlowSection />\n    </Suspense>\n  </Suspense>\n  Only the innermost containing Suspense shows its fallback.\n```\n\n## Virtualisation \u2014 rendering long lists\n\nRendering 10,000 `<Row>` components creates 10,000 DOM nodes \u2014 the browser slows to a crawl. Virtualisation renders only the rows visible in the viewport.\n\n```\nWithout virtualisation:\n  10,000 items \u2192 10,000 DOM nodes \u2192 slow scroll/paint\n\nWith virtualisation (e.g. react-virtual, react-window):\n  10,000 items \u2192 ~20 DOM nodes in viewport\n  Scroll down \u2192 reuse those 20 rows, update their data\n  10,000 items \u2192 snappy scroll\n\nMental model:\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502  Row 100 (visible)  \u2502  \u2190 real DOM node\n  \u2502  Row 101 (visible)  \u2502  \u2190 real DOM node\n  \u2502  Row 102 (visible)  \u2502  \u2190 real DOM node\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n  Rows 1-99 and 103-10000: not in DOM\n```\n\n## useDeferredValue \u2014 downgrade priority of heavy renders\n\n```tsx\nfunction SearchResults({ query }: { query: string }) {\n  const deferredQuery = useDeferredValue(query);\n  // deferredQuery lags behind query during fast typing\n  // React prioritises updating the input over filtering results\n\n  const filtered = useMemo(\n    () => heavyFilter(allItems, deferredQuery),\n    [deferredQuery]\n  );\n\n  return (\n    <ul style={{ opacity: deferredQuery !== query ? 0.5 : 1 }}>\n      {/* Show stale results (dimmed) while new ones compute */}\n      {filtered.map(item => <li key={item.id}>{item.name}</li>)}\n    </ul>\n  );\n}\n```\n\n## Bundle Analysis\n\n```bash\n# Vite bundle visualiser\nnpm install --save-dev rollup-plugin-visualizer\n\n# vite.config.ts:\nimport { visualizer } from 'rollup-plugin-visualizer';\nplugins: [react(), visualizer({ open: true })]\n\n# After build:\nnpm run build  \u2192 opens interactive treemap in browser\n# Look for:\n#   Large third-party packages (moment.js 300KB \u2192 use date-fns)\n#   Duplicated dependencies\n#   Packages that should be split away\n```\n\n```\nCommon bundle bloat sources:\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502 moment.js           \u2192 300KB (use date-fns/dayjs)\n  \u2502 lodash (full)       \u2192 70KB  (use lodash-es + tree shaking)\n  \u2502 chart libraries     \u2192 500KB (split away with lazy)\n  \u2502 icon libraries full \u2192 200KB (import individual icons)\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n```\n\n## Profiling in React DevTools\n\n```\nProfiler workflow:\n  1. Open DevTools \u2192 Components tab \u2192 Profiler\n  2. Click 'Record'\n  3. Perform the slow interaction\n  4. Click 'Stop'\n  5. Inspect flame chart:\n     - Gray bars: components that didn't render\n     - Colored bars: components that DID render\n     - Bar width = render duration\n  6. Click a component \u2192 see WHY it rendered:\n     - 'Props changed' \u2192 useCallback/useMemo needed\n     - 'Context changed' \u2192 split context\n     - 'State changed' \u2192 normal (expected)\n     - 'Parent rendered' \u2192 React.memo needed\n```\n\n## Web Vitals \u2014 what to actually measure\n\n```\nCore Web Vitals (Google's performance metrics):\n\n  LCP (Largest Contentful Paint)  < 2.5s\n    What: time until main content loads\n    Fix: code split, lazy load below-fold, preload fonts\n\n  INP (Interaction to Next Paint)  < 200ms\n    What: delay from interaction to visible response\n    Fix: useTransition, defer heavy renders, virtualise lists\n\n  CLS (Cumulative Layout Shift)  < 0.1\n    What: content jumping around while loading\n    Fix: reserve space for images/charts with skeleton placeholders\n```\n\n## Prefetching Route Chunks\n\n```tsx\n// Tell the browser to load a chunk before the user navigates\nimport { prefetch } from 'react-router-dom'; // or manual:\n\n// On Dashboard hover, preload Admin bundle\n<Link\n  to='/admin'\n  onMouseEnter={() => import('./routes/Admin')} // prefetches on hover\n>\n  Admin\n</Link>\n// When user clicks, chunk is already downloaded \u2192 instant navigation\n```\n\n## Common Pitfalls\n- Adding `React.memo` everywhere without profiling \u2014 adds overhead without benefit for cheap components\n- Lazy loading components that are needed immediately (above the fold) \u2014 causes layout shift and worse LCP\n- Not wrapping lazy routes in Suspense \u2014 React throws on missing Suspense\n- Using `useMemo` for values passed directly to JSX attributes \u2014 React.memo on the child component is the right tool\n- Not measuring before optimising \u2014 profile first, optimise second\n\n## Connections\n- **react-rendering** \u2014 React.memo + useMemo/useCallback are rendering-layer optimisations\n- **react-router** \u2014 lazy loading route components via React.lazy\n- **ts-tsconfig** \u2014 `noEmit: true` + `isolatedModules: true` is how Vite handles TS in this performance setup\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Best Practices** \u2014 Performance best practices: code-split with `React.lazy`, avoid anonymous functions in JSX (new reference each render), virtualise long lists with react-window.\n\n**Concurrent** \u2014 React 18 concurrent features: `useTransition` marks low-priority state updates so urgent updates (typing) stay snappy; `useDeferredValue` defers expensive derived state.\n\n**Error Handling** \u2014 Use Error Boundary components to catch render errors in a subtree and show a fallback UI instead of crashing the whole page.",
+  "guide": "# React Performance Optimisation\n\n## The Performance Mind Map\n\n```\nPerformance problems in React come from two sources:\n\n1. Too many renders\n   └── Fix: React.memo, useMemo, useCallback, split context\n\n2. Renders are too expensive\n   └── Fix: virtualize long lists, defer expensive work,\n             code split to reduce initial bundle\n\nAdditionally:\n3. Bundle too large → slow initial load\n   └── Fix: code splitting, tree shaking, lazy imports\n```\n\n## Code Splitting — only load what you need\n\nWithout code splitting, every route's code is in one JavaScript bundle. Users download ALL of it on first visit — even if they only visit `/home`.\n\n```\nWithout splitting:\n  User visits / → downloads app.js (1.2 MB)\n  app.js includes: Home + Dashboard + Admin + Charts + ...\n  Most of it unused on /\n\nWith splitting:\n  User visits / → downloads home-chunk.js (100 KB)\n  User visits /dashboard → downloads dashboard-chunk.js (300 KB) on demand\n  Admin never visited? Admin code never downloaded.\n```\n\n```tsx\n// React.lazy: dynamically import a component\nconst Dashboard = React.lazy(() => import('./routes/Dashboard'));\nconst Admin     = React.lazy(() => import('./routes/Admin'));\n\n// Wrap with Suspense to handle loading state\nfunction App() {\n  return (\n    <Suspense fallback={<PageSpinner />}>\n      <Routes>\n        <Route path='/dashboard' element={<Dashboard />} />\n        <Route path='/admin'     element={<Admin />}     />\n      </Routes>\n    </Suspense>\n  );\n}\n// Dashboard.js only loads when user navigates to /dashboard\n```\n\n## Suspense — declarative loading states\n\n```\nSuspense works by catching a 'promise throw' from lazy components\nand rendering the fallback until the promise resolves.\n\n<Suspense fallback={<Spinner />}>\n  <LazyComponent />\n</Suspense>\n\nTimeline:\n  1. React renders LazyComponent\n  2. LazyComponent throws a Promise (the dynamic import)\n  3. Suspense catches the Promise → renders <Spinner />\n  4. Promise resolves (JS loaded) → React renders LazyComponent\n  5. Spinner goes away, real content appears\n\nNesting Suspense boundaries:\n  <Suspense fallback={<PageSpinner />}>   ← outer (full page)\n    <Header />\n    <Suspense fallback={<CardSkeleton />}> ← inner (just this section)\n      <SlowSection />\n    </Suspense>\n  </Suspense>\n  Only the innermost containing Suspense shows its fallback.\n```\n\n## Virtualisation — rendering long lists\n\nRendering 10,000 `<Row>` components creates 10,000 DOM nodes — the browser slows to a crawl. Virtualisation renders only the rows visible in the viewport.\n\n```\nWithout virtualisation:\n  10,000 items → 10,000 DOM nodes → slow scroll/paint\n\nWith virtualisation (e.g. react-virtual, react-window):\n  10,000 items → ~20 DOM nodes in viewport\n  Scroll down → reuse those 20 rows, update their data\n  10,000 items → snappy scroll\n\nMental model:\n  ┌─────────────────────┐\n  │  Row 100 (visible)  │  ← real DOM node\n  │  Row 101 (visible)  │  ← real DOM node\n  │  Row 102 (visible)  │  ← real DOM node\n  └─────────────────────┘\n  Rows 1-99 and 103-10000: not in DOM\n```\n\n## useDeferredValue — downgrade priority of heavy renders\n\n```tsx\nfunction SearchResults({ query }: { query: string }) {\n  const deferredQuery = useDeferredValue(query);\n  // deferredQuery lags behind query during fast typing\n  // React prioritises updating the input over filtering results\n\n  const filtered = useMemo(\n    () => heavyFilter(allItems, deferredQuery),\n    [deferredQuery]\n  );\n\n  return (\n    <ul style={{ opacity: deferredQuery !== query ? 0.5 : 1 }}>\n      {/* Show stale results (dimmed) while new ones compute */}\n      {filtered.map(item => <li key={item.id}>{item.name}</li>)}\n    </ul>\n  );\n}\n```\n\n## Bundle Analysis\n\n```bash\n# Vite bundle visualiser\nnpm install --save-dev rollup-plugin-visualizer\n\n# vite.config.ts:\nimport { visualizer } from 'rollup-plugin-visualizer';\nplugins: [react(), visualizer({ open: true })]\n\n# After build:\nnpm run build  → opens interactive treemap in browser\n# Look for:\n#   Large third-party packages (moment.js 300KB → use date-fns)\n#   Duplicated dependencies\n#   Packages that should be split away\n```\n\n```\nCommon bundle bloat sources:\n  ┌─────────────────────────────────────────┐\n  │ moment.js           → 300KB (use date-fns/dayjs)\n  │ lodash (full)       → 70KB  (use lodash-es + tree shaking)\n  │ chart libraries     → 500KB (split away with lazy)\n  │ icon libraries full → 200KB (import individual icons)\n  └─────────────────────────────────────────┘\n```\n\n## Profiling in React DevTools\n\n```\nProfiler workflow:\n  1. Open DevTools → Components tab → Profiler\n  2. Click 'Record'\n  3. Perform the slow interaction\n  4. Click 'Stop'\n  5. Inspect flame chart:\n     - Gray bars: components that didn't render\n     - Colored bars: components that DID render\n     - Bar width = render duration\n  6. Click a component → see WHY it rendered:\n     - 'Props changed' → useCallback/useMemo needed\n     - 'Context changed' → split context\n     - 'State changed' → normal (expected)\n     - 'Parent rendered' → React.memo needed\n```\n\n## Web Vitals — what to actually measure\n\n```\nCore Web Vitals (Google's performance metrics):\n\n  LCP (Largest Contentful Paint)  < 2.5s\n    What: time until main content loads\n    Fix: code split, lazy load below-fold, preload fonts\n\n  INP (Interaction to Next Paint)  < 200ms\n    What: delay from interaction to visible response\n    Fix: useTransition, defer heavy renders, virtualise lists\n\n  CLS (Cumulative Layout Shift)  < 0.1\n    What: content jumping around while loading\n    Fix: reserve space for images/charts with skeleton placeholders\n```\n\n## Prefetching Route Chunks\n\n```tsx\n// Tell the browser to load a chunk before the user navigates\nimport { prefetch } from 'react-router-dom'; // or manual:\n\n// On Dashboard hover, preload Admin bundle\n<Link\n  to='/admin'\n  onMouseEnter={() => import('./routes/Admin')} // prefetches on hover\n>\n  Admin\n</Link>\n// When user clicks, chunk is already downloaded → instant navigation\n```\n\n## Common Pitfalls\n- Adding `React.memo` everywhere without profiling — adds overhead without benefit for cheap components\n- Lazy loading components that are needed immediately (above the fold) — causes layout shift and worse LCP\n- Not wrapping lazy routes in Suspense — React throws on missing Suspense\n- Using `useMemo` for values passed directly to JSX attributes — React.memo on the child component is the right tool\n- Not measuring before optimising — profile first, optimise second\n\n## Connections\n- **react-rendering** — React.memo + useMemo/useCallback are rendering-layer optimisations\n- **react-router** — lazy loading route components via React.lazy\n- **ts-tsconfig** — `noEmit: true` + `isolatedModules: true` is how Vite handles TS in this performance setup\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Best Practices** — Performance best practices: code-split with `React.lazy`, avoid anonymous functions in JSX (new reference each render), virtualise long lists with react-window.\n\n**Concurrent** — React 18 concurrent features: `useTransition` marks low-priority state updates so urgent updates (typing) stay snappy; `useDeferredValue` defers expensive derived state.\n\n**Error Handling** — Use Error Boundary components to catch render errors in a subtree and show a fallback UI instead of crashing the whole page.",
   "questions": [
     {
       "id": "rprf-q1",
@@ -20,7 +20,7 @@
         "Dashboard is shared between all users on the server"
       ],
       "answerIndex": 1,
-      "explanation": "React.lazy wraps a dynamic `import()`. When React first tries to render Dashboard, it triggers the import \u2014 downloading the chunk from the server. Until the download completes, the nearest Suspense shows its fallback. After download: component renders normally.",
+      "explanation": "React.lazy wraps a dynamic `import()`. When React first tries to render Dashboard, it triggers the import — downloading the chunk from the server. Until the download completes, the nearest Suspense shows its fallback. After download: component renders normally.",
       "tags": [
         "code-splitting",
         "React.lazy",
@@ -33,7 +33,7 @@
       "prompt": "Suspense works by:",
       "choices": [
         "Sets a timer before rendering",
-        "Catching a thrown Promise from a lazy component \u2014 showing fallback until Promise resolves",
+        "Catching a thrown Promise from a lazy component — showing fallback until Promise resolves",
         "Deferring all updates to the end of the event loop",
         "using requestIdleCallback"
       ],
@@ -51,7 +51,7 @@
       "prompt": "Virtualising a list of 10,000 items solves:",
       "choices": [
         "Slow network requests",
-        "Too many DOM nodes \u2014 only visible rows exist in the DOM; others are recycled on scroll",
+        "Too many DOM nodes — only visible rows exist in the DOM; others are recycled on scroll",
         "State management complexity",
         "Bundle size"
       ],
@@ -69,7 +69,7 @@
       "prompt": "What is `useDeferredValue` and when should you use it?",
       "choices": [
         "Delays state updates until the next day",
-        "Returns a lagged version of a value \u2014 React prioritises urgent updates (input change) over the deferred computation (heavy filter/sort using the value)",
+        "Returns a lagged version of a value — React prioritises urgent updates (input change) over the deferred computation (heavy filter/sort using the value)",
         "Memoises a value permanently",
         "Replaces useEffect for async operations"
       ],
@@ -87,12 +87,12 @@
       "prompt": "When using `React.lazy` without a `<Suspense>` boundary anywhere above in the tree, what happens?",
       "choices": [
         "The component renders synchronously",
-        "React throws an error \u2014 every lazy component must have a Suspense boundary ancestor",
+        "React throws an error — every lazy component must have a Suspense boundary ancestor",
         "The lazy component silently shows nothing",
         "React automatically adds a fallback"
       ],
       "answerIndex": 1,
-      "explanation": "React.lazy throws a Promise during render. If there's no Suspense boundary to catch it, the Promise propagates as an uncaught error \u2014 React renders the nearest ErrorBoundary (or crashes with an unhandled error). Always wrap lazy routes in at least one Suspense.",
+      "explanation": "React.lazy throws a Promise during render. If there's no Suspense boundary to catch it, the Promise propagates as an uncaught error — React renders the nearest ErrorBoundary (or crashes with an unhandled error). Always wrap lazy routes in at least one Suspense.",
       "tags": [
         "Suspense",
         "lazy",
@@ -105,12 +105,12 @@
       "prompt": "What is the main benefit of nested Suspense boundaries?",
       "choices": [
         "Better error handling",
-        "Fine-grained loading states \u2014 each section shows its own skeleton/spinner independently rather than the whole page waiting for the slowest chunk",
+        "Fine-grained loading states — each section shows its own skeleton/spinner independently rather than the whole page waiting for the slowest chunk",
         "Multiple fallbacks merge into one",
         "Required for nested routes"
       ],
       "answerIndex": 1,
-      "explanation": "A single top-level Suspense shows one spinner for everything \u2014 all sections wait for the slowest one. Nested Suspense lets fast sections display immediately while slow sections show local skeletons. Users see progressive content instead of one long blank wait.",
+      "explanation": "A single top-level Suspense shows one spinner for everything — all sections wait for the slowest one. Nested Suspense lets fast sections display immediately while slow sections show local skeletons. Users see progressive content instead of one long blank wait.",
       "tags": [
         "Suspense",
         "loading-states",
@@ -123,7 +123,7 @@
       "prompt": "React DevTools Profiler shows a component rendered with reason 'Props changed'. The component is identical visually. The root cause is likely:",
       "choices": [
         "A bug in React",
-        "An object or function prop created inline in the parent's JSX \u2014 new reference every render despite same content",
+        "An object or function prop created inline in the parent's JSX — new reference every render despite same content",
         "The component has too many hooks",
         "Strict Mode"
       ],
@@ -150,7 +150,7 @@
         1,
         3
       ],
-      "explanation": "Code splitting (A), tree shaking (B), and lazy images (D) all reduce the amount of data downloaded on first visit. React.memo (C) affects runtime rendering performance \u2014 not initial load or bundle size.",
+      "explanation": "Code splitting (A), tree shaking (B), and lazy images (D) all reduce the amount of data downloaded on first visit. React.memo (C) affects runtime rendering performance — not initial load or bundle size.",
       "tags": [
         "performance",
         "bundle",
@@ -163,7 +163,7 @@
       "prompt": "LCP (Largest Contentful Paint) measures:",
       "choices": [
         "How long JavaScript takes to execute",
-        "When the largest content element (image, text block) becomes visible \u2014 a Core Web Vital targeting perceived load speed",
+        "When the largest content element (image, text block) becomes visible — a Core Web Vital targeting perceived load speed",
         "Memory usage",
         "Number of re-renders"
       ],
@@ -181,12 +181,12 @@
       "prompt": "Prefetching a route chunk on Link hover (`onMouseEnter`) improves:",
       "choices": [
         "First page load time",
-        "Subsequent navigation speed \u2014 the chunk is downloaded during hover (300-500ms user decision time) so it's ready when they click",
+        "Subsequent navigation speed — the chunk is downloaded during hover (300-500ms user decision time) so it's ready when they click",
         "SEO scores",
         "Server response time"
       ],
       "answerIndex": 1,
-      "explanation": "There's typically 300-500ms between 'mouse hovers link' and 'user clicks'. Triggering `import('./Route')` on hover downloads the chunk during that window. When the user clicks, navigation is instant \u2014 the chunk is already cached. A simple and high-value optimisation.",
+      "explanation": "There's typically 300-500ms between 'mouse hovers link' and 'user clicks'. Triggering `import('./Route')` on hover downloads the chunk during that window. When the user clicks, navigation is instant — the chunk is already cached. A simple and high-value optimisation.",
       "tags": [
         "performance",
         "prefetching",
@@ -198,13 +198,13 @@
       "type": "mcq",
       "prompt": "You lazy load a hero banner component that renders above the fold. The result is:",
       "choices": [
-        "Improved LCP \u2014 less initial JS",
-        "Worse LCP \u2014 the banner is delayed behind a dynamic import; users see a spinner where content should immediately appear",
+        "Improved LCP — less initial JS",
+        "Worse LCP — the banner is delayed behind a dynamic import; users see a spinner where content should immediately appear",
         "No change",
         "Improved FCP only"
       ],
       "answerIndex": 1,
-      "explanation": "Lazy loading should only apply to below-fold or rarely visited code. Above-fold content must load eagerly for good LCP. Lazy loading the hero banner means users see a blank/spinner where the main content should be \u2014 hurting LCP and user experience.",
+      "explanation": "Lazy loading should only apply to below-fold or rarely visited code. Above-fold content must load eagerly for good LCP. Lazy loading the hero banner means users see a blank/spinner where the main content should be — hurting LCP and user experience.",
       "tags": [
         "performance",
         "lazy",
@@ -217,7 +217,7 @@
       "prompt": "What does a bundle analyser (rollup-plugin-visualizer) help you find?",
       "choices": [
         "Runtime performance bottlenecks",
-        "Which packages contribute most to bundle size \u2014 helping identify oversized dependencies to replace or split",
+        "Which packages contribute most to bundle size — helping identify oversized dependencies to replace or split",
         "Memory leaks in components",
         "Which hooks fire too often"
       ],
@@ -234,7 +234,7 @@
       "prompt": "CLS (Cumulative Layout Shift) is caused by:",
       "choices": [
         "Too many React components",
-        "Content shifting position after initial render \u2014 usually images/ads/fonts loading without reserved space",
+        "Content shifting position after initial render — usually images/ads/fonts loading without reserved space",
         "Slow API responses",
         "CSS transitions"
       ],
@@ -252,12 +252,12 @@
       "prompt": "When is `useDeferredValue` better than `useTransition`?",
       "choices": [
         "useDeferredValue is always better",
-        "When you don't control the state setter \u2014 e.g., you receive a prop value and want to defer expensive work based on it",
+        "When you don't control the state setter — e.g., you receive a prop value and want to defer expensive work based on it",
         "For async operations",
         "For form inputs only"
       ],
       "answerIndex": 1,
-      "explanation": "`useTransition` wraps a setter: `startTransition(() => setState(x))`. `useDeferredValue` wraps the value: `const deferred = useDeferredValue(prop)`. When you receive a value from a parent (no access to the setter), useDeferredValue is the tool. When you control the setter, both work \u2014 useTransition gives you isPending.",
+      "explanation": "`useTransition` wraps a setter: `startTransition(() => setState(x))`. `useDeferredValue` wraps the value: `const deferred = useDeferredValue(prop)`. When you receive a value from a parent (no access to the setter), useDeferredValue is the tool. When you control the setter, both work — useTransition gives you isPending.",
       "tags": [
         "useDeferredValue",
         "useTransition",
@@ -292,12 +292,12 @@
       "prompt": "Tree shaking eliminates:",
       "choices": [
         "Unused React components from your source",
-        "Exported functions from libraries that you imported but never called \u2014 only the used exports are included in the bundle",
+        "Exported functions from libraries that you imported but never called — only the used exports are included in the bundle",
         "Duplicate npm packages",
         "Dead CSS rules"
       ],
       "answerIndex": 1,
-      "explanation": "Tree shaking is a build step that removes 'dead code' \u2014 exports that were never imported anywhere. Libraries must use ES module syntax (`export const foo = ...`) for tree shaking to work. CommonJS (`module.exports = { foo, bar, baz }`) is opaque to the shaker.",
+      "explanation": "Tree shaking is a build step that removes 'dead code' — exports that were never imported anywhere. Libraries must use ES module syntax (`export const foo = ...`) for tree shaking to work. CommonJS (`module.exports = { foo, bar, baz }`) is opaque to the shaker.",
       "tags": [
         "performance",
         "bundle",
@@ -315,7 +315,7 @@
         "INP requires JavaScript disabled"
       ],
       "answerIndex": 1,
-      "explanation": "FID measured only the first interaction \u2014 if your page was slow on the 5th click but fast on the first, FID looked fine. INP (Interaction to Next Paint) measures the slowest interaction in the session, giving a more accurate picture of real-world responsiveness.",
+      "explanation": "FID measured only the first interaction — if your page was slow on the 5th click but fast on the first, FID looked fine. INP (Interaction to Next Paint) measures the slowest interaction in the session, giving a more accurate picture of real-world responsiveness.",
       "tags": [
         "performance",
         "web-vitals",
@@ -333,7 +333,7 @@
         "Use useMemo inside DataChart"
       ],
       "answerIndex": 1,
-      "explanation": "React.lazy splits the chart library out of the initial bundle. Suspense shows a skeleton while it loads. useTransition can defer the chart's data processing so the rest of the page renders first. useMemo (D) helps if the chart renders repeatedly with the same data \u2014 but doesn't speed up the initial render.",
+      "explanation": "React.lazy splits the chart library out of the initial bundle. Suspense shows a skeleton while it loads. useTransition can defer the chart's data processing so the rest of the page renders first. useMemo (D) helps if the chart renders repeatedly with the same data — but doesn't speed up the initial render.",
       "tags": [
         "performance",
         "code-splitting",
@@ -346,7 +346,7 @@
       "prompt": "React's Profiler component in JSX can be used to:",
       "choices": [
         "Show performance metrics to end users",
-        "Measure render durations programmatically in development \u2014 captures id, phase, actualDuration for each render of wrapped components",
+        "Measure render durations programmatically in development — captures id, phase, actualDuration for each render of wrapped components",
         "Enable Concurrent Mode",
         "Replace useMemo"
       ],
@@ -368,11 +368,63 @@
         "Move all state to the top of the component tree"
       ],
       "answerIndex": 1,
-      "explanation": "Premature optimisation adds complexity (useMemo hooks, memo wrapping, lazy boundaries) without benefit \u2014 and can actually worsen performance (memo comparison overhead on cheap components). Profile first, find the actual bottleneck (bundle size? render count? render duration?), then apply the appropriate fix.",
+      "explanation": "Premature optimisation adds complexity (useMemo hooks, memo wrapping, lazy boundaries) without benefit — and can actually worsen performance (memo comparison overhead on cheap components). Profile first, find the actual bottleneck (bundle size? render count? render duration?), then apply the appropriate fix.",
       "tags": [
         "performance",
         "profiling",
         "best-practices"
+      ]
+    },
+    {
+      "id": "react-performance-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between React.memo, useMemo, and useCallback?",
+      "sampleAnswer": "React.memo is a higher-order component that memoizes the rendered output of a component — it skips re-rendering if props haven't changed. useMemo memoizes the result of an expensive computation inside a component, recalculating only when dependencies change. useCallback memoizes a function reference, preventing a new function instance from being created on every render (important when passing callbacks to memoized child components). All three avoid unnecessary work but have different targets: component, value, and function respectively.",
+      "criteria": [
+        {
+          "id": "react-performance-sa1-c1",
+          "concept": "React.memo memoizes component renders based on props equality",
+          "keywords": [
+            "React.memo",
+            "component",
+            "re-render",
+            "props",
+            "memoize"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "react-performance-sa1-c2",
+          "concept": "useMemo memoizes an expensive computed value",
+          "keywords": [
+            "useMemo",
+            "computed value",
+            "expensive",
+            "calculation"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "react-performance-sa1-c3",
+          "concept": "useCallback memoizes a function reference to prevent re-creation",
+          "keywords": [
+            "useCallback",
+            "function",
+            "reference",
+            "stable",
+            "callback"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "memo = component skip; useMemo = value cache; useCallback = stable function reference.",
+      "tags": [
+        "react",
+        "performance",
+        "memo",
+        "useMemo",
+        "useCallback"
       ]
     }
   ],
@@ -388,7 +440,7 @@
     },
     {
       "id": "rprf-fc2",
-      "front": "Virtualisation \u2014 when to use",
+      "front": "Virtualisation — when to use",
       "back": "When rendering 100+ items in a list causes jank. Libraries: react-virtual, react-window. Only renders visible rows (~20). Reuses DOM nodes on scroll.",
       "tags": [
         "virtualisation",
@@ -416,7 +468,7 @@
     {
       "id": "rprf-fc5",
       "front": "Bundle analyser (Vite)",
-      "back": "rollup-plugin-visualizer. Shows treemap of bundle. Find: moment.js (300KB \u2192 use dayjs), full lodash (use lodash-es), chart library (lazy load), duplicate deps.",
+      "back": "rollup-plugin-visualizer. Shows treemap of bundle. Find: moment.js (300KB → use dayjs), full lodash (use lodash-es), chart library (lazy load), duplicate deps.",
       "tags": [
         "bundle",
         "performance"
@@ -434,7 +486,7 @@
     {
       "id": "rprf-fc7",
       "front": "Profiler 'why did it render' reasons",
-      "back": "Props changed \u2192 useMemo/useCallback. Context changed \u2192 split context. State changed \u2192 expected. Parent rendered \u2192 React.memo.",
+      "back": "Props changed → useMemo/useCallback. Context changed → split context. State changed → expected. Parent rendered → React.memo.",
       "tags": [
         "profiling",
         "performance"
@@ -443,7 +495,7 @@
     {
       "id": "rprf-fc8",
       "front": "Prefetch on hover",
-      "back": "`onMouseEnter={() => import('./Route')}` \u2014 downloads chunk during 300ms hover-to-click window. Navigation is instant on click. Simple high-value optimisation.",
+      "back": "`onMouseEnter={() => import('./Route')}` — downloads chunk during 300ms hover-to-click window. Navigation is instant on click. Simple high-value optimisation.",
       "tags": [
         "prefetching",
         "performance"
@@ -451,7 +503,7 @@
     }
   ],
   "project": {
-    "brief": "You are optimising a product listing page that shows 500 products with images, performs client-side filter/sort, and has a sidebar with complex chart components. Users report: slow initial load (5s), jank when filtering, layout shift when images load. 1) Identify which performance problems correspond to which metrics (LCP, INP, CLS). 2) Design the code-splitting strategy \u2014 what gets lazy loaded and what doesn't? 3) How do you handle the 500-item filter without jank? 4) How do you eliminate layout shift from product images? 5) Which bundle analysis step would you run first?",
+    "brief": "You are optimising a product listing page that shows 500 products with images, performs client-side filter/sort, and has a sidebar with complex chart components. Users report: slow initial load (5s), jank when filtering, layout shift when images load. 1) Identify which performance problems correspond to which metrics (LCP, INP, CLS). 2) Design the code-splitting strategy — what gets lazy loaded and what doesn't? 3) How do you handle the 500-item filter without jank? 4) How do you eliminate layout shift from product images? 5) Which bundle analysis step would you run first?",
     "checklist": [
       {
         "id": "c1",
@@ -475,15 +527,15 @@
       },
       {
         "id": "c5",
-        "text": "Bundle: npm run build \u2192 rollup-plugin-visualizer treemap \u2192 identify top 3 largest chunks first",
+        "text": "Bundle: npm run build → rollup-plugin-visualizer treemap → identify top 3 largest chunks first",
         "weight": 1
       }
     ],
     "hints": [
-      "LCP fix: code split chart library (500KB) \u2014 it's not needed for initial page render.",
+      "LCP fix: code split chart library (500KB) — it's not needed for initial page render.",
       "INP / filter jank: useDeferredValue(filterQuery) + useMemo(() => filter(products, deferredQuery), [deferredQuery]).",
-      "CLS / image shift: always provide width and height on product images \u2014 browser reserves space before image loads.",
-      "Bundle analysis: npm run build then open stats.html from visualizer \u2014 sort by size."
+      "CLS / image shift: always provide width and height on product images — browser reserves space before image loads.",
+      "Bundle analysis: npm run build then open stats.html from visualizer — sort by size."
     ]
   },
   "practice": {
@@ -491,12 +543,12 @@
     "labs": [
       {
         "id": "find-optimisations",
-        "title": "\ud83d\ude80 Lab 1 \u00b7 Find optimisations",
+        "title": "🚀 Lab 1 · Find optimisations",
         "description": "## Goal\nGrep every `memo`, `useMemo`, `useCallback`.\n\n**Commands:** `grep`, `grep -c`",
         "setup": {
           "scratchDir": "/home/student/react-perf",
           "files": {
-            "Heavy.tsx": "import { memo, useMemo, useCallback, useState } from \"react\"\nfunction expensive(n: number): number {\n    let total = 0\n    for (let i = 0; i < n * 1000; i++) total += i\n    return total\n}\nexport const HeavyRow = memo(function HeavyRow({ value }: { value: number }) {\n    return <li>{value}</li>\n})\nexport function Heavy({ size }: { size: number }) {\n    const [tick, setTick] = useState(0)\n    const big = useMemo(() => expensive(size), [size])\n    const onClick = useCallback(() => setTick(t => t + 1), [])\n    return <button onClick={onClick}>{tick} \u00b7 {big}</button>\n}\n// TODO: virtualise the list\n"
+            "Heavy.tsx": "import { memo, useMemo, useCallback, useState } from \"react\"\nfunction expensive(n: number): number {\n    let total = 0\n    for (let i = 0; i < n * 1000; i++) total += i\n    return total\n}\nexport const HeavyRow = memo(function HeavyRow({ value }: { value: number }) {\n    return <li>{value}</li>\n})\nexport function Heavy({ size }: { size: number }) {\n    const [tick, setTick] = useState(0)\n    const big = useMemo(() => expensive(size), [size])\n    const onClick = useCallback(() => setTick(t => t + 1), [])\n    return <button onClick={onClick}>{tick} · {big}</button>\n}\n// TODO: virtualise the list\n"
           }
         },
         "challenges": [
@@ -528,6 +580,112 @@
             "prompt": "Find the `function expensive(` declaration.",
             "expectCommand": "grep\\s+.*function\\s+expensive\\(.*Heavy\\.tsx"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare React.memo vs PureComponent.",
+    "items": [
+      {
+        "id": "react-performance-cc1",
+        "prompt": "Compare React.memo (functional) and PureComponent (class) for preventing unnecessary re-renders.",
+        "mode": "compare",
+        "optionA": {
+          "label": "React.PureComponent (class)",
+          "content": "class ExpensiveList extends React.PureComponent {\n  render() { return <div>{this.props.items.join(',')}</div>; }\n}\n// Performs shallow prop comparison automatically\n// Same as React.memo but for class components\n// Only works with class components\n// Legacy — avoid in new code"
+        },
+        "dimensions": [
+          "component type",
+          "custom comparison",
+          "modern usage"
+        ],
+        "expectedFindings": [
+          "React.memo is the functional component equivalent of PureComponent",
+          "Both perform shallow prop comparison to skip unnecessary re-renders",
+          "React.memo accepts a custom comparison function for deep equality or derived equality",
+          "PureComponent is legacy — React.memo is the modern equivalent"
+        ],
+        "explanation": "React.memo is the modern equivalent of PureComponent; use it with functional components.",
+        "tags": [
+          "react",
+          "performance",
+          "memo",
+          "PureComponent"
+        ],
+        "optionB": {
+          "label": "React.memo (functional)",
+          "content": "const ExpensiveList = React.memo(function({items}) {\n  return <div>{items.join(',')}</div>;\n});\n// Shallow prop comparison by default\n// Accept custom comparator:\nReact.memo(Component, (prev, next) => prev.id === next.id)\n// Works with functional components\n// Modern approach"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate lazy loading vs eager loading for route components.",
+    "items": [
+      {
+        "id": "react-performance-sj1",
+        "prompt": "Your React app has 10 routes. Should you lazy-load routes or eagerly load them all?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Eager loading (all routes upfront)",
+            "content": "import Dashboard from './Dashboard';\nimport Settings from './Settings';\n// All code downloaded before first render\n// Large initial bundle\n// Fast subsequent navigation\n// Appropriate for small apps (<50KB routes)"
+          },
+          {
+            "id": "b",
+            "label": "Lazy loading with React.lazy + Suspense",
+            "content": "const Dashboard = React.lazy(() => import('./Dashboard'));\nconst Settings = React.lazy(() => import('./Settings'));\n// Each route split into separate chunk\n// Downloaded only when route is visited\n// Faster initial load (smaller initial bundle)\n// Requires Suspense with fallback UI"
+          }
+        ],
+        "criteria": [
+          "initial load time",
+          "subsequent navigation",
+          "user experience"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "react-performance-sj1-j1",
+            "concept": "lazy loading reduces initial bundle — only the current route's code is downloaded first",
+            "keywords": [
+              "lazy",
+              "initial bundle",
+              "smaller",
+              "code split"
+            ],
+            "weight": 50
+          },
+          {
+            "id": "react-performance-sj1-j2",
+            "concept": "subsequent navigation loads the chunk on demand — slight delay on first visit",
+            "keywords": [
+              "on demand",
+              "first visit",
+              "chunk",
+              "subsequent"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "react-performance-sj1-j3",
+            "concept": "Suspense with fallback handles the loading state gracefully",
+            "keywords": [
+              "Suspense",
+              "fallback",
+              "loading",
+              "graceful"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "Lazy load routes in any app with multiple routes — the initial bundle size savings justify the navigation overhead.",
+        "tags": [
+          "react",
+          "performance",
+          "lazy-loading",
+          "code-splitting"
         ]
       }
     ]

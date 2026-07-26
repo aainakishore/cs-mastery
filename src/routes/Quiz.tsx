@@ -72,6 +72,8 @@ function formatAnswer(question: Question, answer: unknown): string {
     }
     case 'fillBlank':
       return String(answer).trim() || 'No answer'
+    case 'shortAnswer':
+      return String(answer).trim() || 'No answer'
     default:
       return 'No answer'
   }
@@ -92,6 +94,8 @@ function formatCorrectAnswer(question: Question): string {
         .join('; ')
     case 'fillBlank':
       return question.accepted.join(' / ')
+    case 'shortAnswer':
+      return question.sampleAnswer
     default:
       return 'Unknown'
   }

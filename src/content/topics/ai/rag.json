@@ -7,7 +7,7 @@
   "prereqs": [
     "llms"
   ],
-  "guide": "# RAG \u2014 Retrieval-Augmented Generation\n\nRAG combines an LLM's reasoning with a **retrieval step** that finds relevant documents before generating an answer. It grounds LLM responses in real, up-to-date information.\n\n## The RAG Pipeline\n\n```\nUser question\n    \u2193\n1. Embed question \u2192 vector (e.g., \"What is our refund policy?\")\n    \u2193\n2. Search vector database for similar document chunks\n    k-nearest neighbors search returns top-5 chunks\n    \u2193\n3. Inject retrieved chunks into LLM prompt:\n   System: \"Answer using only these documents: [chunk1] [chunk2]...\"\n   User:   \"What is our refund policy?\"\n    \u2193\n4. LLM generates grounded answer\n    \u2193\n5. (Optional) Return source citations\n```\n\n## Building the Knowledge Base\n\n```python\nfrom langchain.text_splitter import RecursiveCharacterTextSplitter\nfrom langchain_openai import OpenAIEmbeddings\nfrom langchain_community.vectorstores import FAISS\n\n# 1. Load documents\ndocuments = load_pdfs(\"knowledge_base/\")\n\n# 2. Chunk (overlap preserves context across boundaries)\nsplitter = RecursiveCharacterTextSplitter(\n    chunk_size=500,       # characters per chunk\n    chunk_overlap=50,     # overlap between chunks\n)\nchunks = splitter.split_documents(documents)\n\n# 3. Embed and store in vector DB\nembeddings = OpenAIEmbeddings(model=\"text-embedding-3-small\")\nvectorstore = FAISS.from_documents(chunks, embeddings)\nvectorstore.save_local(\"faiss_index\")\n```\n\n## Retrieval + Generation\n\n```python\nfrom langchain_openai import ChatOpenAI\nfrom langchain.chains import RetrievalQA\n\nvectorstore = FAISS.load_local(\"faiss_index\", embeddings)\nretriever = vectorstore.as_retriever(search_kwargs={\"k\": 5})\n\nllm = ChatOpenAI(model=\"gpt-4o\", temperature=0)\n\nqa_chain = RetrievalQA.from_chain_type(\n    llm=llm,\n    retriever=retriever,\n    return_source_documents=True\n)\n\nresult = qa_chain.invoke({\"query\": \"What is the refund policy?\"})\nprint(result[\"result\"])      # LLM answer\nprint(result[\"source_documents\"])  # Which chunks were used\n```\n\n## Vector Search and Embeddings\n\n```\nText embedding:\n  \"The quick brown fox\" \u2192 [0.23, -0.15, 0.87, ...]  (1536-dim vector for text-embedding-3-small)\n\nSemantic similarity:\n  \"dog\" and \"canine\" \u2192 similar vectors (high cosine similarity)\n  \"dog\" and \"galaxy\" \u2192 dissimilar vectors (low cosine similarity)\n\nVector databases: FAISS (local), Pinecone, Weaviate, pgvector (PostgreSQL)\n```\n\n## RAG vs Fine-Tuning\n\n```\nRAG:\n  \u2713 Knowledge updatable without retraining (add docs to vector DB)\n  \u2713 Transparent (can show source citations)\n  \u2713 Handles fresh/real-time data\n  \u2717 Requires retrieval infrastructure\n  \u2717 Answer quality limited by retrieval quality\n\nFine-tuning:\n  \u2713 Bakes domain knowledge into model weights\n  \u2713 No runtime retrieval step\n  \u2717 Expensive to update (retrain)\n  \u2717 Opaque (no citations)\n  \u2717 Knowledge becomes stale\n```\n\n## Common Pitfalls\n- **Wrong chunk size** \u2014 too large = irrelevant info dilutes prompt. Too small = loses context. Test 200-1000 chars.\n- **Missing overlap** \u2014 chunks with no overlap break sentences at boundaries. Use 10-20% overlap.\n- **Top-K set too high** \u2014 too many retrieved chunks exceed context window or distract the LLM. Start with k=3-5.\n- **Not filtering by metadata** \u2014 pre-filter by document type, date, or department before embedding search for relevance.\n\n\n## RAG Architecture\n\n```\nQuery: \"What is our refund policy?\"\n\n                    \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\nUser Query \u2500\u2500\u2500\u2500\u2500\u2192  \u2502  Embed Query    \u2502 \u2192 query vector\n                    \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n                             \u2193\n                    \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n                    \u2502  Vector Search  \u2502 \u2192 top-k chunks\n                    \u2502  (ANN index)    \u2502\n                    \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n                             \u2193\n                    \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n                    \u2502  Prompt = System + Context  \u2502\n                    \u2502  + Query                    \u2502\n                    \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n                             \u2193\n                    \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n                    \u2502     LLM         \u2502 \u2192 Grounded Answer\n                    \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n```\n\n## Chunking Strategies\n\n```\nFixed-size:     Split every 512 tokens. Simple but can cut mid-sentence.\nSentence-aware: Split at sentence boundaries within token limit.\nSemantic:       Split at topic boundaries (paragraph, heading).\nHierarchical:   Store document summary + chunks. Retrieve at both levels.\n\nOverlap:        50-100 token overlap between chunks \u2014 preserves context \n                at chunk boundaries.\n```\n\n## Embedding Model Selection\n\n```\ntext-embedding-3-large (OpenAI): 3072-dim, best quality, API-only\ntext-embedding-3-small (OpenAI): 1536-dim, 5\u00d7 cheaper\nall-MiniLM-L6-v2 (local):        384-dim, fast, free\nCohere embed-3:                   1024-dim, multilingual\n\nKey: embed queries and documents with the SAME model.\n```\n\n## Evaluation Metrics (RAGAS)\n\n```\nFaithfulness:        Does answer use ONLY retrieved context? (no hallucination)\nAnswer Relevancy:    Does answer address the question?\nContext Recall:      Did retrieval find all necessary chunks?\nContext Precision:   Are retrieved chunks all relevant? (no noise)\n```\n\n## References & Further Learning\n- \ud83d\udcc4 **RAG paper**: \"Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks\" \u2014 Lewis et al. (arxiv.org/abs/2005.11401)\n- \ud83d\udcc4 **RAGAS**: \"RAGAS: Automated Evaluation of RAG\" (arxiv.org/abs/2309.15217)\n- \ud83c\udfa5 **LangChain** \"RAG from scratch\" series (YouTube playlist)\n- \ud83c\udfa5 **Greg Kamradt** \"5 Levels of Text Splitting\" (YouTube) \u2014 chunking strategies deep dive\n- \ud83d\udcd6 **LlamaIndex docs** \u2014 llamaindex.ai \u2014 comprehensive RAG framework\n- \ud83d\udcd6 **Weaviate blog** \u2014 weaviate.io/blog \u2014 vector DB + RAG tutorials with diagrams\n- \ud83d\uddbc\ufe0f **Diagram**: \"Advanced RAG Techniques\" \u2014 towardsdatascience.com\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Comparison** \u2014 RAG vs fine-tuning: RAG grounds answers in up-to-date retrieved documents at query time; fine-tuning bakes knowledge into weights but goes stale.",
+  "guide": "# RAG — Retrieval-Augmented Generation\n\nRAG combines an LLM's reasoning with a **retrieval step** that finds relevant documents before generating an answer. It grounds LLM responses in real, up-to-date information.\n\n## The RAG Pipeline\n\n```\nUser question\n    ↓\n1. Embed question → vector (e.g., \"What is our refund policy?\")\n    ↓\n2. Search vector database for similar document chunks\n    k-nearest neighbors search returns top-5 chunks\n    ↓\n3. Inject retrieved chunks into LLM prompt:\n   System: \"Answer using only these documents: [chunk1] [chunk2]...\"\n   User:   \"What is our refund policy?\"\n    ↓\n4. LLM generates grounded answer\n    ↓\n5. (Optional) Return source citations\n```\n\n## Building the Knowledge Base\n\n```python\nfrom langchain.text_splitter import RecursiveCharacterTextSplitter\nfrom langchain_openai import OpenAIEmbeddings\nfrom langchain_community.vectorstores import FAISS\n\n# 1. Load documents\ndocuments = load_pdfs(\"knowledge_base/\")\n\n# 2. Chunk (overlap preserves context across boundaries)\nsplitter = RecursiveCharacterTextSplitter(\n    chunk_size=500,       # characters per chunk\n    chunk_overlap=50,     # overlap between chunks\n)\nchunks = splitter.split_documents(documents)\n\n# 3. Embed and store in vector DB\nembeddings = OpenAIEmbeddings(model=\"text-embedding-3-small\")\nvectorstore = FAISS.from_documents(chunks, embeddings)\nvectorstore.save_local(\"faiss_index\")\n```\n\n## Retrieval + Generation\n\n```python\nfrom langchain_openai import ChatOpenAI\nfrom langchain.chains import RetrievalQA\n\nvectorstore = FAISS.load_local(\"faiss_index\", embeddings)\nretriever = vectorstore.as_retriever(search_kwargs={\"k\": 5})\n\nllm = ChatOpenAI(model=\"gpt-4o\", temperature=0)\n\nqa_chain = RetrievalQA.from_chain_type(\n    llm=llm,\n    retriever=retriever,\n    return_source_documents=True\n)\n\nresult = qa_chain.invoke({\"query\": \"What is the refund policy?\"})\nprint(result[\"result\"])      # LLM answer\nprint(result[\"source_documents\"])  # Which chunks were used\n```\n\n## Vector Search and Embeddings\n\n```\nText embedding:\n  \"The quick brown fox\" → [0.23, -0.15, 0.87, ...]  (1536-dim vector for text-embedding-3-small)\n\nSemantic similarity:\n  \"dog\" and \"canine\" → similar vectors (high cosine similarity)\n  \"dog\" and \"galaxy\" → dissimilar vectors (low cosine similarity)\n\nVector databases: FAISS (local), Pinecone, Weaviate, pgvector (PostgreSQL)\n```\n\n## RAG vs Fine-Tuning\n\n```\nRAG:\n  ✓ Knowledge updatable without retraining (add docs to vector DB)\n  ✓ Transparent (can show source citations)\n  ✓ Handles fresh/real-time data\n  ✗ Requires retrieval infrastructure\n  ✗ Answer quality limited by retrieval quality\n\nFine-tuning:\n  ✓ Bakes domain knowledge into model weights\n  ✓ No runtime retrieval step\n  ✗ Expensive to update (retrain)\n  ✗ Opaque (no citations)\n  ✗ Knowledge becomes stale\n```\n\n## Common Pitfalls\n- **Wrong chunk size** — too large = irrelevant info dilutes prompt. Too small = loses context. Test 200-1000 chars.\n- **Missing overlap** — chunks with no overlap break sentences at boundaries. Use 10-20% overlap.\n- **Top-K set too high** — too many retrieved chunks exceed context window or distract the LLM. Start with k=3-5.\n- **Not filtering by metadata** — pre-filter by document type, date, or department before embedding search for relevance.\n\n\n## RAG Architecture\n\n```\nQuery: \"What is our refund policy?\"\n\n                    ┌─────────────────┐\nUser Query ─────→  │  Embed Query    │ → query vector\n                    └────────┬────────┘\n                             ↓\n                    ┌─────────────────┐\n                    │  Vector Search  │ → top-k chunks\n                    │  (ANN index)    │\n                    └────────┬────────┘\n                             ↓\n                    ┌─────────────────────────────┐\n                    │  Prompt = System + Context  │\n                    │  + Query                    │\n                    └────────┬────────────────────┘\n                             ↓\n                    ┌─────────────────┐\n                    │     LLM         │ → Grounded Answer\n                    └─────────────────┘\n```\n\n## Chunking Strategies\n\n```\nFixed-size:     Split every 512 tokens. Simple but can cut mid-sentence.\nSentence-aware: Split at sentence boundaries within token limit.\nSemantic:       Split at topic boundaries (paragraph, heading).\nHierarchical:   Store document summary + chunks. Retrieve at both levels.\n\nOverlap:        50-100 token overlap between chunks — preserves context \n                at chunk boundaries.\n```\n\n## Embedding Model Selection\n\n```\ntext-embedding-3-large (OpenAI): 3072-dim, best quality, API-only\ntext-embedding-3-small (OpenAI): 1536-dim, 5× cheaper\nall-MiniLM-L6-v2 (local):        384-dim, fast, free\nCohere embed-3:                   1024-dim, multilingual\n\nKey: embed queries and documents with the SAME model.\n```\n\n## Evaluation Metrics (RAGAS)\n\n```\nFaithfulness:        Does answer use ONLY retrieved context? (no hallucination)\nAnswer Relevancy:    Does answer address the question?\nContext Recall:      Did retrieval find all necessary chunks?\nContext Precision:   Are retrieved chunks all relevant? (no noise)\n```\n\n## References & Further Learning\n- 📄 **RAG paper**: \"Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks\" — Lewis et al. (arxiv.org/abs/2005.11401)\n- 📄 **RAGAS**: \"RAGAS: Automated Evaluation of RAG\" (arxiv.org/abs/2309.15217)\n- 🎥 **LangChain** \"RAG from scratch\" series (YouTube playlist)\n- 🎥 **Greg Kamradt** \"5 Levels of Text Splitting\" (YouTube) — chunking strategies deep dive\n- 📖 **LlamaIndex docs** — llamaindex.ai — comprehensive RAG framework\n- 📖 **Weaviate blog** — weaviate.io/blog — vector DB + RAG tutorials with diagrams\n- 🖼️ **Diagram**: \"Advanced RAG Techniques\" — towardsdatascience.com\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Comparison** — RAG vs fine-tuning: RAG grounds answers in up-to-date retrieved documents at query time; fine-tuning bakes knowledge into weights but goes stale.",
   "questions": [
     {
       "id": "rag-q1",
@@ -15,12 +15,12 @@
       "prompt": "Why does RAG improve LLM factual accuracy?",
       "choices": [
         "RAG uses a larger model",
-        "RAG provides the LLM with retrieved documents containing up-to-date facts in the prompt \u2014 LLM reasons over retrieved evidence rather than relying on potentially outdated training weights",
+        "RAG provides the LLM with retrieved documents containing up-to-date facts in the prompt — LLM reasons over retrieved evidence rather than relying on potentially outdated training weights",
         "RAG fine-tunes the model",
         "RAG compresses the context window"
       ],
       "answerIndex": 1,
-      "explanation": "LLMs hallucinate because they generate from training data statistics, not verified facts. RAG injects relevant verified documents into the prompt \u2014 LLM can only answer with provided evidence, dramatically reducing hallucination for factual queries.",
+      "explanation": "LLMs hallucinate because they generate from training data statistics, not verified facts. RAG injects relevant verified documents into the prompt — LLM can only answer with provided evidence, dramatically reducing hallucination for factual queries.",
       "tags": [
         "RAG",
         "LLM",
@@ -33,7 +33,7 @@
       "prompt": "Why is document chunking with overlap important in RAG?",
       "choices": [
         "Reduces storage",
-        "Chunks at fixed boundaries may split a sentence or argument mid-point. Overlap (50-100 chars between consecutive chunks) preserves context across boundaries \u2014 if the answer spans a chunk boundary, overlap ensures retrieval captures the full context",
+        "Chunks at fixed boundaries may split a sentence or argument mid-point. Overlap (50-100 chars between consecutive chunks) preserves context across boundaries — if the answer spans a chunk boundary, overlap ensures retrieval captures the full context",
         "Required for vector databases",
         "Overlap improves embedding speed"
       ],
@@ -50,7 +50,7 @@
       "prompt": "RAG vs fine-tuning for a customer support chatbot with frequently updated FAQs?",
       "choices": [
         "Fine-tuning is always better",
-        "RAG \u2014 FAQs change frequently. RAG allows updating the knowledge base by adding/modifying documents without model retraining. Fine-tuning bakes knowledge into weights \u2014 every FAQ update requires an expensive retraining run",
+        "RAG — FAQs change frequently. RAG allows updating the knowledge base by adding/modifying documents without model retraining. Fine-tuning bakes knowledge into weights — every FAQ update requires an expensive retraining run",
         "Same performance",
         "RAG can't answer FAQ questions"
       ],
@@ -68,12 +68,12 @@
       "prompt": "Why is chunking document text necessary for RAG?",
       "choices": [
         "Vector DBs only store short strings",
-        "LLMs have context window limits \u2014 a 1000-page document can't fit. Chunks ensure each piece fits and the relevant chunk (not the whole doc) is retrieved",
+        "LLMs have context window limits — a 1000-page document can't fit. Chunks ensure each piece fits and the relevant chunk (not the whole doc) is retrieved",
         "Faster embedding computation",
         "Required by the embedding model"
       ],
       "answerIndex": 1,
-      "explanation": "Embedding a full document loses precision \u2014 'which exact section?'. Chunks give retrieval granularity. Context window limits also prevent stuffing full docs into prompts.",
+      "explanation": "Embedding a full document loses precision — 'which exact section?'. Chunks give retrieval granularity. Context window limits also prevent stuffing full docs into prompts.",
       "tags": [
         "RAG",
         "chunking"
@@ -85,7 +85,7 @@
       "prompt": "ANN (Approximate Nearest Neighbor) search in vector DBs:",
       "choices": [
         "Always returns exact nearest neighbors",
-        "Returns approximate neighbors much faster using HNSW/IVF indices \u2014 99%+ accuracy at 100\u00d7 speedup over brute-force",
+        "Returns approximate neighbors much faster using HNSW/IVF indices — 99%+ accuracy at 100× speedup over brute-force",
         "Requires SQL",
         "Only works for images"
       ],
@@ -102,7 +102,7 @@
       "prompt": "Faithfulness in RAGAS evaluation measures:",
       "choices": [
         "Answer grammatical quality",
-        "Whether the answer is grounded ONLY in retrieved context \u2014 no hallucinated facts added by the LLM",
+        "Whether the answer is grounded ONLY in retrieved context — no hallucinated facts added by the LLM",
         "Query-answer relevance",
         "Retrieval coverage"
       ],
@@ -119,7 +119,7 @@
       "prompt": "Hybrid search in RAG combines:",
       "choices": [
         "Two different LLMs",
-        "Dense (semantic embedding similarity) + sparse (BM25 keyword) search \u2014 catches semantic matches AND exact keyword matches for better recall",
+        "Dense (semantic embedding similarity) + sparse (BM25 keyword) search — catches semantic matches AND exact keyword matches for better recall",
         "CNN and transformer",
         "Two vector DBs"
       ],
@@ -136,12 +136,12 @@
       "prompt": "Re-ranking retrieved chunks before LLM prompt serves to:",
       "choices": [
         "Reduce token count",
-        "Use a cross-encoder (more expensive, more accurate) to re-score the top-k chunks and only send the truly relevant ones \u2014 reduces noise in context",
+        "Use a cross-encoder (more expensive, more accurate) to re-score the top-k chunks and only send the truly relevant ones — reduces noise in context",
         "Sort alphabetically",
         "Required for RAG"
       ],
       "answerIndex": 1,
-      "explanation": "Bi-encoder retrieval (fast, approximate) \u2192 cross-encoder re-ranking (slow, precise). Re-ranker reads query+chunk jointly, far more accurate than cosine similarity alone.",
+      "explanation": "Bi-encoder retrieval (fast, approximate) → cross-encoder re-ranking (slow, precise). Re-ranker reads query+chunk jointly, far more accurate than cosine similarity alone.",
       "tags": [
         "RAG",
         "retrieval"
@@ -153,7 +153,7 @@
       "prompt": "Query rewriting in advanced RAG helps with:",
       "choices": [
         "Reducing cost",
-        "Vague or multi-intent queries \u2014 rewrite into multiple specific sub-queries or expand with HyDE (Hypothetical Document Embeddings) for better retrieval",
+        "Vague or multi-intent queries — rewrite into multiple specific sub-queries or expand with HyDE (Hypothetical Document Embeddings) for better retrieval",
         "Security",
         "Token limit"
       ],
@@ -170,7 +170,7 @@
       "prompt": "Why must queries and documents be embedded with the SAME model?",
       "choices": [
         "Performance reasons",
-        "Cosine similarity between embeddings is only meaningful if both vectors live in the same embedding space \u2014 different models produce incompatible spaces",
+        "Cosine similarity between embeddings is only meaningful if both vectors live in the same embedding space — different models produce incompatible spaces",
         "API restriction",
         "Token count reasons"
       ],
@@ -187,7 +187,7 @@
       "prompt": "Chunk overlap in RAG (e.g. 100-token overlap between chunks) prevents:",
       "choices": [
         "Duplicate results",
-        "Loss of context at chunk boundaries \u2014 a sentence split across chunk boundaries would be incomplete without overlap",
+        "Loss of context at chunk boundaries — a sentence split across chunk boundaries would be incomplete without overlap",
         "Token limit issues",
         "Vector DB errors"
       ],
@@ -213,7 +213,7 @@
         1,
         3
       ],
-      "explanation": "Hybrid, re-ranking, and query rewriting all improve retrieval quality. Storing fewer documents hurts recall \u2014 RAG benefit comes from large knowledge stores.",
+      "explanation": "Hybrid, re-ranking, and query rewriting all improve retrieval quality. Storing fewer documents hurts recall — RAG benefit comes from large knowledge stores.",
       "tags": [
         "RAG",
         "advanced"
@@ -225,7 +225,7 @@
       "prompt": "Metadata filtering in RAG (filter by date, department, document type) is used for:",
       "choices": [
         "Reducing storage cost",
-        "Pre-filtering the search space to only relevant document subsets before vector similarity \u2014 improves precision and reduces irrelevant context",
+        "Pre-filtering the search space to only relevant document subsets before vector similarity — improves precision and reduces irrelevant context",
         "Required for all RAG",
         "Improving embedding quality"
       ],
@@ -242,12 +242,12 @@
       "prompt": "HyDE (Hypothetical Document Embedding) technique:",
       "choices": [
         "Creates synthetic training data",
-        "Generates a hypothetical answer to the query, embeds it, uses that embedding for retrieval \u2014 the hypothetical answer is closer in embedding space to real answers than the query itself",
+        "Generates a hypothetical answer to the query, embeds it, uses that embedding for retrieval — the hypothetical answer is closer in embedding space to real answers than the query itself",
         "Compresses embeddings",
         "Replaces chunking"
       ],
       "answerIndex": 1,
-      "explanation": "Queries ('how does X work?') are stylistically different from answers ('X works by...'). HyDE: LLM generates a hypothetical answer \u2192 embed it \u2192 retrieve chunks similar to that answer.",
+      "explanation": "Queries ('how does X work?') are stylistically different from answers ('X works by...'). HyDE: LLM generates a hypothetical answer → embed it → retrieve chunks similar to that answer.",
       "tags": [
         "RAG",
         "retrieval"
@@ -259,12 +259,12 @@
       "prompt": "Naive RAG failure: retrieved context is correct but answer is wrong. Likely cause:",
       "choices": [
         "Vector DB bug",
-        "LLM didn't faithfully use the context \u2014 hallucinated instead, or the relevant information was too deeply buried in a large context (lost in the middle)",
+        "LLM didn't faithfully use the context — hallucinated instead, or the relevant information was too deeply buried in a large context (lost in the middle)",
         "Embedding model failure",
         "Chunk size too large"
       ],
       "answerIndex": 1,
-      "explanation": "Retrieval \u2260 generation. The LLM must actually attend to and use the context. Position of key facts matters \u2014 don't bury them in a huge context. Re-rank to put most relevant chunks first.",
+      "explanation": "Retrieval ≠ generation. The LLM must actually attend to and use the context. Position of key facts matters — don't bury them in a huge context. Re-rank to put most relevant chunks first.",
       "tags": [
         "RAG",
         "generation"
@@ -276,7 +276,7 @@
       "prompt": "Context window stuffing (sending all retrieved chunks) risks:",
       "choices": [
         "Crashes the API",
-        "LLM attention dilution \u2014 relevant information gets 'lost in the middle' of a large context. Fewer, more relevant chunks > many marginally relevant ones",
+        "LLM attention dilution — relevant information gets 'lost in the middle' of a large context. Fewer, more relevant chunks > many marginally relevant ones",
         "Better results always",
         "Reducing costs"
       ],
@@ -293,7 +293,7 @@
       "prompt": "GraphRAG differs from standard RAG by:",
       "choices": [
         "Using graph databases only",
-        "Building a knowledge graph from documents and traversing entity relationships for retrieval \u2014 better for multi-hop queries spanning multiple documents",
+        "Building a knowledge graph from documents and traversing entity relationships for retrieval — better for multi-hop queries spanning multiple documents",
         "Eliminating the LLM",
         "Faster indexing"
       ],
@@ -310,7 +310,7 @@
       "prompt": "RAGAS context_precision metric measures:",
       "choices": [
         "Answer grammar",
-        "What fraction of retrieved chunks are actually relevant to answering the question \u2014 low precision = too much noise in context",
+        "What fraction of retrieved chunks are actually relevant to answering the question — low precision = too much noise in context",
         "Speed of retrieval",
         "Embedding quality"
       ],
@@ -332,7 +332,7 @@
         "SQL queries"
       ],
       "answerIndex": 2,
-      "explanation": "Vector DBs: HNSW/IVF indexes over dense float vectors for sub-linear similarity search. Traditional DBs: B-tree/hash indexes for exact lookup. Complementary \u2014 many systems use both.",
+      "explanation": "Vector DBs: HNSW/IVF indexes over dense float vectors for sub-linear similarity search. Traditional DBs: B-tree/hash indexes for exact lookup. Complementary — many systems use both.",
       "tags": [
         "RAG",
         "vector-db"
@@ -343,7 +343,7 @@
       "type": "mcq",
       "prompt": "When should you choose RAG over fine-tuning for knowledge injection?",
       "choices": [
-        "Always \u2014 RAG is always better",
+        "Always — RAG is always better",
         "When knowledge: is large (millions of docs), changes frequently, needs citation/attribution, or isn't available at training time",
         "Only for internal docs",
         "When GPU compute is available"
@@ -354,13 +354,63 @@
         "RAG",
         "vs-fine-tuning"
       ]
+    },
+    {
+      "id": "rag-sa1",
+      "type": "shortAnswer",
+      "prompt": "How does RAG reduce hallucination in LLM responses?",
+      "sampleAnswer": "RAG (Retrieval-Augmented Generation) grounds the LLM's response in retrieved documents. Instead of relying solely on parametric knowledge (which may be outdated or incorrect), the model is given relevant document chunks as context. The model is instructed to answer from the provided context, reducing the tendency to confabulate facts. Hallucinations still occur if relevant documents aren't retrieved or if the model ignores context, but grounding significantly reduces factual errors for knowledge-intensive tasks.",
+      "criteria": [
+        {
+          "id": "rag-sa1-c1",
+          "concept": "RAG grounds responses in retrieved document chunks — not just parametric memory",
+          "keywords": [
+            "grounded",
+            "retrieved",
+            "document",
+            "context",
+            "parametric"
+          ],
+          "weight": 45
+        },
+        {
+          "id": "rag-sa1-c2",
+          "concept": "model instructed to answer from context — reduces confabulation",
+          "keywords": [
+            "context",
+            "confabulation",
+            "reduce",
+            "instruct",
+            "answer from"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "rag-sa1-c3",
+          "concept": "hallucinations still possible if retrieval fails or model ignores context",
+          "keywords": [
+            "retrieval fails",
+            "ignores context",
+            "still possible",
+            "not eliminated"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "RAG: retrieve ground truth, inject into context, instruct to use it. Grounding reduces hallucination.",
+      "tags": [
+        "rag",
+        "hallucination",
+        "grounding"
+      ]
     }
   ],
   "flashcards": [
     {
       "id": "rag-fc1",
       "front": "RAG pipeline",
-      "back": "1. Embed question \u2192 vector. 2. Similarity search in vector DB \u2192 top-k chunks. 3. Inject chunks into LLM prompt. 4. LLM generates answer from provided evidence. 5. Return with citations.",
+      "back": "1. Embed question → vector. 2. Similarity search in vector DB → top-k chunks. 3. Inject chunks into LLM prompt. 4. LLM generates answer from provided evidence. 5. Return with citations.",
       "tags": [
         "RAG"
       ]
@@ -413,7 +463,7 @@
     {
       "id": "rag-fc7",
       "front": "HyDE",
-      "back": "Generate hypothetical answer (LLM) \u2192 embed it \u2192 retrieve chunks similar to the hypothetical answer. Better than query embedding for abstract or open-ended queries.",
+      "back": "Generate hypothetical answer (LLM) → embed it → retrieve chunks similar to the hypothetical answer. Better than query embedding for abstract or open-ended queries.",
       "tags": [
         "RAG",
         "retrieval"
@@ -469,7 +519,7 @@
     "labs": [
       {
         "id": "pipeline",
-        "title": "\ud83d\udd17 Lab 1 \u00b7 RAG pipeline",
+        "title": "🔗 Lab 1 · RAG pipeline",
         "description": "## Goal\nGrep index/query/embed/retrieve.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/rag-lab",
@@ -522,7 +572,7 @@
       },
       {
         "id": "chunking",
-        "title": "\u2702\ufe0f Lab 2 \u00b7 Chunking config",
+        "title": "✂️ Lab 2 · Chunking config",
         "description": "## Goal\nGrep chunk size, overlap, embed model.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/rag-lab",
@@ -562,7 +612,7 @@
       },
       {
         "id": "eval",
-        "title": "\ud83e\uddea Lab 3 \u00b7 RAG eval",
+        "title": "🧪 Lab 3 · RAG eval",
         "description": "## Goal\nGrep eval metrics.\n\n**Commands:** `cat`, `grep`, `echo >>`",
         "setup": {
           "scratchDir": "/home/student/rag-lab",
@@ -602,6 +652,114 @@
               "matches": "hallucination\\s+rate"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare chunking strategies for RAG.",
+    "items": [
+      {
+        "id": "rag-cc1",
+        "prompt": "Compare fixed-size chunking vs semantic/sentence chunking for RAG document preparation.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Fixed-size chunking",
+          "content": "# Split every N characters or tokens\nchunks = [doc[i:i+512] for i in range(0,len(doc),512)]\n# Simple, fast\n# May split mid-sentence or mid-concept\n# Context boundaries ignored\n# Uniform chunk size — predictable embedding cost"
+        },
+        "dimensions": [
+          "semantic coherence",
+          "retrieval quality",
+          "implementation complexity"
+        ],
+        "expectedFindings": [
+          "Semantic chunks preserve complete ideas — better retrieval precision",
+          "Fixed chunks may retrieve half a sentence — confusing to the LLM",
+          "Sentence-level or paragraph-level boundaries provide coherent units",
+          "For most RAG applications, sentence/paragraph chunking outperforms fixed-size"
+        ],
+        "explanation": "Semantic chunking produces coherent, retrievable units — better RAG quality than fixed-size.",
+        "tags": [
+          "rag",
+          "chunking",
+          "retrieval"
+        ],
+        "optionB": {
+          "label": "Semantic chunking",
+          "content": "# Split on logical boundaries (paragraphs, sections)\nchunks = split_by_paragraph(doc) # or sentence boundary\n# Preserves semantic coherence within chunks\n# Chunks of variable length\n# Better retrieval quality — complete ideas per chunk\n# More complex pipeline"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate dense vs sparse retrieval for RAG.",
+    "items": [
+      {
+        "id": "rag-sj1",
+        "prompt": "For a RAG system retrieving technical documentation, should you use dense (embedding) or sparse (BM25) retrieval?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Sparse retrieval (BM25/TF-IDF)",
+            "content": "# Term-frequency based matching\n# Good for: exact keyword matches, proper nouns\n# query: 'kubernetes pod eviction'\n# Matches documents containing those exact terms\n# No semantic understanding\n# Fast, no GPU needed"
+          },
+          {
+            "id": "b",
+            "label": "Dense retrieval (embeddings + ANN)",
+            "content": "# Semantic vector similarity\n# query 'why was my pod killed' → matches 'pod eviction'\n# Understands synonyms and paraphrases\n# Requires embedding model (GPU recommended)\n# Slower to build index\n# Better for natural language queries"
+          }
+        ],
+        "criteria": [
+          "semantic understanding",
+          "exact keyword recall",
+          "hybrid option"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "rag-sj1-j1",
+            "concept": "dense retrieval understands semantic equivalence — 'pod killed' finds 'pod eviction'",
+            "keywords": [
+              "dense",
+              "semantic",
+              "synonyms",
+              "paraphrase",
+              "embedding"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "rag-sj1-j2",
+            "concept": "hybrid retrieval (dense + BM25 re-ranking) combines both strengths",
+            "keywords": [
+              "hybrid",
+              "dense",
+              "BM25",
+              "combine",
+              "re-rank"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "rag-sj1-j3",
+            "concept": "sparse is better for exact product names, codes, or highly specific terms",
+            "keywords": [
+              "sparse",
+              "exact",
+              "product name",
+              "code",
+              "specific"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "Dense retrieval for semantic understanding; hybrid (dense + sparse) is the production standard.",
+        "tags": [
+          "rag",
+          "dense",
+          "sparse",
+          "retrieval"
         ]
       }
     ]

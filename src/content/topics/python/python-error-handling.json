@@ -7,7 +7,7 @@
   "prereqs": [
     "python-fundamentals"
   ],
-  "guide": "# Python Error Handling \u2014 Fail Gracefully, Not Silently\n\n## Mental Model\nAn exception is an event that disrupts the normal flow. Think of it like a fire alarm: when it rings (exception raised), execution jumps to the nearest handler (except block). If nobody handles it, the program crashes.\n\n```\nNormal flow:\n  try block \u2192 runs completely \u2192 else block \u2192 finally block\n\nException raised in try:\n  try block (partial) \u2192 except block (matching) \u2192 finally block\n```\n\n## Exception Hierarchy\n```\nBaseException\n\u251c\u2500\u2500 KeyboardInterrupt\n\u251c\u2500\u2500 SystemExit\n\u2514\u2500\u2500 Exception          \u2190 catch this, not BaseException\n    \u251c\u2500\u2500 ValueError\n    \u251c\u2500\u2500 TypeError\n    \u251c\u2500\u2500 AttributeError\n    \u251c\u2500\u2500 KeyError\n    \u251c\u2500\u2500 IndexError\n    \u251c\u2500\u2500 FileNotFoundError  (subclass of OSError)\n    \u251c\u2500\u2500 ZeroDivisionError\n    \u2514\u2500\u2500 RuntimeError\n        \u2514\u2500\u2500 StopIteration\n```\n\n## try / except / else / finally\n```python\ndef read_config(path: str) -> dict:\n    try:\n        with open(path) as f:\n            return json.load(f)\n    except FileNotFoundError:\n        print(f\"Config not found at {path}, using defaults\")\n        return {}\n    except json.JSONDecodeError as e:\n        raise ValueError(f\"Invalid JSON in {path}: {e}\") from e   # re-raise with context\n    else:\n        # Only runs if no exception occurred\n        print(\"Config loaded successfully\")\n    finally:\n        # ALWAYS runs \u2014 cleanup goes here\n        print(\"read_config() finished\")\n```\n\n**Rule:** `else` = success path. `finally` = always cleanup.\n\n## Raising Exceptions\n```python\ndef set_age(age: int) -> None:\n    if not isinstance(age, int):\n        raise TypeError(f\"age must be int, got {type(age).__name__}\")\n    if age < 0 or age > 150:\n        raise ValueError(f\"age must be 0\u2013150, got {age}\")\n    # ...\n```\n\n## Custom Exceptions \u2014 Build a Hierarchy\n```python\nclass AppError(Exception):           # base for all app errors\n    pass  # Base application error\n\nclass DatabaseError(AppError):       # specialise\n    def __init__(self, message: str, query: str = \"\"):\n        super().__init__(message)\n        self.query = query\n\nclass ConnectionError(DatabaseError):\n    pass\n\n# Usage\ntry:\n    raise ConnectionError(\"Timeout\", query=\"SELECT *\")\nexcept DatabaseError as e:\n    print(f\"DB error: {e}, query: {e.query}\")  # catches ConnectionError too\n```\n\n```\nAppError\n\u2514\u2500\u2500 DatabaseError\n    \u2514\u2500\u2500 ConnectionError   \u2190 specific, caught by DatabaseError handler too\n```\n\n## Context Managers \u2014 The `with` Statement\n```python\n# File auto-closes even if exception occurs\nwith open(\"data.txt\") as f:\n    content = f.read()\n\n# Custom context manager \u2014 class style\nclass Timer:\n    def __enter__(self):\n        import time\n        self.start = time.time()\n        return self                    # available as `as` target\n\n    def __exit__(self, exc_type, exc_val, exc_tb):\n        elapsed = time.time() - self.start\n        print(f\"Elapsed: {elapsed:.3f}s\")\n        return False                   # False = don't suppress exceptions\n\nwith Timer() as t:\n    expensive_operation()\n\n# Context manager via decorator (simpler)\nfrom contextlib import contextmanager\n\n@contextmanager\ndef managed_resource():\n    resource = acquire()\n    try:\n        yield resource             # code inside `with` runs here\n    finally:\n        release(resource)          # always cleanup\n```\n\n## Exception Chaining\n```python\ntry:\n    result = int(\"abc\")\nexcept ValueError as e:\n    raise RuntimeError(\"Failed to parse config\") from e\n    # ^ attaches original exception as __cause__\n    # traceback shows both: \"The above exception was the direct cause of...\"\n```\n\n**Rule:** Always chain when re-raising \u2014 preserves the root cause for debugging.\n\n## Common Pitfalls\n- **Bare `except:`** catches everything including `KeyboardInterrupt` and `SystemExit` \u2014 use `except Exception:`\n- **Swallowing exceptions silently**: `except: pass` \u2014 bugs become invisible. At minimum log them.\n- **Catching too broadly**: `except Exception` when you only expected `ValueError` hides unexpected bugs\n- **Not cleaning up**: forgetting `finally` or `with` leaves resources open (files, DB connections, locks)\n- **Raising `Exception(\"message\")` directly** \u2014 prefer a specific type (ValueError, TypeError) or a custom exception\n- **`except (A, B):` vs `except A, B:`** \u2014 the latter is Python 2 syntax and silently does something else in Python 3\n\n## LBYL vs EAFP\n```python\n# LBYL \u2014 Look Before You Leap (C/Java style)\nif key in d:\n    value = d[key]\n\n# EAFP \u2014 Easier to Ask Forgiveness than Permission (Pythonic)\ntry:\n    value = d[key]\nexcept KeyError:\n    value = default\n```\nPython culture prefers EAFP \u2014 it's often faster (one lookup vs two) and handles race conditions better.\n\n## Connections\n- `python-oop` \u2014 custom exceptions are classes; `__enter__/__exit__` are dunder methods\n- `python-fundamentals` \u2014 base syntax needed first\n- `observability` \u2014 structured exception logging is the foundation of good observability\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Best Practices** \u2014 Best practices: raise specific exception types, never use bare `except:`, use `finally` for cleanup, and log the full traceback with `logging.exception()`.\n\n**Inheritance** \u2014 Exception classes form a hierarchy: `BaseException \u2192 Exception \u2192 ValueError / TypeError / \u2026`. Catching `Exception` misses `KeyboardInterrupt` and `SystemExit`.",
+  "guide": "# Python Error Handling — Fail Gracefully, Not Silently\n\n## Mental Model\nAn exception is an event that disrupts the normal flow. Think of it like a fire alarm: when it rings (exception raised), execution jumps to the nearest handler (except block). If nobody handles it, the program crashes.\n\n```\nNormal flow:\n  try block → runs completely → else block → finally block\n\nException raised in try:\n  try block (partial) → except block (matching) → finally block\n```\n\n## Exception Hierarchy\n```\nBaseException\n├── KeyboardInterrupt\n├── SystemExit\n└── Exception          ← catch this, not BaseException\n    ├── ValueError\n    ├── TypeError\n    ├── AttributeError\n    ├── KeyError\n    ├── IndexError\n    ├── FileNotFoundError  (subclass of OSError)\n    ├── ZeroDivisionError\n    └── RuntimeError\n        └── StopIteration\n```\n\n## try / except / else / finally\n```python\ndef read_config(path: str) -> dict:\n    try:\n        with open(path) as f:\n            return json.load(f)\n    except FileNotFoundError:\n        print(f\"Config not found at {path}, using defaults\")\n        return {}\n    except json.JSONDecodeError as e:\n        raise ValueError(f\"Invalid JSON in {path}: {e}\") from e   # re-raise with context\n    else:\n        # Only runs if no exception occurred\n        print(\"Config loaded successfully\")\n    finally:\n        # ALWAYS runs — cleanup goes here\n        print(\"read_config() finished\")\n```\n\n**Rule:** `else` = success path. `finally` = always cleanup.\n\n## Raising Exceptions\n```python\ndef set_age(age: int) -> None:\n    if not isinstance(age, int):\n        raise TypeError(f\"age must be int, got {type(age).__name__}\")\n    if age < 0 or age > 150:\n        raise ValueError(f\"age must be 0–150, got {age}\")\n    # ...\n```\n\n## Custom Exceptions — Build a Hierarchy\n```python\nclass AppError(Exception):           # base for all app errors\n    pass  # Base application error\n\nclass DatabaseError(AppError):       # specialise\n    def __init__(self, message: str, query: str = \"\"):\n        super().__init__(message)\n        self.query = query\n\nclass ConnectionError(DatabaseError):\n    pass\n\n# Usage\ntry:\n    raise ConnectionError(\"Timeout\", query=\"SELECT *\")\nexcept DatabaseError as e:\n    print(f\"DB error: {e}, query: {e.query}\")  # catches ConnectionError too\n```\n\n```\nAppError\n└── DatabaseError\n    └── ConnectionError   ← specific, caught by DatabaseError handler too\n```\n\n## Context Managers — The `with` Statement\n```python\n# File auto-closes even if exception occurs\nwith open(\"data.txt\") as f:\n    content = f.read()\n\n# Custom context manager — class style\nclass Timer:\n    def __enter__(self):\n        import time\n        self.start = time.time()\n        return self                    # available as `as` target\n\n    def __exit__(self, exc_type, exc_val, exc_tb):\n        elapsed = time.time() - self.start\n        print(f\"Elapsed: {elapsed:.3f}s\")\n        return False                   # False = don't suppress exceptions\n\nwith Timer() as t:\n    expensive_operation()\n\n# Context manager via decorator (simpler)\nfrom contextlib import contextmanager\n\n@contextmanager\ndef managed_resource():\n    resource = acquire()\n    try:\n        yield resource             # code inside `with` runs here\n    finally:\n        release(resource)          # always cleanup\n```\n\n## Exception Chaining\n```python\ntry:\n    result = int(\"abc\")\nexcept ValueError as e:\n    raise RuntimeError(\"Failed to parse config\") from e\n    # ^ attaches original exception as __cause__\n    # traceback shows both: \"The above exception was the direct cause of...\"\n```\n\n**Rule:** Always chain when re-raising — preserves the root cause for debugging.\n\n## Common Pitfalls\n- **Bare `except:`** catches everything including `KeyboardInterrupt` and `SystemExit` — use `except Exception:`\n- **Swallowing exceptions silently**: `except: pass` — bugs become invisible. At minimum log them.\n- **Catching too broadly**: `except Exception` when you only expected `ValueError` hides unexpected bugs\n- **Not cleaning up**: forgetting `finally` or `with` leaves resources open (files, DB connections, locks)\n- **Raising `Exception(\"message\")` directly** — prefer a specific type (ValueError, TypeError) or a custom exception\n- **`except (A, B):` vs `except A, B:`** — the latter is Python 2 syntax and silently does something else in Python 3\n\n## LBYL vs EAFP\n```python\n# LBYL — Look Before You Leap (C/Java style)\nif key in d:\n    value = d[key]\n\n# EAFP — Easier to Ask Forgiveness than Permission (Pythonic)\ntry:\n    value = d[key]\nexcept KeyError:\n    value = default\n```\nPython culture prefers EAFP — it's often faster (one lookup vs two) and handles race conditions better.\n\n## Connections\n- `python-oop` — custom exceptions are classes; `__enter__/__exit__` are dunder methods\n- `python-fundamentals` — base syntax needed first\n- `observability` — structured exception logging is the foundation of good observability\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Best Practices** — Best practices: raise specific exception types, never use bare `except:`, use `finally` for cleanup, and log the full traceback with `logging.exception()`.\n\n**Inheritance** — Exception classes form a hierarchy: `BaseException → Exception → ValueError / TypeError / …`. Catching `Exception` misses `KeyboardInterrupt` and `SystemExit`.",
   "questions": [
     {
       "id": "pyeh-q1",
@@ -20,7 +20,7 @@
         "raise"
       ],
       "answerIndex": 2,
-      "explanation": "`finally` always runs \u2014 on success, on exception, even if a `return` is hit inside `try`. Use it for cleanup.",
+      "explanation": "`finally` always runs — on success, on exception, even if a `return` is hit inside `try`. Use it for cleanup.",
       "tags": [
         "try-except",
         "finally"
@@ -55,7 +55,7 @@
         "C"
       ],
       "answerIndex": 2,
-      "explanation": "ZeroDivisionError is raised \u2192 except prints 'A' \u2192 else is SKIPPED \u2192 finally always prints 'C'. Output: A\\nC.",
+      "explanation": "ZeroDivisionError is raised → except prints 'A' → else is SKIPPED → finally always prints 'C'. Output: A\\nC.",
       "tags": [
         "try-except"
       ]
@@ -105,7 +105,7 @@
         "value\\ngeneral"
       ],
       "answerIndex": 1,
-      "explanation": "Python checks except clauses in order. ValueError matches the second clause \u2192 'value' prints. The third clause is NOT reached.",
+      "explanation": "Python checks except clauses in order. ValueError matches the second clause → 'value' prints. The third clause is NOT reached.",
       "tags": [
         "exception-matching"
       ]
@@ -116,7 +116,7 @@
       "prompt": "What does `raise ValueError('x') from e` do?",
       "choices": [
         "Replaces e with ValueError",
-        "Chains exceptions \u2014 ValueError's __cause__ is set to e, traceback shows both",
+        "Chains exceptions — ValueError's __cause__ is set to e, traceback shows both",
         "Silences e",
         "Converts e to ValueError"
       ],
@@ -145,7 +145,7 @@
     {
       "id": "pyeh-q9",
       "type": "mcq",
-      "prompt": "`__exit__(self, exc_type, exc_val, exc_tb)` \u2014 returning True does what?",
+      "prompt": "`__exit__(self, exc_type, exc_val, exc_tb)` — returning True does what?",
       "choices": [
         "Re-raises the exception",
         "Suppresses the exception (swallows it)",
@@ -185,7 +185,7 @@
       "prompt": "What is EAFP in Python?",
       "choices": [
         "Error And Failure Prevention",
-        "Easier to Ask Forgiveness than Permission \u2014 try first, handle exception if it fails",
+        "Easier to Ask Forgiveness than Permission — try first, handle exception if it fails",
         "Exception Aware Function Pattern",
         "Every Action Fails Predictably"
       ],
@@ -269,7 +269,7 @@
       "type": "mcq",
       "prompt": "When should you define a custom exception class?",
       "choices": [
-        "Never \u2014 use built-in exceptions always",
+        "Never — use built-in exceptions always",
         "When callers need to distinguish your library's errors from others",
         "Only in large codebases",
         "When you need extra attributes on the exception"
@@ -289,7 +289,7 @@
       "prompt": "What is wrong: `except Exception, e:`?",
       "choices": [
         "Nothing, valid Python 3",
-        "Python 2 syntax \u2014 use `except Exception as e:` in Python 3",
+        "Python 2 syntax — use `except Exception as e:` in Python 3",
         "Must specify exception type",
         "Catches too broadly"
       ],
@@ -311,7 +311,7 @@
         "The block runs in a new thread"
       ],
       "answerIndex": 1,
-      "explanation": "`__exit__` (and therefore cleanup) always runs after a `with` block \u2014 success or exception. This is why file/lock/connection management should use `with`.",
+      "explanation": "`__exit__` (and therefore cleanup) always runs after a `with` block — success or exception. This is why file/lock/connection management should use `with`.",
       "tags": [
         "context-manager"
       ]
@@ -352,6 +352,53 @@
       "tags": [
         "exception-hierarchy"
       ]
+    },
+    {
+      "id": "python-error-handling-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain the semantics of try, except, else, and finally blocks in Python.",
+      "sampleAnswer": "The try block contains code that might raise an exception. The except block catches specific exceptions and handles them. The else block runs only if no exception was raised in the try block — useful for code that should run only on success. The finally block always runs regardless of whether an exception occurred or not — used for cleanup (closing files, releasing locks). Order: try → (except if error) → (else if no error) → finally.",
+      "criteria": [
+        {
+          "id": "python-error-handling-sa1-c1",
+          "concept": "try: code that may raise; except: handle specific exceptions",
+          "keywords": [
+            "try",
+            "except",
+            "raise",
+            "handle"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "python-error-handling-sa1-c2",
+          "concept": "else: runs only on success (no exception in try)",
+          "keywords": [
+            "else",
+            "success",
+            "no exception"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "python-error-handling-sa1-c3",
+          "concept": "finally: always runs — used for cleanup regardless of outcome",
+          "keywords": [
+            "finally",
+            "always",
+            "cleanup",
+            "regardless"
+          ],
+          "weight": 35
+        }
+      ],
+      "minWords": 15,
+      "explanation": "else and finally are the underused gems: else = success path; finally = guaranteed cleanup.",
+      "tags": [
+        "python",
+        "exceptions",
+        "try-except"
+      ]
     }
   ],
   "flashcards": [
@@ -374,7 +421,7 @@
     {
       "id": "pyeh-fc3",
       "front": "EAFP vs LBYL",
-      "back": "EAFP (Pythonic): try it, catch the exception. LBYL: check before you act. Prefer EAFP \u2014 less race-prone, often faster (one lookup instead of two).",
+      "back": "EAFP (Pythonic): try it, catch the exception. LBYL: check before you act. Prefer EAFP — less race-prone, often faster (one lookup instead of two).",
       "tags": [
         "best-practices"
       ]
@@ -382,7 +429,7 @@
     {
       "id": "pyeh-fc4",
       "front": "Exception chaining syntax",
-      "back": "`raise NewError('msg') from original_error` \u2014 sets `__cause__`, shows both in traceback. Always chain when re-raising to preserve root cause.",
+      "back": "`raise NewError('msg') from original_error` — sets `__cause__`, shows both in traceback. Always chain when re-raising to preserve root cause.",
       "tags": [
         "exception-chaining"
       ]
@@ -414,14 +461,14 @@
     {
       "id": "pyeh-fc8",
       "front": "__exit__ return value",
-      "back": "Return `True` to suppress the exception (swallow it). Return `False` or `None` to let it propagate. Usually return `False` \u2014 silently swallowing exceptions hides bugs.",
+      "back": "Return `True` to suppress the exception (swallow it). Return `False` or `None` to let it propagate. Usually return `False` — silently swallowing exceptions hides bugs.",
       "tags": [
         "context-manager"
       ]
     }
   ],
   "project": {
-    "brief": "Design the error handling strategy for a file-processing pipeline. The pipeline reads CSV files, validates rows, transforms data, and writes results. Errors can occur at: file open, CSV parsing, row validation, transformation, and write. Design: (1) a custom exception hierarchy for each failure type, (2) which exceptions to catch vs let propagate, (3) where to use context managers, (4) how to report errors without crashing the whole pipeline (process 1000 rows, collect errors, report at end). Think through each decision without writing working code \u2014 just map out the error flow.",
+    "brief": "Design the error handling strategy for a file-processing pipeline. The pipeline reads CSV files, validates rows, transforms data, and writes results. Errors can occur at: file open, CSV parsing, row validation, transformation, and write. Design: (1) a custom exception hierarchy for each failure type, (2) which exceptions to catch vs let propagate, (3) where to use context managers, (4) how to report errors without crashing the whole pipeline (process 1000 rows, collect errors, report at end). Think through each decision without writing working code — just map out the error flow.",
     "checklist": [
       {
         "id": "pyeh-p1",
@@ -435,7 +482,7 @@
       },
       {
         "id": "pyeh-p3",
-        "text": "Design the error collection strategy \u2014 catch per-row errors, accumulate, report at end",
+        "text": "Design the error collection strategy — catch per-row errors, accumulate, report at end",
         "weight": 20
       },
       {
@@ -450,18 +497,18 @@
       }
     ],
     "hints": [
-      "Think of a hierarchy: PipelineError \u2192 FileError, ParseError, ValidationError, TransformError, WriteError",
-      "File open and write both need `with open(...)` \u2014 context managers prevent resource leaks even on partial failure.",
+      "Think of a hierarchy: PipelineError → FileError, ParseError, ValidationError, TransformError, WriteError",
+      "File open and write both need `with open(...)` — context managers prevent resource leaks even on partial failure.",
       "For per-row error collection: catch ValidationError per row, append to an errors list, continue processing. Raise at the end if errors: raise PipelineError(f'{len(errors)} rows failed') from errors[0]",
       "Use exception chaining when wrapping lower-level errors: `raise ParseError('CSV malformed') from csv_exception`"
     ]
   },
   "practice": {
-    "intro": "Errors in Python are first-class objects.  This lab walks through a tiny `service.py` that raises a custom `ConfigError`, plus a buggy module + a real traceback file \u2014 find the failure modes, patch the bug, and harden the code.",
+    "intro": "Errors in Python are first-class objects.  This lab walks through a tiny `service.py` that raises a custom `ConfigError`, plus a buggy module + a real traceback file — find the failure modes, patch the bug, and harden the code.",
     "labs": [
       {
         "id": "find-try-except",
-        "title": "\ud83d\udedf Lab 1 \u00b7 Find `try` / `except` / `finally`",
+        "title": "🛟 Lab 1 · Find `try` / `except` / `finally`",
         "description": "## Goal\nGrep for every error-handling clause.\n\n**Commands:** `grep`, `grep -n`, `grep -c`",
         "setup": {
           "scratchDir": "/home/student/py-errors",
@@ -509,7 +556,7 @@
       },
       {
         "id": "patch-divide-by-zero",
-        "title": "\ud83d\udc1e Lab 2 \u00b7 Patch the ZeroDivisionError",
+        "title": "🐞 Lab 2 · Patch the ZeroDivisionError",
         "description": "## Goal\nFix `buggy.py` so it never crashes.\n\n**Commands:** `cat`, `sed`, `echo >>`",
         "setup": {
           "scratchDir": "/home/student/py-errors",
@@ -548,7 +595,7 @@
       },
       {
         "id": "read-traceback",
-        "title": "\ud83d\udcdc Lab 3 \u00b7 Read the traceback",
+        "title": "📜 Lab 3 · Read the traceback",
         "description": "## Goal\nFind the failing line + chained exception in `traceback.log`.\n\n**Commands:** `cat`, `grep`, `grep -n`",
         "setup": {
           "scratchDir": "/home/student/py-errors",
@@ -579,6 +626,111 @@
             "prompt": "Show line numbers for every `File \"...\"` reference (`grep -n`).",
             "expectCommand": "grep\\s+-n\\s+.*File\\s+[\\\"'].*traceback\\.log"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare LBYL vs EAFP exception handling styles.",
+    "items": [
+      {
+        "id": "python-error-handling-cc1",
+        "prompt": "Compare LBYL (Look Before You Leap) vs EAFP (Easier to Ask Forgiveness than Permission) in Python.",
+        "mode": "compare",
+        "optionA": {
+          "label": "LBYL (explicit checks first)",
+          "content": "import os\n# Check before acting\nif os.path.exists(filename):\n  with open(filename) as f:\n    data = f.read()\n# Race condition: file may be deleted\n# between check and open\n# Verbose, requires knowing all preconditions"
+        },
+        "dimensions": [
+          "race condition risk",
+          "Pythonic style",
+          "readability"
+        ],
+        "expectedFindings": [
+          "EAFP avoids TOCTOU (time-of-check-time-of-use) race conditions",
+          "EAFP is the idiomatic Python style — official Python docs recommend it",
+          "LBYL can be appropriate when the check is cheap and exceptions are truly exceptional",
+          "dict.get(key, default) vs key in dict are LBYL/EAFP variants"
+        ],
+        "explanation": "EAFP is the Pythonic style and avoids race conditions; LBYL is appropriate for pre-validation of user input.",
+        "tags": [
+          "python",
+          "EAFP",
+          "LBYL"
+        ],
+        "optionB": {
+          "label": "EAFP (try and handle failure)",
+          "content": "try:\n  with open(filename) as f:\n    data = f.read()\nexcept FileNotFoundError:\n  data = None\n# No race condition\n# Pythonic style\n# Works better with MVCC-like concurrency\n# Follows Python's idioms (dict.get vs KeyError)"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate catching specific exceptions vs broad Exception.",
+    "items": [
+      {
+        "id": "python-error-handling-sj1",
+        "prompt": "A function reads a config file and should handle errors gracefully. Evaluate specific vs broad exception catching.",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Broad except Exception",
+            "content": "try:\n  with open('config.json') as f:\n    return json.load(f)\nexcept Exception as e:\n  print(f'Error: {e}')\n  return {}\n# Catches ALL exceptions including:\n# KeyboardInterrupt (Python 2), bugs, typos\n# Hides programming errors"
+          },
+          {
+            "id": "b",
+            "label": "Specific exceptions",
+            "content": "try:\n  with open('config.json') as f:\n    return json.load(f)\nexcept FileNotFoundError:\n  return {}  # expected: file may not exist\nexcept json.JSONDecodeError as e:\n  logging.error('Invalid config JSON: %s', e)\n  return {}\n# Only handles known, expected failure modes\n# Programming errors still propagate"
+          }
+        ],
+        "criteria": [
+          "hiding bugs",
+          "code clarity",
+          "unexpected error propagation"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "python-error-handling-sj1-j1",
+            "concept": "specific exceptions handle only known failure modes — programming errors propagate correctly",
+            "keywords": [
+              "specific",
+              "known",
+              "programming error",
+              "propagate"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "python-error-handling-sj1-j2",
+            "concept": "broad except Exception silently swallows bugs and unexpected states",
+            "keywords": [
+              "broad",
+              "swallow",
+              "silent",
+              "hidden bugs"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "python-error-handling-sj1-j3",
+            "concept": "bare except or except Exception is an anti-pattern for general error suppression",
+            "keywords": [
+              "anti-pattern",
+              "bare except",
+              "suppress",
+              "general"
+            ],
+            "weight": 10
+          }
+        ],
+        "explanation": "Always catch specific exceptions; broad catching hides bugs and makes debugging harder.",
+        "tags": [
+          "python",
+          "exceptions",
+          "specific",
+          "anti-pattern"
         ]
       }
     ]

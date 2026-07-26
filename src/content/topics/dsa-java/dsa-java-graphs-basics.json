@@ -8,17 +8,17 @@
     "dsa-java-queues",
     "dsa-java-recursion"
   ],
-  "guide": "# Graph Basics in Java\n\nA graph is just a collection of **nodes (vertices)** connected by **edges**. Unlike a tree, edges can point anywhere \u2014 there is no root, no parent-child direction requirement, and cycles are allowed. Think of a city road map: intersections are nodes, roads are edges. Your job with most graph problems is to move through that map systematically without getting lost or going in circles.\n\n## Representations \u2014 adjacency list vs adjacency matrix\n```java\n// ADJACENCY LIST \u2014 standard choice for sparse graphs\n// Space: O(V + E)   Edge lookup: O(degree)\n//\n//  Graph:  0\u2500\u25001\u2500\u25002\n//          |     |\n//          3\u2500\u2500\u2500\u2500\u2500\u2518\n//\nList<List<Integer>> adj = new ArrayList<>();\nfor (int i = 0; i < 4; i++) adj.add(new ArrayList<>());\nadj.get(0).add(1); adj.get(1).add(0);  // undirected: add both directions\nadj.get(1).add(2); adj.get(2).add(1);\nadj.get(2).add(3); adj.get(3).add(2);\nadj.get(0).add(3); adj.get(3).add(0);\n\n// ADJACENCY MATRIX \u2014 good for dense graphs or when edge lookup must be O(1)\n// Space: O(V\u00b2)\nint[][] matrix = new int[4][4];\nmatrix[0][1] = matrix[1][0] = 1;  // undirected edge 0-1\n```\n\n## BFS \u2014 explore level by level, like ripples in a pond\n```java\n// BFS gives you the SHORTEST PATH in hops (unweighted graphs).\n// Picture: drop a stone in water \u2014 the ripple front expands one ring at a time.\n// Nodes on ring k are all exactly k hops from the source.\n//\nint[] bfs(List<List<Integer>> adj, int src, int n) {\n    int[] dist = new int[n];\n    Arrays.fill(dist, -1);\n    dist[src] = 0;\n    Queue<Integer> q = new ArrayDeque<>();\n    q.offer(src);\n    while (!q.isEmpty()) {\n        int u = q.poll();\n        for (int v : adj.get(u)) {\n            if (dist[v] == -1) {     // not yet visited\n                dist[v] = dist[u] + 1;\n                q.offer(v);\n            }\n        }\n    }\n    return dist;  // dist[v] = shortest hops from src to v\n}\n```\n\n## DFS \u2014 dive deep first, backtrack when stuck\n```java\n// DFS explores one branch as far as possible before trying another.\n// Picture: navigating a maze \u2014 you go straight until a dead end,\n// then backtrack to the last junction and try a different turn.\n//\n// Recursive DFS\nvoid dfs(List<List<Integer>> adj, boolean[] visited, int u) {\n    visited[u] = true;\n    for (int v : adj.get(u)) {\n        if (!visited[v]) dfs(adj, visited, v);\n    }\n}\n\n// Iterative DFS (explicit stack \u2014 same effect, avoids stack overflow on huge graphs)\nvoid dfsIterative(List<List<Integer>> adj, int src, int n) {\n    boolean[] visited = new boolean[n];\n    Deque<Integer> stack = new ArrayDeque<>();\n    stack.push(src);\n    while (!stack.isEmpty()) {\n        int u = stack.pop();\n        if (visited[u]) continue;\n        visited[u] = true;\n        for (int v : adj.get(u)) if (!visited[v]) stack.push(v);\n    }\n}\n```\n\n## Connected components \u2014 run BFS/DFS from every unvisited node\n```java\n// Each call to dfs() from an unvisited node discovers one full component.\n// Like flood-fill: colour one island, then find the next uncoloured cell.\nint countComponents(List<List<Integer>> adj, int n) {\n    boolean[] visited = new boolean[n];\n    int components = 0;\n    for (int i = 0; i < n; i++) {\n        if (!visited[i]) {\n            dfs(adj, visited, i);  // marks entire component\n            components++;\n        }\n    }\n    return components;\n}\n```\n\n## Cycle detection \u2014 undirected vs directed\n```java\n// UNDIRECTED: during DFS, if you reach a visited node that is NOT your parent \u2192 cycle\nboolean hasCycleUndirected(List<List<Integer>> adj, int u, int parent, boolean[] vis) {\n    vis[u] = true;\n    for (int v : adj.get(u)) {\n        if (!vis[v]) { if (hasCycleUndirected(adj, v, u, vis)) return true; }\n        else if (v != parent) return true;  // visited & not parent \u2192 back edge \u2192 cycle\n    }\n    return false;\n}\n\n// DIRECTED: use 3-state coloring\n// WHITE(0) = unvisited, GRAY(1) = in current DFS path, BLACK(2) = fully processed\n// Back edge (white\u2192gray) means cycle\nboolean hasCycleDirected(List<List<Integer>> adj, int u, int[] color) {\n    color[u] = 1;  // GRAY \u2014 currently exploring\n    for (int v : adj.get(u)) {\n        if (color[v] == 1) return true;       // back edge \u2192 cycle\n        if (color[v] == 0 && hasCycleDirected(adj, v, color)) return true;\n    }\n    color[u] = 2;  // BLACK \u2014 done\n    return false;\n}\n```\n\n## Common Pitfalls\n- Forgetting to mark a node visited BEFORE enqueuing (BFS) \u2014 causes duplicate processing\n- Undirected graph: not adding edges in BOTH directions when building adjacency list\n- Cycle detection: in undirected graphs, the parent node looks like a back-edge \u2014 must track parent to avoid false positive\n- Using adjacency matrix for very sparse graphs \u2014 wastes O(V\u00b2) space\n- Directed vs undirected cycle detection: they need different algorithms (back-edge check vs 3-colour DFS)\n\n## Connections\n- **Queues**: BFS is level-order traversal using a queue\n- **Recursion/Stacks**: DFS uses the call stack (or an explicit stack)\n- **Trees**: a tree is a special graph (connected, acyclic) \u2014 tree algorithms are graph algorithms in disguise\n- **Heaps**: Dijkstra replaces the BFS queue with a min-heap for weighted shortest paths\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Applications** \u2014 BFS: shortest path in unweighted graphs, level-order traversal, bipartite checking. DFS: cycle detection, topological sort, connected components.\n\n**Bipartite** \u2014 A graph is bipartite if nodes can be 2-coloured so no edge connects same-colour nodes; BFS with 2-colouring detects this in O(V+E).\n\n**Complexity** \u2014 BFS and DFS are both O(V+E) for adjacency lists; O(V\u00b2) for adjacency matrix.\n\n**Connectivity** \u2014 Connected components: run DFS/BFS from each unvisited node; the number of times you start a new traversal = number of components.\n\n**Dag** \u2014 A Directed Acyclic Graph (DAG) has no cycles; topological sort (Kahn's algorithm or DFS post-order) gives a valid linear ordering of nodes.\n\n**Tracing** \u2014 Trace BFS with a queue and a visited set; trace DFS with recursion (or explicit stack) and mark nodes visited before processing their neighbours.",
+  "guide": "# Graph Basics in Java\n\nA graph is just a collection of **nodes (vertices)** connected by **edges**. Unlike a tree, edges can point anywhere — there is no root, no parent-child direction requirement, and cycles are allowed. Think of a city road map: intersections are nodes, roads are edges. Your job with most graph problems is to move through that map systematically without getting lost or going in circles.\n\n## Representations — adjacency list vs adjacency matrix\n```java\n// ADJACENCY LIST — standard choice for sparse graphs\n// Space: O(V + E)   Edge lookup: O(degree)\n//\n//  Graph:  0──1──2\n//          |     |\n//          3─────┘\n//\nList<List<Integer>> adj = new ArrayList<>();\nfor (int i = 0; i < 4; i++) adj.add(new ArrayList<>());\nadj.get(0).add(1); adj.get(1).add(0);  // undirected: add both directions\nadj.get(1).add(2); adj.get(2).add(1);\nadj.get(2).add(3); adj.get(3).add(2);\nadj.get(0).add(3); adj.get(3).add(0);\n\n// ADJACENCY MATRIX — good for dense graphs or when edge lookup must be O(1)\n// Space: O(V²)\nint[][] matrix = new int[4][4];\nmatrix[0][1] = matrix[1][0] = 1;  // undirected edge 0-1\n```\n\n## BFS — explore level by level, like ripples in a pond\n```java\n// BFS gives you the SHORTEST PATH in hops (unweighted graphs).\n// Picture: drop a stone in water — the ripple front expands one ring at a time.\n// Nodes on ring k are all exactly k hops from the source.\n//\nint[] bfs(List<List<Integer>> adj, int src, int n) {\n    int[] dist = new int[n];\n    Arrays.fill(dist, -1);\n    dist[src] = 0;\n    Queue<Integer> q = new ArrayDeque<>();\n    q.offer(src);\n    while (!q.isEmpty()) {\n        int u = q.poll();\n        for (int v : adj.get(u)) {\n            if (dist[v] == -1) {     // not yet visited\n                dist[v] = dist[u] + 1;\n                q.offer(v);\n            }\n        }\n    }\n    return dist;  // dist[v] = shortest hops from src to v\n}\n```\n\n## DFS — dive deep first, backtrack when stuck\n```java\n// DFS explores one branch as far as possible before trying another.\n// Picture: navigating a maze — you go straight until a dead end,\n// then backtrack to the last junction and try a different turn.\n//\n// Recursive DFS\nvoid dfs(List<List<Integer>> adj, boolean[] visited, int u) {\n    visited[u] = true;\n    for (int v : adj.get(u)) {\n        if (!visited[v]) dfs(adj, visited, v);\n    }\n}\n\n// Iterative DFS (explicit stack — same effect, avoids stack overflow on huge graphs)\nvoid dfsIterative(List<List<Integer>> adj, int src, int n) {\n    boolean[] visited = new boolean[n];\n    Deque<Integer> stack = new ArrayDeque<>();\n    stack.push(src);\n    while (!stack.isEmpty()) {\n        int u = stack.pop();\n        if (visited[u]) continue;\n        visited[u] = true;\n        for (int v : adj.get(u)) if (!visited[v]) stack.push(v);\n    }\n}\n```\n\n## Connected components — run BFS/DFS from every unvisited node\n```java\n// Each call to dfs() from an unvisited node discovers one full component.\n// Like flood-fill: colour one island, then find the next uncoloured cell.\nint countComponents(List<List<Integer>> adj, int n) {\n    boolean[] visited = new boolean[n];\n    int components = 0;\n    for (int i = 0; i < n; i++) {\n        if (!visited[i]) {\n            dfs(adj, visited, i);  // marks entire component\n            components++;\n        }\n    }\n    return components;\n}\n```\n\n## Cycle detection — undirected vs directed\n```java\n// UNDIRECTED: during DFS, if you reach a visited node that is NOT your parent → cycle\nboolean hasCycleUndirected(List<List<Integer>> adj, int u, int parent, boolean[] vis) {\n    vis[u] = true;\n    for (int v : adj.get(u)) {\n        if (!vis[v]) { if (hasCycleUndirected(adj, v, u, vis)) return true; }\n        else if (v != parent) return true;  // visited & not parent → back edge → cycle\n    }\n    return false;\n}\n\n// DIRECTED: use 3-state coloring\n// WHITE(0) = unvisited, GRAY(1) = in current DFS path, BLACK(2) = fully processed\n// Back edge (white→gray) means cycle\nboolean hasCycleDirected(List<List<Integer>> adj, int u, int[] color) {\n    color[u] = 1;  // GRAY — currently exploring\n    for (int v : adj.get(u)) {\n        if (color[v] == 1) return true;       // back edge → cycle\n        if (color[v] == 0 && hasCycleDirected(adj, v, color)) return true;\n    }\n    color[u] = 2;  // BLACK — done\n    return false;\n}\n```\n\n## Common Pitfalls\n- Forgetting to mark a node visited BEFORE enqueuing (BFS) — causes duplicate processing\n- Undirected graph: not adding edges in BOTH directions when building adjacency list\n- Cycle detection: in undirected graphs, the parent node looks like a back-edge — must track parent to avoid false positive\n- Using adjacency matrix for very sparse graphs — wastes O(V²) space\n- Directed vs undirected cycle detection: they need different algorithms (back-edge check vs 3-colour DFS)\n\n## Connections\n- **Queues**: BFS is level-order traversal using a queue\n- **Recursion/Stacks**: DFS uses the call stack (or an explicit stack)\n- **Trees**: a tree is a special graph (connected, acyclic) — tree algorithms are graph algorithms in disguise\n- **Heaps**: Dijkstra replaces the BFS queue with a min-heap for weighted shortest paths\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Applications** — BFS: shortest path in unweighted graphs, level-order traversal, bipartite checking. DFS: cycle detection, topological sort, connected components.\n\n**Bipartite** — A graph is bipartite if nodes can be 2-coloured so no edge connects same-colour nodes; BFS with 2-colouring detects this in O(V+E).\n\n**Complexity** — BFS and DFS are both O(V+E) for adjacency lists; O(V²) for adjacency matrix.\n\n**Connectivity** — Connected components: run DFS/BFS from each unvisited node; the number of times you start a new traversal = number of components.\n\n**Dag** — A Directed Acyclic Graph (DAG) has no cycles; topological sort (Kahn's algorithm or DFS post-order) gives a valid linear ordering of nodes.\n\n**Tracing** — Trace BFS with a queue and a visited set; trace DFS with recursion (or explicit stack) and mark nodes visited before processing their neighbours.",
   "questions": [
     {
       "id": "djgb-q1",
       "type": "mcq",
       "prompt": "Adjacency list space complexity for a graph with V vertices and E edges:",
       "choices": [
-        "O(V\u00b2)",
+        "O(V²)",
         "O(V + E)",
-        "O(E\u00b2)",
-        "O(V \u00d7 E)"
+        "O(E²)",
+        "O(V × E)"
       ],
       "answerIndex": 1,
       "explanation": "Each vertex stores its neighbour list. Total entries across all lists = E (directed) or 2E (undirected).",
@@ -32,12 +32,12 @@
       "prompt": "Adjacency matrix space complexity:",
       "choices": [
         "O(V + E)",
-        "O(V\u00b2)",
+        "O(V²)",
         "O(E log V)",
         "O(V)"
       ],
       "answerIndex": 1,
-      "explanation": "Stores a V\u00d7V grid \u2014 one cell per possible edge regardless of whether it exists.",
+      "explanation": "Stores a V×V grid — one cell per possible edge regardless of whether it exists.",
       "tags": [
         "representation"
       ]
@@ -47,8 +47,8 @@
       "type": "mcq",
       "prompt": "When is an adjacency matrix preferred over an adjacency list?",
       "choices": [
-        "Always \u2014 O(1) edge lookup",
-        "When the graph is dense (E \u2248 V\u00b2) or O(1) edge existence check is critical",
+        "Always — O(1) edge lookup",
+        "When the graph is dense (E ≈ V²) or O(1) edge existence check is critical",
         "When memory is limited",
         "When the graph is a tree"
       ],
@@ -64,7 +64,7 @@
       "prompt": "BFS guarantees shortest path in:",
       "choices": [
         "Any graph",
-        "Unweighted graphs \u2014 path with fewest hops",
+        "Unweighted graphs — path with fewest hops",
         "Weighted graphs",
         "DAGs only"
       ],
@@ -86,7 +86,7 @@
         "0 3 1 2"
       ],
       "answerIndex": 0,
-      "explanation": "Queue: [0] \u2192 process 0 \u2192 enqueue 1,2 \u2192 [1,2] \u2192 process 1 \u2192 enqueue 3 \u2192 [2,3] \u2192 process 2 \u2192 [3] \u2192 process 3. Order: 0,1,2,3.",
+      "explanation": "Queue: [0] → process 0 → enqueue 1,2 → [1,2] → process 1 → enqueue 3 → [2,3] → process 2 → [3] → process 3. Order: 0,1,2,3.",
       "tags": [
         "bfs",
         "tracing"
@@ -103,7 +103,7 @@
         "Visiting in sorted order"
       ],
       "answerIndex": 1,
-      "explanation": "DFS dives to the bottom of one branch, then backtracks to explore other branches \u2014 like navigating a maze.",
+      "explanation": "DFS dives to the bottom of one branch, then backtracks to explore other branches — like navigating a maze.",
       "tags": [
         "dfs"
       ]
@@ -114,7 +114,7 @@
       "prompt": "Mark a node visited in BFS:",
       "choices": [
         "After polling it",
-        "When enqueuing it \u2014 BEFORE it enters the queue",
+        "When enqueuing it — BEFORE it enters the queue",
         "At the end of the loop",
         "Only if it has neighbours"
       ],
@@ -132,7 +132,7 @@
         "O(V)",
         "O(E)",
         "O(V + E)",
-        "O(V \u00d7 E)"
+        "O(V × E)"
       ],
       "answerIndex": 2,
       "explanation": "Every vertex is visited once (O(V)) and every edge is examined once (O(E)).",
@@ -167,7 +167,7 @@
         "A node has degree > 2"
       ],
       "answerIndex": 1,
-      "explanation": "The parent edge looks like a back-edge \u2014 exclude it. Any OTHER visited neighbour means a cycle.",
+      "explanation": "The parent edge looks like a back-edge — exclude it. Any OTHER visited neighbour means a cycle.",
       "tags": [
         "cycle"
       ]
@@ -210,7 +210,7 @@
       "prompt": "Bipartite graph check can be done with:",
       "choices": [
         "DFS only",
-        "BFS 2-colouring \u2014 try to colour graph with 2 colours so no adjacent nodes share a colour",
+        "BFS 2-colouring — try to colour graph with 2 colours so no adjacent nodes share a colour",
         "Cycle detection",
         "Topological sort"
       ],
@@ -223,7 +223,7 @@
     {
       "id": "djgb-q14",
       "type": "codeOutput",
-      "prompt": "DFS from 0 in: 0\u21921, 0\u21922, 1\u21923. Visit order (recursive, process neighbours left-to-right):",
+      "prompt": "DFS from 0 in: 0→1, 0→2, 1→3. Visit order (recursive, process neighbours left-to-right):",
       "code": "// 0: [1, 2]\n// 1: [3]\n// 2: []\n// 3: []",
       "choices": [
         "0 1 2 3",
@@ -232,7 +232,7 @@
         "0 3 1 2"
       ],
       "answerIndex": 2,
-      "explanation": "DFS: visit 0 \u2192 go to 1 \u2192 go to 3 (dead end, backtrack) \u2192 backtrack to 0 \u2192 go to 2. Order: 0,1,3,2.",
+      "explanation": "DFS: visit 0 → go to 1 → go to 3 (dead end, backtrack) → backtrack to 0 → go to 2. Order: 0,1,3,2.",
       "tags": [
         "dfs",
         "tracing"
@@ -273,7 +273,7 @@
     {
       "id": "djgb-q17",
       "type": "mcq",
-      "prompt": "In a directed graph, edge u\u2192v means:",
+      "prompt": "In a directed graph, edge u→v means:",
       "choices": [
         "v is also connected back to u",
         "You can travel from u to v but NOT necessarily from v to u",
@@ -294,7 +294,7 @@
         "BFS with visited set",
         "DFS with visited set (undirected)",
         "DFS with 3-colour state (directed)",
-        "Topological sort \u2014 cycle exists if not all nodes processed"
+        "Topological sort — cycle exists if not all nodes processed"
       ],
       "answerIndexes": [
         1,
@@ -325,17 +325,67 @@
     {
       "id": "djgb-q20",
       "type": "mcq",
-      "prompt": "BFS vs DFS \u2014 which uses more memory for a wide, shallow graph?",
+      "prompt": "BFS vs DFS — which uses more memory for a wide, shallow graph?",
       "choices": [
         "DFS always uses more",
-        "BFS \u2014 its queue can hold an entire level which may be very wide",
+        "BFS — its queue can hold an entire level which may be very wide",
         "Same always",
         "Depends on edge weights"
       ],
       "answerIndex": 1,
-      "explanation": "BFS queue grows to the width of the current frontier. DFS stack depth equals the longest path \u2014 short for shallow graphs.",
+      "explanation": "BFS queue grows to the width of the current frontier. DFS stack depth equals the longest path — short for shallow graphs.",
       "tags": [
         "complexity"
+      ]
+    },
+    {
+      "id": "dsa-java-graphs-basics-sa1",
+      "type": "shortAnswer",
+      "prompt": "When should you use BFS vs DFS for graph traversal?",
+      "sampleAnswer": "BFS (breadth-first search) explores nodes layer by layer using a queue, guaranteeing the shortest path in unweighted graphs. Use BFS when you need shortest paths, level-by-level processing, or want to explore nodes closest to the source first. DFS (depth-first search) explores as far as possible along each branch before backtracking, using a stack or recursion. Use DFS for topological sort, cycle detection, strongly connected components, or when you want to visit all nodes without concern for path length.",
+      "criteria": [
+        {
+          "id": "dsa-java-graphs-basics-sa1-c1",
+          "concept": "BFS uses queue, guarantees shortest path in unweighted graphs",
+          "keywords": [
+            "BFS",
+            "queue",
+            "shortest path",
+            "unweighted"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "dsa-java-graphs-basics-sa1-c2",
+          "concept": "DFS uses stack/recursion, explores depth-first",
+          "keywords": [
+            "DFS",
+            "stack",
+            "recursion",
+            "depth",
+            "backtrack"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "dsa-java-graphs-basics-sa1-c3",
+          "concept": "DFS useful for topological sort, cycle detection, SCCs",
+          "keywords": [
+            "topological",
+            "cycle",
+            "SCC",
+            "DFS",
+            "backtracking"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "BFS = shortest path in unweighted; DFS = structural analysis (cycles, ordering, components).",
+      "tags": [
+        "graphs",
+        "bfs",
+        "dfs"
       ]
     }
   ],
@@ -351,7 +401,7 @@
     {
       "id": "djgb-fc2",
       "front": "Adjacency matrix",
-      "back": "int[V][V]. Space O(V\u00b2). O(1) edge lookup. Best for dense graphs.",
+      "back": "int[V][V]. Space O(V²). O(1) edge lookup. Best for dense graphs.",
       "tags": [
         "graphs"
       ]
@@ -375,7 +425,7 @@
     {
       "id": "djgb-fc5",
       "front": "Visit-before-enqueue",
-      "back": "Mark node visited when adding to BFS queue \u2014 prevents duplicate entries.",
+      "back": "Mark node visited when adding to BFS queue — prevents duplicate entries.",
       "tags": [
         "graphs"
       ]
@@ -406,7 +456,7 @@
     }
   ],
   "project": {
-    "brief": "Write GraphsLab.java using adjacency list (List<List<Integer>>):\n1. buildGraph(int n, int[][] edges, boolean directed) \u2192 List<List<Integer>>\n2. bfsShortestHops(graph, int src) \u2192 int[]  (distances from src)\n3. countComponents(graph, int n) \u2192 int\n4. hasCycleUndirected(graph, int n) \u2192 boolean\n5. isBipartite(graph, int n) \u2192 boolean  (BFS 2-colouring)\nInclude main() tests: disconnected graph, graph with cycle, bipartite grid, star graph.",
+    "brief": "Write GraphsLab.java using adjacency list (List<List<Integer>>):\n1. buildGraph(int n, int[][] edges, boolean directed) → List<List<Integer>>\n2. bfsShortestHops(graph, int src) → int[]  (distances from src)\n3. countComponents(graph, int n) → int\n4. hasCycleUndirected(graph, int n) → boolean\n5. isBipartite(graph, int n) → boolean  (BFS 2-colouring)\nInclude main() tests: disconnected graph, graph with cycle, bipartite grid, star graph. Explain one design trade-off and justify why your approach fits the topic constraints.",
     "checklist": [
       {
         "id": "c1",
@@ -445,7 +495,7 @@
     "labs": [
       {
         "id": "inspect",
-        "title": "\ud83d\udcc2 Lab 1 \u00b7 Inspect the Graph Basics in Java solution",
+        "title": "📂 Lab 1 · Inspect the Graph Basics in Java solution",
         "description": "## Goal\nRead the seeded source and the input file.\n\n**Commands:** `ls`, `cat`, `head`, `wc`, `find`",
         "setup": {
           "scratchDir": "/home/student/dsa-graphs-basics",
@@ -493,7 +543,7 @@
       },
       {
         "id": "find-pattern",
-        "title": "\ud83d\udd0d Lab 2 \u00b7 Find the BFS queue pattern",
+        "title": "🔍 Lab 2 · Find the BFS queue pattern",
         "description": "## Goal\nUse grep to locate the BFS queue in the solution and the adjacency map site.\n\n**Commands:** `grep`, `grep -n`, `grep -c`",
         "setup": {
           "scratchDir": "/home/student/dsa-graphs-basics",
@@ -528,7 +578,7 @@
       },
       {
         "id": "extend",
-        "title": "\u2795 Lab 3 \u00b7 Extend the Graph Basics in Java solution",
+        "title": "➕ Lab 3 · Extend the Graph Basics in Java solution",
         "description": "## Goal\nAppend a `// TODO: dfs recursion` comment.\n\n**Commands:** `echo >>`",
         "setup": {
           "scratchDir": "/home/student/dsa-graphs-basics",
@@ -548,6 +598,110 @@
               "matches": "//\\s*TODO:\\s*dfs"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare adjacency list vs adjacency matrix graph representation.",
+    "items": [
+      {
+        "id": "dsa-java-graphs-basics-cc1",
+        "prompt": "Compare adjacency list and adjacency matrix for representing a sparse graph with V vertices and E edges.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Adjacency List",
+          "content": "// List<List<Integer>> adj = new ArrayList<>();\n// Space: O(V + E)\n// Check edge (u,v): O(degree(u))\n// Iterate neighbors of u: O(degree(u))\n// Preferred for sparse graphs (E << V²)\n// Java: HashMap<Integer, List<Integer>>"
+        },
+        "dimensions": [
+          "space complexity",
+          "edge-check time",
+          "neighbor-iteration time"
+        ],
+        "expectedFindings": [
+          "Adjacency list is O(V+E) space; matrix is O(V²) — critical difference for sparse graphs",
+          "Matrix gives O(1) edge existence check; list requires O(degree) scan",
+          "Most real-world graphs are sparse (social networks, road maps) — adjacency list preferred",
+          "Dense graphs or algorithms needing O(1) edge lookup prefer matrix"
+        ],
+        "explanation": "Adjacency list is almost always preferred for sparse graphs; matrix only makes sense for dense graphs or O(1) edge queries.",
+        "tags": [
+          "graphs",
+          "adjacency-list",
+          "adjacency-matrix"
+        ],
+        "optionB": {
+          "label": "Adjacency Matrix",
+          "content": "// boolean[][] mat = new boolean[V][V];\n// Space: O(V²)\n// Check edge (u,v): O(1)\n// Iterate neighbors of u: O(V)\n// Preferred for dense graphs (E ≈ V²)\n// Good for Floyd-Warshall (O(V³) all-pairs SP)"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate BFS vs DFS for finding shortest path in an unweighted graph.",
+    "items": [
+      {
+        "id": "dsa-java-graphs-basics-sj1",
+        "prompt": "You need the shortest path between two nodes in an unweighted, undirected graph. Which traversal do you use?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "DFS",
+            "content": "// Explores one path to completion before trying others\n// May find a path but not necessarily the shortest\n// O(V+E) time, O(V) space (recursion stack)\n// Correct for: cycle detection, topological sort — NOT shortest path"
+          },
+          {
+            "id": "b",
+            "label": "BFS",
+            "content": "Queue<Integer> q = new ArrayDeque<>();\nq.offer(src); dist[src]=0;\nwhile(!q.isEmpty()){\n  int u=q.poll();\n  for(int v:adj.get(u)) if(dist[v]==-1){\n    dist[v]=dist[u]+1; q.offer(v);\n  }\n}\n// Guarantees shortest hop-count path"
+          }
+        ],
+        "criteria": [
+          "path optimality",
+          "time complexity",
+          "correctness"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "dsa-java-graphs-basics-sj1-j1",
+            "concept": "BFS guarantees shortest path in unweighted graphs by exploring level by level",
+            "keywords": [
+              "BFS",
+              "shortest",
+              "unweighted",
+              "level",
+              "guarantee"
+            ],
+            "weight": 60
+          },
+          {
+            "id": "dsa-java-graphs-basics-sj1-j2",
+            "concept": "DFS does not guarantee shortest path — it may explore long paths first",
+            "keywords": [
+              "DFS",
+              "not shortest",
+              "long path",
+              "no guarantee"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "dsa-java-graphs-basics-sj1-j3",
+            "concept": "for weighted graphs, use Dijkstra instead of BFS",
+            "keywords": [
+              "weighted",
+              "Dijkstra",
+              "not BFS"
+            ],
+            "weight": 10
+          }
+        ],
+        "explanation": "BFS is the correct algorithm for unweighted shortest paths; DFS cannot guarantee optimality.",
+        "tags": [
+          "graphs",
+          "bfs",
+          "shortest-path"
         ]
       }
     ]

@@ -7,7 +7,7 @@
   "prereqs": [
     "rpc"
   ],
-  "guide": "# WebSockets\n\n## What Are WebSockets? The Real-Time Problem\n\nHTTP is request-response: client asks, server answers. But what if the SERVER\nneeds to push data to the CLIENT without the client asking? Chat messages, live\nscores, stock prices, collaborative editing, live dashboards.\n\nBefore WebSockets:\n```\nPOLLING (simple but inefficient):\n  Client asks every second: \"Any new messages?\"\n  Server: \"No.\" \"No.\" \"No.\" \"YES! Here's a message.\" \"No.\" \"No.\"\n  1000 clients * 1 request/sec = 1000 requests/sec of wasted polling.\n  Message arrives \"1 second late\" on average.\n\nLONG POLLING (better but awkward):\n  Client sends request, server holds it open until data is available.\n  Data arrives: server responds, client immediately sends new request.\n  Better latency, but HTTP overhead per message remains.\n  Complex to scale (thousands of long-held connections).\n```\n\n**WebSockets solve this with a persistent, bidirectional connection:**\n```\n  Client                HTTP Upgrade Request              Server\n    \u2502 \u2500\u2500\u2500\u2500 GET /chat HTTP/1.1 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba \u2502\n    \u2502      Upgrade: websocket                            \u2502\n    \u2502      Connection: Upgrade                           \u2502\n    \u2502 \u25c4\u2500\u2500\u2500 HTTP 101 Switching Protocols \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 \u2500\u2500\u2500 \u2502\n    \u2502                                                    \u2502\n    \u2502\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 WebSocket connection open \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2502\n    \u2502                                                    \u2502\n    \u2502 \u2500\u2500\u2500\u2500 \"Hello!\" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba \u2502\n    \u2502 \u25c4\u2500\u2500\u2500 \"Hi there!\" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 \u2502\n    \u2502 \u25c4\u2500\u2500\u2500 \"New message from Alice\" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 \u2502  (server push!)\n    \u2502 \u2500\u2500\u2500\u2500 \"Got it, thanks\" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba \u2502\n    \u2502                                                    \u2502\n    \u2502  Both sides can send at any time!                  \u2502\n    \u2502  One TCP connection, full duplex                   \u2502\n```\n\nWebSocket is a PROTOCOL UPGRADE from HTTP. It uses TCP's full-duplex\ncapability \u2014 both sides can send simultaneously on the same connection.\n\n---\n\n## WebSocket vs HTTP: When to Use Each\n\n```\nHTTP (REST):\n  Request-response model. Client always initiates.\n  Good for: CRUD operations, loading pages, static data.\n  Bad for: server-initiated events, real-time updates.\n\nWebSocket:\n  Persistent bidirectional connection. Either side can send data.\n  Good for: chat, live updates, games, collaborative tools.\n  Bad for: simple CRUD, stateless APIs (stateful connection = harder to scale).\n\nSERVER-SENT EVENTS (SSE) \u2014 middle ground:\n  Server pushes data to client over regular HTTP.\n  One-way: server -> client only (NOT bidirectional).\n  Client cannot send data on same connection.\n  Simpler than WebSockets for server-push-only use cases.\n  Built on HTTP/2, supports reconnect automatically.\n  Good for: live dashboards, notifications, tickers.\n  Bad for: chat, games (need client->server real-time).\n\nDECISION GUIDE:\n  Simple CRUD: REST HTTP\n  Server needs to push updates, client doesn't respond in real-time: SSE\n  Both sides communicate in real-time: WebSocket\n  Real-time gaming / collaborative editing: WebSocket\n```\n\n---\n\n## WebSocket Handshake in Detail\n\n```\n1. Client sends HTTP Upgrade request:\n   GET /chat HTTP/1.1\n   Host: server.example.com\n   Upgrade: websocket\n   Connection: Upgrade\n   Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==   <- random base64 key\n   Sec-WebSocket-Version: 13\n\n2. Server agrees to upgrade:\n   HTTP/1.1 101 Switching Protocols\n   Upgrade: websocket\n   Connection: Upgrade\n   Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=  <- hashed key\n\n3. Connection is now a WebSocket:\n   HTTP is no longer used. Binary WebSocket frames are exchanged.\n   Either side can send frames at any time.\n\nWHY UPGRADE THROUGH HTTP?\n  Firewalls and proxies allow port 80/443 HTTP.\n  WebSocket uses same port, starts as HTTP, then upgrades.\n  Traverses firewalls that would block a new TCP connection on a random port.\n```\n\n---\n\n## WebSocket Frames and Protocol\n\n```\nWebSocket messages are sent as FRAMES.\n\nFrame structure:\n  FIN bit:       is this the last frame of the message?\n  Opcode:        text (0x1), binary (0x2), ping (0x9), pong (0xA), close (0x8)\n  Mask bit:      client->server frames must be masked (XOR with key)\n  Payload length: variable length encoding\n  Masking key:   4 bytes (client->server only)\n  Payload data:  the actual message\n\nTEXT vs BINARY frames:\n  Text (opcode 0x1): UTF-8 encoded string. JSON is common.\n    {\"type\": \"message\", \"user\": \"Alice\", \"content\": \"Hello!\"}\n  Binary (opcode 0x2): raw bytes. Used for images, audio, game state.\n\nPING/PONG (heartbeat):\n  Server sends ping every 30 seconds.\n  Client must respond with pong.\n  No pong received: server closes connection (dead client).\n  Keep NAT/proxy connections alive (they timeout idle connections).\n```\n\n---\n\n## Building Real-Time Features with WebSockets\n\n```\nCHAT APPLICATION:\n  User connects -> WebSocket opens.\n  Server assigns connection to a room (e.g., \"room:general\").\n  User sends message -> server receives, broadcasts to all connections in room.\n\n  // Node.js + ws library\n  const wss = new WebSocketServer({ port: 8080 });\n  const rooms = new Map();  // room -> Set of connections\n\n  wss.on('connection', (ws) => {\n    ws.on('message', (data) => {\n      const msg = JSON.parse(data);\n      if (msg.type === 'join') {\n        rooms.get(msg.room)?.add(ws);\n      }\n      if (msg.type === 'message') {\n        // broadcast to all in room\n        rooms.get(msg.room)?.forEach(client => {\n          if (client.readyState === WebSocket.OPEN) {\n            client.send(JSON.stringify(msg));\n          }\n        });\n      }\n    });\n    ws.on('close', () => { /* remove from rooms */ });\n  });\n\nLIVE DASHBOARD:\n  Server sends metrics every second:\n    ws.send(JSON.stringify({cpu: 45, mem: 72, rps: 1234}));\n  Client renders in UI immediately.\n  No polling. No wasted requests.\n```\n\n---\n\n## Scaling WebSockets \u2014 The Hard Part\n\n```\nWebSockets create STATEFUL server connections.\nOne server can handle ~10,000-100,000 concurrent WebSocket connections.\n(vs millions of stateless HTTP requests per server)\n\nTHE PROBLEM WITH MULTIPLE SERVERS:\n  Client A connects to Server 1.\n  Client B connects to Server 2.\n  A sends message -> Server 1 must broadcast to ALL clients.\n  But B is on Server 2! Server 1 doesn't know about B.\n\nSOLUTION: Message broker (Redis Pub/Sub or Kafka):\n\n  Server 1 (has clients A, C)    Server 2 (has clients B, D)\n         \u2502                               \u2502\n         \u2502  publish \"room:general: msg\"  \u2502\n         \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Redis Pub/Sub \u25c4\u2500\u2500\u2500\u2500\u2500\u2518\n                     (all servers subscribed\n                      to this channel)\n         \u2502\u25c4\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502\n  Server 1 receives -> broadcasts to A,C  \u2502  Server 2 receives -> broadcasts to B,D\n\nEvery server subscribes to Redis pub/sub.\nAny server publishes: all servers receive and forward to their local clients.\n\nSTICKY SESSIONS:\n  Load balancer uses IP hash or cookie -> same client always routes to same server.\n  Simpler but inflexible (can't freely scale servers).\n\nALTERNATIVES:\n  socket.io: popular Node.js library with fallbacks (long-poll if WS not available),\n             rooms, namespaces, Redis adapter for multi-server.\n  Ably, Pusher, AWS IoT Core: managed WebSocket services (no infra to manage).\n```\n\n---\n\n## WebSocket Security\n\n```\nSECURITY CONSIDERATIONS:\n\n1. USE WSS (WebSocket Secure = WebSocket over TLS):\n   ws://  = unencrypted (like HTTP)\n   wss:// = TLS encrypted (like HTTPS)\n   Always use wss:// in production.\n\n2. ORIGIN VALIDATION:\n   During upgrade, check Origin header.\n   Reject connections from unexpected origins to prevent CSRF-like attacks.\n   if (request.headers.origin !== 'https://myapp.com') reject();\n\n3. AUTHENTICATION:\n   HTTP is stateless with each request re-authenticated.\n   WebSocket: authenticate ONCE at connection time (JWT in query param or first message).\n   Don't use cookies (vulnerable to CSRF in WS context).\n\n4. MESSAGE VALIDATION:\n   Parse and validate every incoming message.\n   Client can send arbitrary data. Never trust.\n\n5. RATE LIMITING:\n   Client can send messages very fast. Implement per-connection rate limiting.\n   Close connection if client exceeds message rate (potential DoS).\n\n6. RECONNECTION:\n   Network blips close WebSocket connections.\n   Client must implement exponential backoff reconnection:\n     try reconnect after: 1s, 2s, 4s, 8s, 16s... (don't hammer server)\n```\n\n---\n\n## Mind Map\n\n```\nWEBSOCKETS\n|\n+-- vs HTTP\n|   +-- HTTP: request-response, client initiates\n|   +-- WS: persistent bidirectional, either side sends\n|   +-- SSE: server-push only (one-way, HTTP-based)\n|\n+-- PROTOCOL\n|   +-- HTTP Upgrade handshake (101 Switching Protocols)\n|   +-- Binary frames (text/binary/ping/pong/close)\n|   +-- Uses port 80/443 (traverses firewalls)\n|\n+-- USE CASES\n|   +-- Chat (broadcast to room)\n|   +-- Live dashboards (server push metrics)\n|   +-- Collaborative editing\n|   +-- Real-time gaming\n|   +-- Financial tickers\n|\n+-- SCALING\n|   +-- Stateful connections (hard to scale)\n|   +-- Redis Pub/Sub for multi-server broadcast\n|   +-- Sticky sessions alternative\n|   +-- Managed: Ably, Pusher, AWS IoT\n|\n+-- SECURITY\n    +-- Always WSS (TLS)\n    +-- Origin validation\n    +-- Auth at connection time\n    +-- Rate limit messages per connection\n```\n\n---\n\n## References\n\n### Videos\n- **WebSockets in 100 Seconds** by Fireship:\n  https://www.youtube.com/watch?v=1BfCnjr_Vjg\n  - Perfect 100-second mental model plus demo.\n- **Scaling WebSockets** by ByteByteGo:\n  https://www.youtube.com/watch?v=M3Tz7qMRyWs\n  - Multi-server scaling with Redis pub/sub.\n\n### Articles\n- **MDN WebSockets Guide**: https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API\n- **socket.io (most popular WebSocket library)**: https://socket.io/docs/v4/\n\n### Practice\n- **socket.io chat tutorial**: https://socket.io/get-started/chat\n  - Build a real chat app in 30 minutes.\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Comparison** \u2014 WebSockets vs SSE: WebSockets are bidirectional (client and server can push); SSE is server-to-client only (simpler, works over HTTP/2, auto-reconnects).\n\n**Compression** \u2014 Per-message deflate (`permessage-deflate`) extension compresses WebSocket frames; reduces bandwidth by 60-90% for text-heavy streams like JSON.\n\n**Deployment** \u2014 WebSocket deployment: configure nginx with `proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection 'upgrade';`.\n\n**Ordering** \u2014 WebSocket guarantees message ordering within a single connection; if you open multiple connections, order is only preserved per connection.\n\n**Performance** \u2014 WebSocket sends only a 2-14 byte frame header per message vs HTTP's multi-kilobyte headers; at high message frequency this is a major win.\n\n**Subprotocol** \u2014 The `Sec-WebSocket-Protocol` header negotiates an application-level sub-protocol (e.g., STOMP, MQTT over WebSockets) during the handshake.\n\n**Testing** \u2014 Test WebSockets with `wscat -c ws://localhost:3000` (CLI) or browser DevTools Network tab \u2192 WS connections to inspect frames in real time.\n**Onclose** \u2014 `ws.onclose = (event) => {}` fires when the connection closes; `event.code` and `event.reason` describe why; reconnect with exponential backoff here.\n**Onmessage** \u2014 `ws.onmessage = (event) => { console.log(event.data) }` fires each time the server pushes a frame; `event.data` holds the payload (string or Blob).\n**Onopen** \u2014 `ws.onopen = () => {}` fires when the WebSocket handshake completes; send the initial message or start a heartbeat from here.",
+  "guide": "# WebSockets\n\n## What Are WebSockets? The Real-Time Problem\n\nHTTP is request-response: client asks, server answers. But what if the SERVER\nneeds to push data to the CLIENT without the client asking? Chat messages, live\nscores, stock prices, collaborative editing, live dashboards.\n\nBefore WebSockets:\n```\nPOLLING (simple but inefficient):\n  Client asks every second: \"Any new messages?\"\n  Server: \"No.\" \"No.\" \"No.\" \"YES! Here's a message.\" \"No.\" \"No.\"\n  1000 clients * 1 request/sec = 1000 requests/sec of wasted polling.\n  Message arrives \"1 second late\" on average.\n\nLONG POLLING (better but awkward):\n  Client sends request, server holds it open until data is available.\n  Data arrives: server responds, client immediately sends new request.\n  Better latency, but HTTP overhead per message remains.\n  Complex to scale (thousands of long-held connections).\n```\n\n**WebSockets solve this with a persistent, bidirectional connection:**\n```\n  Client                HTTP Upgrade Request              Server\n    │ ──── GET /chat HTTP/1.1 ────────────────────────► │\n    │      Upgrade: websocket                            │\n    │      Connection: Upgrade                           │\n    │ ◄─── HTTP 101 Switching Protocols ─────────── ─── │\n    │                                                    │\n    │════════════ WebSocket connection open ════════════│\n    │                                                    │\n    │ ──── \"Hello!\" ──────────────────────────────────► │\n    │ ◄─── \"Hi there!\" ─────────────────────────────── │\n    │ ◄─── \"New message from Alice\" ─────────────────── │  (server push!)\n    │ ──── \"Got it, thanks\" ──────────────────────────► │\n    │                                                    │\n    │  Both sides can send at any time!                  │\n    │  One TCP connection, full duplex                   │\n```\n\nWebSocket is a PROTOCOL UPGRADE from HTTP. It uses TCP's full-duplex\ncapability — both sides can send simultaneously on the same connection.\n\n---\n\n## WebSocket vs HTTP: When to Use Each\n\n```\nHTTP (REST):\n  Request-response model. Client always initiates.\n  Good for: CRUD operations, loading pages, static data.\n  Bad for: server-initiated events, real-time updates.\n\nWebSocket:\n  Persistent bidirectional connection. Either side can send data.\n  Good for: chat, live updates, games, collaborative tools.\n  Bad for: simple CRUD, stateless APIs (stateful connection = harder to scale).\n\nSERVER-SENT EVENTS (SSE) — middle ground:\n  Server pushes data to client over regular HTTP.\n  One-way: server -> client only (NOT bidirectional).\n  Client cannot send data on same connection.\n  Simpler than WebSockets for server-push-only use cases.\n  Built on HTTP/2, supports reconnect automatically.\n  Good for: live dashboards, notifications, tickers.\n  Bad for: chat, games (need client->server real-time).\n\nDECISION GUIDE:\n  Simple CRUD: REST HTTP\n  Server needs to push updates, client doesn't respond in real-time: SSE\n  Both sides communicate in real-time: WebSocket\n  Real-time gaming / collaborative editing: WebSocket\n```\n\n---\n\n## WebSocket Handshake in Detail\n\n```\n1. Client sends HTTP Upgrade request:\n   GET /chat HTTP/1.1\n   Host: server.example.com\n   Upgrade: websocket\n   Connection: Upgrade\n   Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==   <- random base64 key\n   Sec-WebSocket-Version: 13\n\n2. Server agrees to upgrade:\n   HTTP/1.1 101 Switching Protocols\n   Upgrade: websocket\n   Connection: Upgrade\n   Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=  <- hashed key\n\n3. Connection is now a WebSocket:\n   HTTP is no longer used. Binary WebSocket frames are exchanged.\n   Either side can send frames at any time.\n\nWHY UPGRADE THROUGH HTTP?\n  Firewalls and proxies allow port 80/443 HTTP.\n  WebSocket uses same port, starts as HTTP, then upgrades.\n  Traverses firewalls that would block a new TCP connection on a random port.\n```\n\n---\n\n## WebSocket Frames and Protocol\n\n```\nWebSocket messages are sent as FRAMES.\n\nFrame structure:\n  FIN bit:       is this the last frame of the message?\n  Opcode:        text (0x1), binary (0x2), ping (0x9), pong (0xA), close (0x8)\n  Mask bit:      client->server frames must be masked (XOR with key)\n  Payload length: variable length encoding\n  Masking key:   4 bytes (client->server only)\n  Payload data:  the actual message\n\nTEXT vs BINARY frames:\n  Text (opcode 0x1): UTF-8 encoded string. JSON is common.\n    {\"type\": \"message\", \"user\": \"Alice\", \"content\": \"Hello!\"}\n  Binary (opcode 0x2): raw bytes. Used for images, audio, game state.\n\nPING/PONG (heartbeat):\n  Server sends ping every 30 seconds.\n  Client must respond with pong.\n  No pong received: server closes connection (dead client).\n  Keep NAT/proxy connections alive (they timeout idle connections).\n```\n\n---\n\n## Building Real-Time Features with WebSockets\n\n```\nCHAT APPLICATION:\n  User connects -> WebSocket opens.\n  Server assigns connection to a room (e.g., \"room:general\").\n  User sends message -> server receives, broadcasts to all connections in room.\n\n  // Node.js + ws library\n  const wss = new WebSocketServer({ port: 8080 });\n  const rooms = new Map();  // room -> Set of connections\n\n  wss.on('connection', (ws) => {\n    ws.on('message', (data) => {\n      const msg = JSON.parse(data);\n      if (msg.type === 'join') {\n        rooms.get(msg.room)?.add(ws);\n      }\n      if (msg.type === 'message') {\n        // broadcast to all in room\n        rooms.get(msg.room)?.forEach(client => {\n          if (client.readyState === WebSocket.OPEN) {\n            client.send(JSON.stringify(msg));\n          }\n        });\n      }\n    });\n    ws.on('close', () => { /* remove from rooms */ });\n  });\n\nLIVE DASHBOARD:\n  Server sends metrics every second:\n    ws.send(JSON.stringify({cpu: 45, mem: 72, rps: 1234}));\n  Client renders in UI immediately.\n  No polling. No wasted requests.\n```\n\n---\n\n## Scaling WebSockets — The Hard Part\n\n```\nWebSockets create STATEFUL server connections.\nOne server can handle ~10,000-100,000 concurrent WebSocket connections.\n(vs millions of stateless HTTP requests per server)\n\nTHE PROBLEM WITH MULTIPLE SERVERS:\n  Client A connects to Server 1.\n  Client B connects to Server 2.\n  A sends message -> Server 1 must broadcast to ALL clients.\n  But B is on Server 2! Server 1 doesn't know about B.\n\nSOLUTION: Message broker (Redis Pub/Sub or Kafka):\n\n  Server 1 (has clients A, C)    Server 2 (has clients B, D)\n         │                               │\n         │  publish \"room:general: msg\"  │\n         └─────────► Redis Pub/Sub ◄─────┘\n                     (all servers subscribed\n                      to this channel)\n         │◄─────────────────────────────►│\n  Server 1 receives -> broadcasts to A,C  │  Server 2 receives -> broadcasts to B,D\n\nEvery server subscribes to Redis pub/sub.\nAny server publishes: all servers receive and forward to their local clients.\n\nSTICKY SESSIONS:\n  Load balancer uses IP hash or cookie -> same client always routes to same server.\n  Simpler but inflexible (can't freely scale servers).\n\nALTERNATIVES:\n  socket.io: popular Node.js library with fallbacks (long-poll if WS not available),\n             rooms, namespaces, Redis adapter for multi-server.\n  Ably, Pusher, AWS IoT Core: managed WebSocket services (no infra to manage).\n```\n\n---\n\n## WebSocket Security\n\n```\nSECURITY CONSIDERATIONS:\n\n1. USE WSS (WebSocket Secure = WebSocket over TLS):\n   ws://  = unencrypted (like HTTP)\n   wss:// = TLS encrypted (like HTTPS)\n   Always use wss:// in production.\n\n2. ORIGIN VALIDATION:\n   During upgrade, check Origin header.\n   Reject connections from unexpected origins to prevent CSRF-like attacks.\n   if (request.headers.origin !== 'https://myapp.com') reject();\n\n3. AUTHENTICATION:\n   HTTP is stateless with each request re-authenticated.\n   WebSocket: authenticate ONCE at connection time (JWT in query param or first message).\n   Don't use cookies (vulnerable to CSRF in WS context).\n\n4. MESSAGE VALIDATION:\n   Parse and validate every incoming message.\n   Client can send arbitrary data. Never trust.\n\n5. RATE LIMITING:\n   Client can send messages very fast. Implement per-connection rate limiting.\n   Close connection if client exceeds message rate (potential DoS).\n\n6. RECONNECTION:\n   Network blips close WebSocket connections.\n   Client must implement exponential backoff reconnection:\n     try reconnect after: 1s, 2s, 4s, 8s, 16s... (don't hammer server)\n```\n\n---\n\n## Mind Map\n\n```\nWEBSOCKETS\n|\n+-- vs HTTP\n|   +-- HTTP: request-response, client initiates\n|   +-- WS: persistent bidirectional, either side sends\n|   +-- SSE: server-push only (one-way, HTTP-based)\n|\n+-- PROTOCOL\n|   +-- HTTP Upgrade handshake (101 Switching Protocols)\n|   +-- Binary frames (text/binary/ping/pong/close)\n|   +-- Uses port 80/443 (traverses firewalls)\n|\n+-- USE CASES\n|   +-- Chat (broadcast to room)\n|   +-- Live dashboards (server push metrics)\n|   +-- Collaborative editing\n|   +-- Real-time gaming\n|   +-- Financial tickers\n|\n+-- SCALING\n|   +-- Stateful connections (hard to scale)\n|   +-- Redis Pub/Sub for multi-server broadcast\n|   +-- Sticky sessions alternative\n|   +-- Managed: Ably, Pusher, AWS IoT\n|\n+-- SECURITY\n    +-- Always WSS (TLS)\n    +-- Origin validation\n    +-- Auth at connection time\n    +-- Rate limit messages per connection\n```\n\n---\n\n## References\n\n### Videos\n- **WebSockets in 100 Seconds** by Fireship:\n  https://www.youtube.com/watch?v=1BfCnjr_Vjg\n  - Perfect 100-second mental model plus demo.\n- **Scaling WebSockets** by ByteByteGo:\n  https://www.youtube.com/watch?v=M3Tz7qMRyWs\n  - Multi-server scaling with Redis pub/sub.\n\n### Articles\n- **MDN WebSockets Guide**: https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API\n- **socket.io (most popular WebSocket library)**: https://socket.io/docs/v4/\n\n### Practice\n- **socket.io chat tutorial**: https://socket.io/get-started/chat\n  - Build a real chat app in 30 minutes.\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Comparison** — WebSockets vs SSE: WebSockets are bidirectional (client and server can push); SSE is server-to-client only (simpler, works over HTTP/2, auto-reconnects).\n\n**Compression** — Per-message deflate (`permessage-deflate`) extension compresses WebSocket frames; reduces bandwidth by 60-90% for text-heavy streams like JSON.\n\n**Deployment** — WebSocket deployment: configure nginx with `proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection 'upgrade';`.\n\n**Ordering** — WebSocket guarantees message ordering within a single connection; if you open multiple connections, order is only preserved per connection.\n\n**Performance** — WebSocket sends only a 2-14 byte frame header per message vs HTTP's multi-kilobyte headers; at high message frequency this is a major win.\n\n**Subprotocol** — The `Sec-WebSocket-Protocol` header negotiates an application-level sub-protocol (e.g., STOMP, MQTT over WebSockets) during the handshake.\n\n**Testing** — Test WebSockets with `wscat -c ws://localhost:3000` (CLI) or browser DevTools Network tab → WS connections to inspect frames in real time.\n**Onclose** — `ws.onclose = (event) => {}` fires when the connection closes; `event.code` and `event.reason` describe why; reconnect with exponential backoff here.\n**Onmessage** — `ws.onmessage = (event) => { console.log(event.data) }` fires each time the server pushes a frame; `event.data` holds the payload (string or Blob).\n**Onopen** — `ws.onopen = () => {}` fires when the WebSocket handshake completes; send the initial message or start a heartbeat from here.",
   "questions": [
     {
       "id": "ws-q1",
@@ -15,7 +15,7 @@
       "prompt": "WebSocket vs HTTP: the key architectural difference?",
       "choices": [
         "WebSocket is faster",
-        "WebSocket creates a persistent bidirectional TCP connection \u2014 either party can send at any time without a new request",
+        "WebSocket creates a persistent bidirectional TCP connection — either party can send at any time without a new request",
         "WebSocket only works over SSL",
         "WebSocket is for file transfers"
       ],
@@ -31,7 +31,7 @@
       "prompt": "How does a WebSocket connection start?",
       "choices": [
         "Via TCP handshake directly",
-        "Via an HTTP Upgrade request \u2014 client asks server to switch from HTTP to WebSocket protocol",
+        "Via an HTTP Upgrade request — client asks server to switch from HTTP to WebSocket protocol",
         "Via UDP",
         "Via WebRTC signaling"
       ],
@@ -48,12 +48,12 @@
       "prompt": "Why do WebSockets require sticky sessions or a message bus for horizontal scaling?",
       "choices": [
         "WS only works on single servers",
-        "WS connections are stateful \u2014 a client connects to ONE server instance. Messages sent to a different instance won't reach that client unless shared via a bus (Redis pub/sub)",
+        "WS connections are stateful — a client connects to ONE server instance. Messages sent to a different instance won't reach that client unless shared via a bus (Redis pub/sub)",
         "WS uses too much bandwidth",
         "Load balancers can't handle WebSockets"
       ],
       "answerIndex": 1,
-      "explanation": "Each WebSocket connection is stateful \u2014 maintained on the specific server. To broadcast to all clients across multiple servers, use Redis pub/sub or a message queue as a shared channel.",
+      "explanation": "Each WebSocket connection is stateful — maintained on the specific server. To broadcast to all clients across multiple servers, use Redis pub/sub or a message queue as a shared channel.",
       "tags": [
         "websockets",
         "scaling"
@@ -64,8 +64,8 @@
       "type": "mcq",
       "prompt": "What happens if you don't send ping/pong heartbeats on an idle WebSocket?",
       "choices": [
-        "Nothing \u2014 connections stay open indefinitely",
-        "Proxies and firewalls may close idle connections after a timeout (typically 60-300s) \u2014 heartbeats keep the connection alive",
+        "Nothing — connections stay open indefinitely",
+        "Proxies and firewalls may close idle connections after a timeout (typically 60-300s) — heartbeats keep the connection alive",
         "The server closes it after 10s",
         "ping/pong is optional and rarely needed"
       ],
@@ -82,12 +82,12 @@
       "prompt": "When is HTTP Server-Sent Events (SSE) a better choice than WebSocket?",
       "choices": [
         "SSE is always better",
-        "When you only need server \u2192 client messages (news feed, notifications) \u2014 SSE is simpler, works over HTTP/2, auto-reconnects",
+        "When you only need server → client messages (news feed, notifications) — SSE is simpler, works over HTTP/2, auto-reconnects",
         "SSE has higher throughput",
         "SSE supports binary data better"
       ],
       "answerIndex": 1,
-      "explanation": "SSE is one-directional (server\u2192client only) but simpler: uses regular HTTP, auto-reconnects, works through proxies without upgrade. WebSocket adds complexity only justified when the client also sends frequent messages.",
+      "explanation": "SSE is one-directional (server→client only) but simpler: uses regular HTTP, auto-reconnects, works through proxies without upgrade. WebSocket adds complexity only justified when the client also sends frequent messages.",
       "tags": [
         "websockets",
         "SSE",
@@ -100,7 +100,7 @@
       "prompt": "What problem does WebSocket solve that HTTP polling cannot efficiently solve?",
       "choices": [
         "WebSocket is faster for REST APIs",
-        "Server-initiated real-time push \u2014 HTTP polling wastes bandwidth checking constantly. WebSocket: open once, server pushes immediately when data arrives",
+        "Server-initiated real-time push — HTTP polling wastes bandwidth checking constantly. WebSocket: open once, server pushes immediately when data arrives",
         "WebSocket replaces TCP",
         "WebSocket uses less memory"
       ],
@@ -119,7 +119,7 @@
       "choices": [
         "200 OK",
         "301 Moved",
-        "101 Switching Protocols \u2014 server agrees to upgrade from HTTP to WebSocket",
+        "101 Switching Protocols — server agrees to upgrade from HTTP to WebSocket",
         "204 No Content"
       ],
       "answerIndex": 2,
@@ -136,7 +136,7 @@
       "prompt": "Why does WebSocket use port 80/443 for connections?",
       "choices": [
         "Those are the fastest ports",
-        "WebSocket starts as HTTP on port 80/443, then upgrades \u2014 traverses corporate firewalls and proxies that block other ports",
+        "WebSocket starts as HTTP on port 80/443, then upgrades — traverses corporate firewalls and proxies that block other ports",
         "Those are the only TCP ports",
         "WebSocket requires HTTP/2"
       ],
@@ -172,7 +172,7 @@
       "prompt": "What is the WebSocket ping/pong mechanism used for?",
       "choices": [
         "For authentication",
-        "Heartbeat to detect dead connections and keep NAT/proxy connections alive \u2014 server pings, client must pong, no pong -> close connection",
+        "Heartbeat to detect dead connections and keep NAT/proxy connections alive — server pings, client must pong, no pong -> close connection",
         "For load balancing",
         "Message acknowledgment"
       ],
@@ -190,7 +190,7 @@
       "prompt": "How does WebSocket authentication differ from HTTP authentication?",
       "choices": [
         "Same as HTTP bearer token on each message",
-        "Authenticate once at connection establishment (JWT in first message or headers) \u2014 the connection is then trusted. HTTP re-authenticates every request.",
+        "Authenticate once at connection establishment (JWT in first message or headers) — the connection is then trusted. HTTP re-authenticates every request.",
         "WebSocket has no authentication",
         "WebSocket uses cookies"
       ],
@@ -208,7 +208,7 @@
       "prompt": "What is the scaling challenge with WebSocket servers?",
       "choices": [
         "WebSocket servers crash more often",
-        "WebSocket connections are STATEFUL \u2014 a client connected to Server 1 cannot receive a broadcast sent from Server 2 without a shared message bus",
+        "WebSocket connections are STATEFUL — a client connected to Server 1 cannot receive a broadcast sent from Server 2 without a shared message bus",
         "WebSocket uses too much CPU",
         "Databases can't handle WebSocket load"
       ],
@@ -226,7 +226,7 @@
       "prompt": "What should you use instead of WebSocket for one-way server-to-client streaming of events?",
       "choices": [
         "Long polling is better",
-        "Server-Sent Events (SSE) \u2014 simpler, uses HTTP, automatic reconnect, built-in event IDs, works with HTTP/2 multiplexing",
+        "Server-Sent Events (SSE) — simpler, uses HTTP, automatic reconnect, built-in event IDs, works with HTTP/2 multiplexing",
         "WebSocket is required",
         "Short polling"
       ],
@@ -262,7 +262,7 @@
       "prompt": "What does `wss://` mean compared to `ws://`?",
       "choices": [
         "Weighted WebSocket",
-        "WebSocket Secure \u2014 WebSocket over TLS/SSL. wss is to ws what https is to http. Always use wss in production to encrypt the connection.",
+        "WebSocket Secure — WebSocket over TLS/SSL. wss is to ws what https is to http. Always use wss in production to encrypt the connection.",
         "WebSocket with server-side state",
         "Wide-area WebSocket"
       ],
@@ -290,7 +290,7 @@
         0,
         3
       ],
-      "explanation": "HTTP Upgrade request \u2192 101 response \u2192 full-duplex framing \u2192 Close frame to terminate.",
+      "explanation": "HTTP Upgrade request → 101 response → full-duplex framing → Close frame to terminate.",
       "tags": [
         "comparison",
         "subprotocol"
@@ -394,13 +394,63 @@
         "deployment",
         "comparison"
       ]
+    },
+    {
+      "id": "websockets-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the key difference between WebSocket and HTTP polling?",
+      "sampleAnswer": "HTTP polling: the client sends repeated HTTP requests at intervals (e.g., every 2 seconds) to check for new data — even when nothing has changed, producing unnecessary network traffic. WebSocket: after a single HTTP Upgrade handshake, a persistent full-duplex TCP connection is maintained. The server can push data to the client at any time without being asked. WebSocket is real-time and efficient; polling adds latency (up to the poll interval) and wastes bandwidth on empty responses.",
+      "criteria": [
+        {
+          "id": "websockets-sa1-c1",
+          "concept": "polling: client requests repeatedly at intervals — wastes bandwidth when idle",
+          "keywords": [
+            "polling",
+            "interval",
+            "repeated",
+            "bandwidth",
+            "idle"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "websockets-sa1-c2",
+          "concept": "WebSocket: persistent connection, server can push anytime — true real-time",
+          "keywords": [
+            "WebSocket",
+            "persistent",
+            "push",
+            "real-time",
+            "full-duplex"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "websockets-sa1-c3",
+          "concept": "WebSocket eliminates poll latency and empty responses",
+          "keywords": [
+            "latency",
+            "empty",
+            "eliminate",
+            "efficiency"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "WebSocket = server push without asking; polling = ask repeatedly.",
+      "tags": [
+        "websockets",
+        "polling",
+        "real-time"
+      ]
     }
   ],
   "flashcards": [
     {
       "id": "ws-fc1",
       "front": "WebSocket handshake",
-      "back": "HTTP GET with Upgrade: websocket header. Server responds 101 Switching Protocols. Same TCP connection then carries WS frames \u2014 no new connections per message.",
+      "back": "HTTP GET with Upgrade: websocket header. Server responds 101 Switching Protocols. Same TCP connection then carries WS frames — no new connections per message.",
       "tags": [
         "websockets"
       ]
@@ -408,7 +458,7 @@
     {
       "id": "ws-fc2",
       "front": "WebSocket scaling challenge",
-      "back": "Connections are stateful \u2014 tied to one server instance. Horizontal scaling needs: sticky sessions (route same client to same server) OR message bus (Redis pub/sub) to broadcast across instances.",
+      "back": "Connections are stateful — tied to one server instance. Horizontal scaling needs: sticky sessions (route same client to same server) OR message bus (Redis pub/sub) to broadcast across instances.",
       "tags": [
         "websockets",
         "scaling"
@@ -425,7 +475,7 @@
     {
       "id": "ws-fc4",
       "front": "WebSocket vs SSE",
-      "back": "WebSocket: bidirectional, binary capable, requires upgrade. SSE: server\u2192client only, plain HTTP/2, auto-reconnect. Choose SSE for one-way push; WebSocket when client also sends data.",
+      "back": "WebSocket: bidirectional, binary capable, requires upgrade. SSE: server→client only, plain HTTP/2, auto-reconnect. Choose SSE for one-way push; WebSocket when client also sends data.",
       "tags": [
         "websockets",
         "SSE"
@@ -502,7 +552,7 @@
     ],
     "hints": [
       "Think about the message envelope first: {type, docId, userId, operation, seq}.",
-      "With multiple backend processes, a single user's messages may hit different servers \u2014 a Redis pub/sub channel per document syncs them.",
+      "With multiple backend processes, a single user's messages may hit different servers — a Redis pub/sub channel per document syncs them.",
       "Reconnection + sequence ID is simpler than full OT for most cases: client sends last-seen seq, server replays delta."
     ]
   },
@@ -511,7 +561,7 @@
     "labs": [
       {
         "id": "find-ws-lifecycle",
-        "title": "\ud83d\udd0c Lab 1 \u00b7 Find the WebSocket lifecycle",
+        "title": "🔌 Lab 1 · Find the WebSocket lifecycle",
         "description": "## Goal\nGrep `onopen`/`onmessage`/`onclose`/`send`.\n\n**Commands:** `grep`, `grep -n`",
         "setup": {
           "scratchDir": "/home/student/ws-lab",
@@ -555,6 +605,112 @@
             "prompt": "Find the `websockets.serve(` call.",
             "expectCommand": "grep\\s+.*websockets\\.serve.*server\\.py"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare WebSocket vs Server-Sent Events (SSE).",
+    "items": [
+      {
+        "id": "websockets-cc1",
+        "prompt": "Compare WebSocket and SSE for a live price feed that only pushes data to clients.",
+        "mode": "compare",
+        "optionA": {
+          "label": "WebSocket",
+          "content": "// Full-duplex: client AND server can send\nconst ws = new WebSocket('wss://prices.example.com');\nws.onmessage = e => updatePrice(JSON.parse(e.data));\nws.send(JSON.stringify({subscribe:'BTC'}));\n// Requires WebSocket server (not plain HTTP)\n// Full-duplex bidirectional"
+        },
+        "dimensions": [
+          "directionality",
+          "proxy compatibility",
+          "implementation complexity"
+        ],
+        "expectedFindings": [
+          "SSE is simpler for server-to-client-only push — no WebSocket server needed",
+          "WebSocket is required when client also needs to send data to server",
+          "SSE auto-reconnects; WebSocket needs manual reconnect logic",
+          "SSE works through standard HTTP proxies; WebSocket may need proxy config"
+        ],
+        "explanation": "SSE for unidirectional server push (feeds, notifications); WebSocket for bidirectional real-time (chat, games).",
+        "tags": [
+          "websockets",
+          "SSE",
+          "real-time"
+        ],
+        "optionB": {
+          "label": "Server-Sent Events (SSE)",
+          "content": "const es = new EventSource('https://prices.example.com/stream');\nes.onmessage = e => updatePrice(JSON.parse(e.data));\n// Server-to-client only (unidirectional)\n// Plain HTTP/1.1 — works through HTTP proxies\n// Auto-reconnect built-in\n// Simpler for push-only use cases"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate WebSocket vs long polling for notifications.",
+    "items": [
+      {
+        "id": "websockets-sj1",
+        "prompt": "An app needs to push notifications to users. Compare WebSocket and long polling.",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Long polling",
+            "content": "// Client makes request; server holds until data or timeout\nfetch('/notifications/poll')\n  .then(r=>r.json())\n  .then(notifs => { show(notifs); poll(); }); // re-poll\n// Works with standard HTTP\n// Each 'connection' is a new HTTP request\n// ~1-2s latency per notification"
+          },
+          {
+            "id": "b",
+            "label": "WebSocket",
+            "content": "const ws = new WebSocket('wss://app.com/notifications');\nws.onmessage = e => show(JSON.parse(e.data));\n// Persistent connection\n// Sub-100ms notification delivery\n// ~40 bytes per message vs full HTTP headers\n// Better for high-frequency updates"
+          }
+        ],
+        "criteria": [
+          "latency",
+          "server resource usage",
+          "implementation complexity"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "websockets-sj1-j1",
+            "concept": "WebSocket delivers sub-100ms notifications; long polling has 1-2s latency",
+            "keywords": [
+              "WebSocket",
+              "sub-100ms",
+              "latency",
+              "fast",
+              "real-time"
+            ],
+            "weight": 50
+          },
+          {
+            "id": "websockets-sj1-j2",
+            "concept": "WebSocket uses less bandwidth — no HTTP headers per message",
+            "keywords": [
+              "bandwidth",
+              "headers",
+              "efficient",
+              "WebSocket"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "websockets-sj1-j3",
+            "concept": "long polling is simpler to implement with standard HTTP infrastructure",
+            "keywords": [
+              "long polling",
+              "simpler",
+              "HTTP",
+              "infrastructure",
+              "fallback"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "WebSocket is better for real-time notifications; long polling is acceptable when WebSocket infrastructure is unavailable.",
+        "tags": [
+          "websockets",
+          "long-polling",
+          "notifications"
         ]
       }
     ]

@@ -7,7 +7,7 @@
   "prereqs": [
     "python-fundamentals"
   ],
-  "guide": "# Python OOP \u2014 Think in Objects, Not Scripts\n\n## Mental Model\nA class is a blueprint \u2014 a cookie-cutter shape. An instance is the actual cookie.\nPython doesn't enforce privacy; it trusts the programmer. That's why you'll see `_private` (convention) not a hard wall.\n\n## Core Concepts\n\n### Class Anatomy\n```python\nclass Animal:\n    species = \"Unknown\"          # class attribute \u2014 shared by all instances\n\n    def __init__(self, name: str, sound: str):\n        self.name = name         # instance attribute \u2014 unique per object\n        self.sound = sound\n\n    def speak(self) -> str:\n        return f\"{self.name} says {self.sound}\"\n\n    def __repr__(self) -> str:   # unambiguous string for debugging\n        return f\"Animal(name={self.name!r})\"\n\n    def __str__(self) -> str:    # human-readable string\n        return self.name\n\ndog = Animal(\"Rex\", \"woof\")\nprint(dog)        # Rex          \u2190 __str__\nprint(repr(dog))  # Animal(name='Rex')  \u2190 __repr__\n```\n\n## Inheritance\n```\n        Animal\n       /      \\\n    Dog        Cat\n     |\n  GoldenRetriever\n```\n```python\nclass Dog(Animal):\n    def __init__(self, name: str):\n        super().__init__(name, \"woof\")   # ALWAYS call super().__init__\n        self.tricks: list[str] = []\n\n    def learn(self, trick: str) -> None:\n        self.tricks.append(trick)\n\n    def speak(self) -> str:              # override\n        return f\"{self.name} barks loudly!\"\n```\n\n### MRO \u2014 Method Resolution Order\n```python\nclass A: pass\nclass B(A): pass\nclass C(A): pass\nclass D(B, C): pass   # Diamond problem\n\nprint(D.__mro__)\n# (<class 'D'>, <class 'B'>, <class 'C'>, <class 'A'>, <class 'object'>)\n# Python uses C3 linearization \u2014 left-to-right, depth-first, no repeats\n```\n\n## Dunder (Magic) Methods Cheatsheet\n| Dunder | Triggered by |\n|--------|-------------|\n| `__init__` | `Dog(name)` |\n| `__str__` | `str(obj)`, `print(obj)` |\n| `__repr__` | `repr(obj)`, REPL |\n| `__len__` | `len(obj)` |\n| `__eq__` | `obj1 == obj2` |\n| `__lt__` | `obj1 < obj2` (enables sorting) |\n| `__add__` | `obj1 + obj2` |\n| `__getitem__` | `obj[key]` |\n| `__iter__` | `for x in obj` |\n| `__enter__/__exit__` | `with obj:` |\n\n## Properties \u2014 Controlled Attribute Access\n```python\nclass Temperature:\n    def __init__(self, celsius: float):\n        self._celsius = celsius          # _underscore = \"please don't touch directly\"\n\n    @property\n    def celsius(self) -> float:\n        return self._celsius\n\n    @celsius.setter\n    def celsius(self, value: float) -> None:\n        if value < -273.15:\n            raise ValueError(\"Below absolute zero!\")\n        self._celsius = value\n\n    @property\n    def fahrenheit(self) -> float:       # computed property, no setter\n        return self._celsius * 9/5 + 32\n\nt = Temperature(100)\nprint(t.fahrenheit)   # 212.0\nt.celsius = -300      # raises ValueError\n```\n\n## Class Methods vs Static Methods\n```python\nclass Pizza:\n    tax_rate = 0.08\n\n    def __init__(self, toppings: list[str], price: float):\n        self.toppings = toppings\n        self.price = price\n\n    @classmethod\n    def margherita(cls) -> \"Pizza\":          # factory \u2014 knows about the class\n        return cls([\"tomato\", \"mozzarella\"], 10.0)\n\n    @staticmethod\n    def is_vegetarian(toppings: list[str]) -> bool:   # utility \u2014 no self, no cls\n        return \"pepperoni\" not in toppings\n\np = Pizza.margherita()\nprint(Pizza.is_vegetarian([\"tomato\"]))  # True\n```\n\n**Rule:** Use `@classmethod` for alternative constructors. Use `@staticmethod` for pure helpers that happen to live in the class namespace.\n\n## Dataclasses \u2014 Less Boilerplate\n```python\nfrom dataclasses import dataclass, field\n\n@dataclass(order=True, frozen=True)   # frozen = immutable, order = auto __lt__ etc\nclass Point:\n    x: float\n    y: float\n    label: str = field(default=\"\", compare=False)  # exclude from eq/order\n\np1 = Point(1.0, 2.0)\np2 = Point(1.0, 2.0)\nprint(p1 == p2)   # True  \u2014 auto __eq__\n```\n\n## Common Pitfalls\n- **Mutable default argument in `__init__`**: `def __init__(self, items=[])` \u2014 all instances share the SAME list. Fix: `def __init__(self, items=None): self.items = items or []`\n- **Forgetting `super().__init__()`** in multi-inheritance \u2192 parent state never set up\n- **Shadowing built-ins**: `class list` or attribute `id` shadows Python's built-ins\n- **`__eq__` without `__hash__`**: if you define `__eq__`, Python sets `__hash__ = None`, breaking use in sets/dicts. Fix: also define `__hash__` or use `@dataclass(unsafe_hash=True)`\n\n## Connections\n- `python-fundamentals` \u2192 base syntax you need before OOP\n- `ts-interfaces-types` \u2192 compare structural typing (TypeScript) vs nominal (Java) vs duck typing (Python)\n- `dsa-java-binary-trees` \u2192 tree node classes are pure OOP in any language\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Attributes** \u2014 Instance attributes are per-object (set in `__init__`); class attributes are shared by all instances. Class attributes create bugs when mutated as a list.\n\n**Context Manager** \u2014 Implement `__enter__` and `__exit__` to create a context manager; `__exit__` receives exception info and can suppress it by returning True.\n\n**Encapsulation** \u2014 Python uses convention: single underscore `_x` = protected (internal use); double underscore `__x` = name-mangled to `_ClassName__x` to prevent accidental override.\n\n**Hashing** \u2014 Mutable objects are not hashable by default; define `__hash__` alongside `__eq__` to make an object usable as a dict key; if `__eq__` is defined, Python sets `__hash__` to None.\n\n**Immutability** \u2014 Make a class effectively immutable by using `__slots__` or inheriting from `NamedTuple`/`@dataclass(frozen=True)` to prevent attribute reassignment.\n\n**Mutability** \u2014 Mutable default argument trap: `def f(lst=[]):` creates one list shared across all calls; use `None` default and create the list inside the function body.\n\n**Protocols** \u2014 Protocols (structural subtyping via `typing.Protocol`) define duck-typed interfaces; a class satisfies a Protocol if it implements the required methods, no explicit inheritance needed.\n**Bird** \u2014 `Bird` is the practice base class demonstrating inheritance; subclasses like `Parrot` override `speak()` to illustrate polymorphism without changing the caller.\n**Circle** \u2014 `Circle` is the practice shape class; it inherits from `Shape` and implements `area()` using `math.pi * r\u00b2`, demonstrating abstract-method override.",
+  "guide": "# Python OOP — Think in Objects, Not Scripts\n\n## Mental Model\nA class is a blueprint — a cookie-cutter shape. An instance is the actual cookie.\nPython doesn't enforce privacy; it trusts the programmer. That's why you'll see `_private` (convention) not a hard wall.\n\n## Core Concepts\n\n### Class Anatomy\n```python\nclass Animal:\n    species = \"Unknown\"          # class attribute — shared by all instances\n\n    def __init__(self, name: str, sound: str):\n        self.name = name         # instance attribute — unique per object\n        self.sound = sound\n\n    def speak(self) -> str:\n        return f\"{self.name} says {self.sound}\"\n\n    def __repr__(self) -> str:   # unambiguous string for debugging\n        return f\"Animal(name={self.name!r})\"\n\n    def __str__(self) -> str:    # human-readable string\n        return self.name\n\ndog = Animal(\"Rex\", \"woof\")\nprint(dog)        # Rex          ← __str__\nprint(repr(dog))  # Animal(name='Rex')  ← __repr__\n```\n\n## Inheritance\n```\n        Animal\n       /      \\\n    Dog        Cat\n     |\n  GoldenRetriever\n```\n```python\nclass Dog(Animal):\n    def __init__(self, name: str):\n        super().__init__(name, \"woof\")   # ALWAYS call super().__init__\n        self.tricks: list[str] = []\n\n    def learn(self, trick: str) -> None:\n        self.tricks.append(trick)\n\n    def speak(self) -> str:              # override\n        return f\"{self.name} barks loudly!\"\n```\n\n### MRO — Method Resolution Order\n```python\nclass A: pass\nclass B(A): pass\nclass C(A): pass\nclass D(B, C): pass   # Diamond problem\n\nprint(D.__mro__)\n# (<class 'D'>, <class 'B'>, <class 'C'>, <class 'A'>, <class 'object'>)\n# Python uses C3 linearization — left-to-right, depth-first, no repeats\n```\n\n## Dunder (Magic) Methods Cheatsheet\n| Dunder | Triggered by |\n|--------|-------------|\n| `__init__` | `Dog(name)` |\n| `__str__` | `str(obj)`, `print(obj)` |\n| `__repr__` | `repr(obj)`, REPL |\n| `__len__` | `len(obj)` |\n| `__eq__` | `obj1 == obj2` |\n| `__lt__` | `obj1 < obj2` (enables sorting) |\n| `__add__` | `obj1 + obj2` |\n| `__getitem__` | `obj[key]` |\n| `__iter__` | `for x in obj` |\n| `__enter__/__exit__` | `with obj:` |\n\n## Properties — Controlled Attribute Access\n```python\nclass Temperature:\n    def __init__(self, celsius: float):\n        self._celsius = celsius          # _underscore = \"please don't touch directly\"\n\n    @property\n    def celsius(self) -> float:\n        return self._celsius\n\n    @celsius.setter\n    def celsius(self, value: float) -> None:\n        if value < -273.15:\n            raise ValueError(\"Below absolute zero!\")\n        self._celsius = value\n\n    @property\n    def fahrenheit(self) -> float:       # computed property, no setter\n        return self._celsius * 9/5 + 32\n\nt = Temperature(100)\nprint(t.fahrenheit)   # 212.0\nt.celsius = -300      # raises ValueError\n```\n\n## Class Methods vs Static Methods\n```python\nclass Pizza:\n    tax_rate = 0.08\n\n    def __init__(self, toppings: list[str], price: float):\n        self.toppings = toppings\n        self.price = price\n\n    @classmethod\n    def margherita(cls) -> \"Pizza\":          # factory — knows about the class\n        return cls([\"tomato\", \"mozzarella\"], 10.0)\n\n    @staticmethod\n    def is_vegetarian(toppings: list[str]) -> bool:   # utility — no self, no cls\n        return \"pepperoni\" not in toppings\n\np = Pizza.margherita()\nprint(Pizza.is_vegetarian([\"tomato\"]))  # True\n```\n\n**Rule:** Use `@classmethod` for alternative constructors. Use `@staticmethod` for pure helpers that happen to live in the class namespace.\n\n## Dataclasses — Less Boilerplate\n```python\nfrom dataclasses import dataclass, field\n\n@dataclass(order=True, frozen=True)   # frozen = immutable, order = auto __lt__ etc\nclass Point:\n    x: float\n    y: float\n    label: str = field(default=\"\", compare=False)  # exclude from eq/order\n\np1 = Point(1.0, 2.0)\np2 = Point(1.0, 2.0)\nprint(p1 == p2)   # True  — auto __eq__\n```\n\n## Common Pitfalls\n- **Mutable default argument in `__init__`**: `def __init__(self, items=[])` — all instances share the SAME list. Fix: `def __init__(self, items=None): self.items = items or []`\n- **Forgetting `super().__init__()`** in multi-inheritance → parent state never set up\n- **Shadowing built-ins**: `class list` or attribute `id` shadows Python's built-ins\n- **`__eq__` without `__hash__`**: if you define `__eq__`, Python sets `__hash__ = None`, breaking use in sets/dicts. Fix: also define `__hash__` or use `@dataclass(unsafe_hash=True)`\n\n## Connections\n- `python-fundamentals` → base syntax you need before OOP\n- `ts-interfaces-types` → compare structural typing (TypeScript) vs nominal (Java) vs duck typing (Python)\n- `dsa-java-binary-trees` → tree node classes are pure OOP in any language\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Attributes** — Instance attributes are per-object (set in `__init__`); class attributes are shared by all instances. Class attributes create bugs when mutated as a list.\n\n**Context Manager** — Implement `__enter__` and `__exit__` to create a context manager; `__exit__` receives exception info and can suppress it by returning True.\n\n**Encapsulation** — Python uses convention: single underscore `_x` = protected (internal use); double underscore `__x` = name-mangled to `_ClassName__x` to prevent accidental override.\n\n**Hashing** — Mutable objects are not hashable by default; define `__hash__` alongside `__eq__` to make an object usable as a dict key; if `__eq__` is defined, Python sets `__hash__` to None.\n\n**Immutability** — Make a class effectively immutable by using `__slots__` or inheriting from `NamedTuple`/`@dataclass(frozen=True)` to prevent attribute reassignment.\n\n**Mutability** — Mutable default argument trap: `def f(lst=[]):` creates one list shared across all calls; use `None` default and create the list inside the function body.\n\n**Protocols** — Protocols (structural subtyping via `typing.Protocol`) define duck-typed interfaces; a class satisfies a Protocol if it implements the required methods, no explicit inheritance needed.\n**Bird** — `Bird` is the practice base class demonstrating inheritance; subclasses like `Parrot` override `speak()` to illustrate polymorphism without changing the caller.\n**Circle** — `Circle` is the practice shape class; it inherits from `Shape` and implements `area()` using `math.pi * r²`, demonstrating abstract-method override.",
   "questions": [
     {
       "id": "pyoop-q1",
@@ -20,7 +20,7 @@
         "instance"
       ],
       "answerIndex": 1,
-      "explanation": "`self` refers to the instance. It's a convention, not a keyword \u2014 but everyone uses it.",
+      "explanation": "`self` refers to the instance. It's a convention, not a keyword — but everyone uses it.",
       "tags": [
         "oop",
         "methods"
@@ -109,7 +109,7 @@
         0,
         1
       ],
-      "explanation": "Both the class and an instance can call a classmethod \u2014 `cls` is injected automatically in both cases. The third/fourth forms are wrong syntax.",
+      "explanation": "Both the class and an instance can call a classmethod — `cls` is injected automatically in both cases. The third/fourth forms are wrong syntax.",
       "tags": [
         "classmethod"
       ]
@@ -126,7 +126,7 @@
         "Error"
       ],
       "answerIndex": 2,
-      "explanation": "Each `__init__` increments the shared class attribute. Two instances \u2192 count = 2.",
+      "explanation": "Each `__init__` increments the shared class attribute. Two instances → count = 2.",
       "tags": [
         "class-attributes",
         "oop"
@@ -195,7 +195,7 @@
         "Error"
       ],
       "answerIndex": 1,
-      "explanation": "`str()` calls `__str__` \u2192 'Rex'. `repr()` calls `__repr__` \u2192 \"Dog('Rex')\".",
+      "explanation": "`str()` calls `__str__` → 'Rex'. `repr()` calls `__repr__` → \"Dog('Rex')\".",
       "tags": [
         "dunder",
         "str"
@@ -264,7 +264,7 @@
         "Error"
       ],
       "answerIndex": 1,
-      "explanation": "`super().start()` calls `Vehicle.start()` returning 'vroom', then '!' is appended \u2192 'vroom!'.",
+      "explanation": "`super().start()` calls `Vehicle.start()` returning 'vroom', then '!' is appended → 'vroom!'.",
       "tags": [
         "inheritance",
         "super"
@@ -320,7 +320,7 @@
         "Arithmetic operators"
       ],
       "answerIndex": 1,
-      "explanation": "Implementing `__enter__` and `__exit__` lets your class be used with `with obj as x:` \u2014 ideal for resource management (files, DB connections, locks).",
+      "explanation": "Implementing `__enter__` and `__exit__` lets your class be used with `with obj as x:` — ideal for resource management (files, DB connections, locks).",
       "tags": [
         "dunder",
         "context-manager"
@@ -338,7 +338,7 @@
         "Error"
       ],
       "answerIndex": 1,
-      "explanation": "MRO for D is D \u2192 B \u2192 C \u2192 A. B is checked first, so `B.method` is called \u2192 'B'.",
+      "explanation": "MRO for D is D → B → C → A. B is checked first, so `B.method` is called → 'B'.",
       "tags": [
         "mro",
         "inheritance"
@@ -360,13 +360,60 @@
         "attributes",
         "oop"
       ]
+    },
+    {
+      "id": "python-oop-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between __init__ instance variables and class variables in Python?",
+      "sampleAnswer": "Class variables are defined in the class body (outside any method) and shared across all instances — changing a class variable changes it for every instance that hasn't overridden it. Instance variables are defined inside __init__ (or other methods) with self. and belong exclusively to that instance. Using a mutable class variable (like a list) as a default is a common bug: all instances share the same list. Use class variables for constants or shared state; use __init__ for per-instance state.",
+      "criteria": [
+        {
+          "id": "python-oop-sa1-c1",
+          "concept": "class variables are shared across all instances",
+          "keywords": [
+            "class variable",
+            "shared",
+            "all instances"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "python-oop-sa1-c2",
+          "concept": "instance variables via self. in __init__ belong to one instance",
+          "keywords": [
+            "instance variable",
+            "self",
+            "__init__",
+            "per-instance"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "python-oop-sa1-c3",
+          "concept": "mutable class variable is a common bug — all instances share it",
+          "keywords": [
+            "mutable",
+            "class variable",
+            "bug",
+            "shared list"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "The difference is scope: class-level (shared) vs instance-level (independent).",
+      "tags": [
+        "python",
+        "oop",
+        "class-variables"
+      ]
     }
   ],
   "flashcards": [
     {
       "id": "pyoop-fc1",
       "front": "self vs cls",
-      "back": "`self` = the instance (used in regular methods). `cls` = the class itself (used in @classmethod). Neither is a keyword \u2014 just strong convention.",
+      "back": "`self` = the instance (used in regular methods). `cls` = the class itself (used in @classmethod). Neither is a keyword — just strong convention.",
       "tags": [
         "oop"
       ]
@@ -414,7 +461,7 @@
     {
       "id": "pyoop-fc7",
       "front": "Duck typing rule",
-      "back": "Python checks for methods at call time, not types at definition. If `obj.fly()` exists, you can call it \u2014 regardless of `obj`'s class. Enables flexible APIs.",
+      "back": "Python checks for methods at call time, not types at definition. If `obj.fly()` exists, you can call it — regardless of `obj`'s class. Enables flexible APIs.",
       "tags": [
         "duck-typing"
       ]
@@ -430,7 +477,7 @@
     }
   ],
   "project": {
-    "brief": "Design a small in-memory task management system using Python OOP. You have `Task` objects with title, priority (low/medium/high), status (todo/in-progress/done), and due date. Tasks belong to `Project` objects. A `TaskManager` singleton orchestrates all projects. Design the class hierarchy \u2014 no code execution needed, just think through the design decisions: Which attributes go on which class? What dunder methods add value? Should `Task` be a dataclass? How do you sort tasks by priority? What validations belong in setters? Write brief notes for each decision.",
+    "brief": "Design a small in-memory task management system using Python OOP. You have `Task` objects with title, priority (low/medium/high), status (todo/in-progress/done), and due date. Tasks belong to `Project` objects. A `TaskManager` singleton orchestrates all projects. Design the class hierarchy — no code execution needed, just think through the design decisions: Which attributes go on which class? What dunder methods add value? Should `Task` be a dataclass? How do you sort tasks by priority? What validations belong in setters? Write brief notes for each decision.",
     "checklist": [
       {
         "id": "pyoop-p1",
@@ -454,13 +501,13 @@
       },
       {
         "id": "pyoop-p5",
-        "text": "Describe the `TaskManager` design \u2014 singleton pattern, class attributes, interface",
+        "text": "Describe the `TaskManager` design — singleton pattern, class attributes, interface",
         "weight": 20
       }
     ],
     "hints": [
-      "For Task, consider `@dataclass(order=True)` \u2014 add a sort_index field that maps priority to a number.",
-      "Use `@property` with a setter on `status` to validate transitions (can't go from done \u2192 todo).",
+      "For Task, consider `@dataclass(order=True)` — add a sort_index field that maps priority to a number.",
+      "Use `@property` with a setter on `status` to validate transitions (can't go from done → todo).",
       "For the singleton TaskManager, use a class attribute `_instance` and override `__new__`.",
       "Think about what `__repr__` should show for debugging vs what a user-facing `__str__` should show."
     ]
@@ -470,7 +517,7 @@
     "labs": [
       {
         "id": "count-classes",
-        "title": "\ud83c\udfdb Lab 1 \u00b7 Inventory the classes",
+        "title": "🏛 Lab 1 · Inventory the classes",
         "description": "## Goal\nList every class & its methods.\n\n**Commands:** `grep`, `grep -c`, `grep -n`",
         "setup": {
           "scratchDir": "/home/student/py-oop",
@@ -518,7 +565,7 @@
       },
       {
         "id": "extend-hierarchy",
-        "title": "\ud83d\udc26 Lab 2 \u00b7 Extend the class hierarchy",
+        "title": "🐦 Lab 2 · Extend the class hierarchy",
         "description": "## Goal\nAdd a `Bird` subclass and a missing `Circle` shape.\n\n**Commands:** `echo >>`, `cat`",
         "setup": {
           "scratchDir": "/home/student/py-oop",
@@ -549,7 +596,7 @@
           },
           {
             "id": "ex-circle",
-            "prompt": "Append a `class Circle(Shape):` with `__init__(self, r)` and `area = \u03c0*r*r` to `shapes.py`.",
+            "prompt": "Append a `class Circle(Shape):` with `__init__(self, r)` and `area = π*r*r` to `shapes.py`.",
             "expectFs": {
               "kind": "fileContent",
               "path": "/home/student/py-oop/shapes.py",
@@ -569,7 +616,7 @@
       },
       {
         "id": "find-magic-methods",
-        "title": "\u2728 Lab 3 \u00b7 Find magic / dunder methods",
+        "title": "✨ Lab 3 · Find magic / dunder methods",
         "description": "## Goal\nLocate dunder methods (`__init__`, `__str__`, `__repr__`).\n\n**Commands:** `grep`, `grep -c`",
         "setup": {
           "scratchDir": "/home/student/py-oop",
@@ -592,9 +639,116 @@
           },
           {
             "id": "mm-grep-inh",
-            "prompt": "Find every subclass relation (parens after `class`) \u2014 `class X(Y)`.",
+            "prompt": "Find every subclass relation (parens after `class`) — `class X(Y)`.",
             "expectCommand": "grep\\s+.*class\\s+.*\\(.*\\).*models\\.py"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare inheritance vs composition in Python.",
+    "items": [
+      {
+        "id": "python-oop-cc1",
+        "prompt": "Compare using inheritance vs composition to add 'logging' behaviour to multiple classes.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Inheritance",
+          "content": "class LoggingMixin:\n  def log(self, msg): print(f'[LOG] {msg}')\n\nclass Service(LoggingMixin):\n  def run(self): self.log('running')\n\nclass Worker(LoggingMixin):\n  def work(self): self.log('working')\n# Tight coupling — subclasses depend on parent implementation\n# Multiple inheritance can cause MRO issues"
+        },
+        "dimensions": [
+          "coupling",
+          "testability",
+          "multiple behaviour combination"
+        ],
+        "expectedFindings": [
+          "Composition is more flexible — the Logger can be injected, swapped, or mocked in tests",
+          "Inheritance creates tight coupling and can hit MRO diamond-problem in multiple inheritance",
+          "'Favour composition over inheritance' is a classic OOP design principle",
+          "Inheritance is appropriate for genuine IS-A relationships (Animal → Dog)"
+        ],
+        "explanation": "Composition is preferred for mixable behaviours; inheritance for genuine IS-A hierarchies.",
+        "tags": [
+          "python",
+          "oop",
+          "inheritance",
+          "composition"
+        ],
+        "optionB": {
+          "label": "Composition",
+          "content": "class Logger:\n  def log(self, msg): print(f'[LOG] {msg}')\n\nclass Service:\n  def __init__(self):\n    self._logger = Logger() # composed in\n  def run(self): self._logger.log('running')\n# Loose coupling — Logger can be replaced/mocked\n# No MRO complexity\n# Easier to test (inject mock logger)"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate ABC vs Protocol for defining interfaces in Python.",
+    "items": [
+      {
+        "id": "python-oop-sj1",
+        "prompt": "You want to define a 'Drawable' interface that multiple unrelated classes can implement. ABC or Protocol?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Abstract Base Class (ABC)",
+            "content": "from abc import ABC, abstractmethod\nclass Drawable(ABC):\n  @abstractmethod\n  def draw(self): ...\n\nclass Circle(Drawable): # must explicitly inherit\n  def draw(self): ...\n\n# Raises TypeError if draw() not implemented\n# Requires explicit subclassing"
+          },
+          {
+            "id": "b",
+            "label": "Protocol (structural subtyping)",
+            "content": "from typing import Protocol\nclass Drawable(Protocol):\n  def draw(self) -> None: ...\n\nclass Circle: # NO explicit inheritance needed\n  def draw(self): ...\n\ndef render(obj: Drawable): ...\nrender(Circle()) # type-checks correctly\n# Duck typing + static type safety (mypy)"
+          }
+        ],
+        "criteria": [
+          "structural vs nominal typing",
+          "backwards compatibility",
+          "static analysis"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "python-oop-sj1-j1",
+            "concept": "Protocol enables structural subtyping — classes don't need to explicitly inherit",
+            "keywords": [
+              "Protocol",
+              "structural",
+              "duck typing",
+              "no inheritance"
+            ],
+            "weight": 50
+          },
+          {
+            "id": "python-oop-sj1-j2",
+            "concept": "Protocol works with existing classes (no modification needed) — better for third-party types",
+            "keywords": [
+              "existing",
+              "third-party",
+              "no modification",
+              "retroactive"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "python-oop-sj1-j3",
+            "concept": "ABC enforces interface at runtime; Protocol enforces at type-check time (mypy)",
+            "keywords": [
+              "ABC",
+              "runtime",
+              "Protocol",
+              "mypy",
+              "static"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "Protocol is preferred in modern Python for interfaces — structural subtyping works with existing classes without modification.",
+        "tags": [
+          "python",
+          "oop",
+          "ABC",
+          "Protocol"
         ]
       }
     ]

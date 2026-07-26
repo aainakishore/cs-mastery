@@ -360,6 +360,58 @@
         "defensive-copy",
         "shallow"
       ]
+    },
+    {
+      "id": "pointers-references-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between a pointer and a reference at the memory level?",
+      "sampleAnswer": "A pointer is a variable that stores a memory address explicitly; you can perform arithmetic on it, assign NULL to it, and reassign it to point to different objects. A reference is an alias for an existing object — in C++ it must be initialized at declaration and cannot be reseated. Both ultimately store an address under the hood, but references have restricted semantics enforced by the compiler: no pointer arithmetic, no NULL, no reassignment. Java/Python references are closer to non-nullable, non-arithmetic pointers.",
+      "criteria": [
+        {
+          "id": "pointers-references-sa1-c1",
+          "concept": "pointer stores an address and supports arithmetic and NULL",
+          "keywords": [
+            "pointer",
+            "address",
+            "arithmetic",
+            "NULL",
+            "reassign"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "pointers-references-sa1-c2",
+          "concept": "reference is an alias — must be initialized, cannot be NULL or reseated",
+          "keywords": [
+            "reference",
+            "alias",
+            "initialized",
+            "cannot",
+            "NULL",
+            "reseated"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "pointers-references-sa1-c3",
+          "concept": "both store an address; references have compiler-enforced restrictions",
+          "keywords": [
+            "both",
+            "address",
+            "restrictions",
+            "compiler",
+            "enforced"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "References are safer pointers: the compiler prevents the most common pointer errors.",
+      "tags": [
+        "pointers",
+        "references",
+        "memory"
+      ]
     }
   ],
   "flashcards": [
@@ -438,7 +490,7 @@
     }
   ],
   "project": {
-    "brief": "You're reviewing a junior dev's Java code. They've created a User class with: a password field (String), a List<Role> roles, and methods for getRoles() returning the list directly, equals() based only on user.id, and missing hashCode(). Identify all reference/pointer-related issues, explain the implications, and rewrite the class safely.",
+    "brief": "You're reviewing a junior dev's Java code. They've created a User class with: a password field (String), a List<Role> roles, and methods for getRoles() returning the list directly, equals() based only on user.id, and missing hashCode(). Identify all reference/pointer-related issues, explain the implications, and rewrite the class safely. Explain one design trade-off and justify why your approach fits the topic constraints.",
     "checklist": [
       {
         "id": "p1",
@@ -550,6 +602,111 @@
               "matches": "if\\s*\\(\\s*p\\s*\\)"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare raw pointer vs smart pointer in C++.",
+    "items": [
+      {
+        "id": "pointers-references-cc1",
+        "prompt": "Compare using a raw pointer vs std::unique_ptr for managing heap-allocated objects in C++.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Raw Pointer",
+          "content": "Foo* obj = new Foo();\n// Must manually delete:\ndelete obj; // forget this → memory leak\n// Double-delete → undefined behaviour\n// No ownership semantics\n// Can be NULL, arithmetic possible"
+        },
+        "dimensions": [
+          "memory safety",
+          "ownership clarity",
+          "runtime overhead"
+        ],
+        "expectedFindings": [
+          "unique_ptr provides automatic deletion (RAII) — eliminates memory leaks",
+          "unique_ptr enforces single ownership at compile time",
+          "unique_ptr has zero runtime overhead — same as raw pointer",
+          "Raw pointers are needed for legacy C APIs or non-owning observers"
+        ],
+        "explanation": "unique_ptr should be the default for heap-allocated objects in modern C++; raw pointers for non-owning handles.",
+        "tags": [
+          "pointers",
+          "unique_ptr",
+          "RAII"
+        ],
+        "optionB": {
+          "label": "std::unique_ptr",
+          "content": "#include <memory>\nauto obj = std::make_unique<Foo>();\n// Deleted automatically when out of scope (RAII)\n// No manual delete needed\n// unique_ptr cannot be copied — enforces single ownership\n// Move semantics: std::move(obj) transfers ownership\n// Zero runtime overhead vs raw pointer"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate shared_ptr vs unique_ptr for object ownership.",
+    "items": [
+      {
+        "id": "pointers-references-sj1",
+        "prompt": "A graph node may be referenced by multiple edges. Should you use shared_ptr or unique_ptr to manage node lifetimes?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "unique_ptr (single owner)",
+            "content": "// Only one owner at a time\n// Cannot be copied — moved only\n// Object destroyed when owner is destroyed\n// Fails when multiple edges need to own the same node"
+          },
+          {
+            "id": "b",
+            "label": "shared_ptr (reference counted)",
+            "content": "#include <memory>\nstd::shared_ptr<Node> node = std::make_shared<Node>();\n// Reference count incremented on copy\n// Destroyed when count reaches 0\n// Multiple edges can safely hold shared_ptr<Node>\n// Beware: cycles → use weak_ptr to break them"
+          }
+        ],
+        "criteria": [
+          "shared ownership",
+          "lifetime correctness",
+          "cycle risk"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "pointers-references-sj1-j1",
+            "concept": "shared_ptr correctly handles multiple owners via reference counting",
+            "keywords": [
+              "shared_ptr",
+              "multiple owners",
+              "reference count",
+              "shared"
+            ],
+            "weight": 50
+          },
+          {
+            "id": "pointers-references-sj1-j2",
+            "concept": "unique_ptr cannot be copied — incorrect for multi-owner graph nodes",
+            "keywords": [
+              "unique_ptr",
+              "cannot copy",
+              "single owner",
+              "incorrect"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "pointers-references-sj1-j3",
+            "concept": "shared_ptr cycles cause memory leaks; use weak_ptr for back-edges",
+            "keywords": [
+              "cycle",
+              "leak",
+              "weak_ptr",
+              "back-edge"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "shared_ptr is required when multiple owners need to share lifetime; use weak_ptr to break ownership cycles.",
+        "tags": [
+          "pointers",
+          "shared_ptr",
+          "unique_ptr",
+          "ownership"
         ]
       }
     ]

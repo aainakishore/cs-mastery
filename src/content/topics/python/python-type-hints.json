@@ -8,7 +8,7 @@
     "python-fundamentals",
     "python-oop"
   ],
-  "guide": "# Python Type Hints \u2014 Document Intent, Catch Bugs Early\n\n## Mental Model\nType hints are like commit messages for your function signatures. Python doesn't enforce them at runtime (unless you use a library like `beartype`), but tools like **mypy**, **pyright**, and your IDE use them to catch bugs before they run.\n\n```python\ndef greet(name: str) -> str:   # annotated\n    return \"Hello, \" + name\n\ngreet(42)   # mypy: error: Argument 1 to \"greet\" has incompatible type \"int\"; expected \"str\"\n```\n\n## Basic Annotations\n```python\nx: int = 5\ny: float = 3.14\nname: str = \"Alice\"\nactive: bool = True\nitems: list[int] = [1, 2, 3]       # Python 3.9+ \u2014 lowercase generics\nmapping: dict[str, int] = {\"a\": 1}\npair: tuple[int, str] = (1, \"hi\")\noptional: int | None = None         # Python 3.10+ union syntax\n```\n\n### Function Annotations\n```python\ndef add(a: int, b: int) -> int:\n    return a + b\n\ndef no_return() -> None:\n    print(\"side effect only\")\n\ndef process(data: list[str], max_len: int = 10) -> dict[str, int]:\n    return {s: len(s) for s in data if len(s) <= max_len}\n```\n\n## Optional and Union\n```python\nfrom typing import Optional, Union  # pre-3.10 style\n\n# Optional[X] is shorthand for Union[X, None]\ndef find_user(user_id: int) -> Optional[str]:   # may return None\n    ...\n\n# Modern Python 3.10+ syntax\ndef find_user(user_id: int) -> str | None:\n    ...\n\n# Union of multiple types\ndef parse(value: str | int | float) -> float:\n    return float(value)\n```\n\n## Collections\n```python\nfrom typing import List, Dict, Tuple, Set  # pre-3.9 (needed for older Python)\n\n# Python 3.9+ \u2014 use built-in generics directly\ndef average(numbers: list[float]) -> float:\n    return sum(numbers) / len(numbers)\n\ndef group_by_first(items: list[tuple[str, int]]) -> dict[str, list[int]]:\n    result: dict[str, list[int]] = {}\n    for key, val in items:\n        result.setdefault(key, []).append(val)\n    return result\n```\n\n## TypeVar \u2014 Generic Functions\n```python\nfrom typing import TypeVar\n\nT = TypeVar('T')\n\ndef first(items: list[T]) -> T:   # works for any type\n    return items[0]\n\nx: int = first([1, 2, 3])         # T inferred as int\ny: str = first([\"a\", \"b\"])        # T inferred as str\n```\n\n## Protocol \u2014 Structural Typing (Duck Typing with Types)\n```python\nfrom typing import Protocol\n\nclass Drawable(Protocol):\n    def draw(self) -> None: ...   # any class with a draw() method qualifies\n\nclass Circle:\n    def draw(self) -> None:\n        print(\"O\")\n\nclass Square:\n    def draw(self) -> None:\n        print(\"\u25a0\")\n\ndef render(shape: Drawable) -> None:\n    shape.draw()\n\nrender(Circle())  # \u2713 \u2014 Circle has draw()\nrender(Square())  # \u2713 \u2014 Square has draw()\n```\n\nProtocols are structural \u2014 you don't need to explicitly inherit or register. This is type-safe duck typing.\n\n## Callable Type Hints\n```python\nfrom typing import Callable\n\ndef apply(fn: Callable[[int, int], int], a: int, b: int) -> int:\n    return fn(a, b)\n\napply(lambda x, y: x + y, 3, 4)  # \u2713\n```\n`Callable[[ArgTypes...], ReturnType]`\n\n## TypedDict \u2014 Typed Dictionaries\n```python\nfrom typing import TypedDict\n\nclass UserRecord(TypedDict):\n    id: int\n    name: str\n    email: str\n    age: int | None\n\ndef get_name(user: UserRecord) -> str:\n    return user[\"name\"]   # IDE knows \"name\" exists and is str\n```\n\n## Literal and Final\n```python\nfrom typing import Literal, Final\n\nDirection = Literal[\"north\", \"south\", \"east\", \"west\"]\n\ndef move(direction: Direction) -> None:\n    ...\n\nmove(\"north\")   # \u2713\nmove(\"up\")      # mypy error: not a valid Literal\n\nMAX_SIZE: Final = 100   # constant \u2014 reassignment is a type error\n```\n\n## Common Patterns\n```python\n# Self-referential types\nclass Node:\n    def __init__(self, value: int, next: \"Node | None\" = None):\n        self.value = value\n        self.next = next\n\n# Overloaded functions (different signatures)\nfrom typing import overload\n\n@overload\ndef process(x: int) -> int: ...\n@overload\ndef process(x: str) -> str: ...\ndef process(x):              # actual implementation (no annotation needed)\n    if isinstance(x, int):\n        return x * 2\n    return x.upper()\n```\n\n## Running mypy\n```bash\npip install mypy\nmypy src/              # check all files\nmypy --strict src/     # strict mode \u2014 catches more issues\n```\n\n## Common Pitfalls\n- **`list` vs `List`**: In Python 3.9+, use `list[int]` directly. Pre-3.9 needs `from typing import List; List[int]`\n- **`Any` escapes checking**: `from typing import Any; x: Any` \u2014 mypy ignores it. Avoid in production code\n- **Forward references**: If a class references itself, use a string: `\"Node | None\"` or `from __future__ import annotations`\n- **Overly complex annotations**: If your annotation needs 3 lines, consider a `TypeAlias` or `TypedDict`\n- **Ignoring `None` returns**: if a function can return `None`, annotate it! Not checking return values causes `AttributeError` at runtime\n\n## Connections\n- `python-oop` \u2014 type hints integrate with class design (TypedDict, Protocol, TypeVar)\n- `ts-fundamentals` \u2014 TypeScript type system is richer; compare structural typing approaches\n- `python-fundamentals` \u2014 base syntax needed first\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Basics** \u2014 Type hints are annotations, not enforced at runtime; use `mypy` or `pyright` as a static checker to catch type errors before running the code.\n\n**Constants** \u2014 `Final[T]` marks a variable as a constant (cannot be reassigned); useful for module-level configuration that should not be mutated.\n\n**Tooling** \u2014 Key type-checking tools: `mypy` (strict mode with `--strict`), `pyright` (used by Pylance in VS Code/PyCharm), `ruff` (also validates type annotations in some rules).",
+  "guide": "# Python Type Hints — Document Intent, Catch Bugs Early\n\n## Mental Model\nType hints are like commit messages for your function signatures. Python doesn't enforce them at runtime (unless you use a library like `beartype`), but tools like **mypy**, **pyright**, and your IDE use them to catch bugs before they run.\n\n```python\ndef greet(name: str) -> str:   # annotated\n    return \"Hello, \" + name\n\ngreet(42)   # mypy: error: Argument 1 to \"greet\" has incompatible type \"int\"; expected \"str\"\n```\n\n## Basic Annotations\n```python\nx: int = 5\ny: float = 3.14\nname: str = \"Alice\"\nactive: bool = True\nitems: list[int] = [1, 2, 3]       # Python 3.9+ — lowercase generics\nmapping: dict[str, int] = {\"a\": 1}\npair: tuple[int, str] = (1, \"hi\")\noptional: int | None = None         # Python 3.10+ union syntax\n```\n\n### Function Annotations\n```python\ndef add(a: int, b: int) -> int:\n    return a + b\n\ndef no_return() -> None:\n    print(\"side effect only\")\n\ndef process(data: list[str], max_len: int = 10) -> dict[str, int]:\n    return {s: len(s) for s in data if len(s) <= max_len}\n```\n\n## Optional and Union\n```python\nfrom typing import Optional, Union  # pre-3.10 style\n\n# Optional[X] is shorthand for Union[X, None]\ndef find_user(user_id: int) -> Optional[str]:   # may return None\n    ...\n\n# Modern Python 3.10+ syntax\ndef find_user(user_id: int) -> str | None:\n    ...\n\n# Union of multiple types\ndef parse(value: str | int | float) -> float:\n    return float(value)\n```\n\n## Collections\n```python\nfrom typing import List, Dict, Tuple, Set  # pre-3.9 (needed for older Python)\n\n# Python 3.9+ — use built-in generics directly\ndef average(numbers: list[float]) -> float:\n    return sum(numbers) / len(numbers)\n\ndef group_by_first(items: list[tuple[str, int]]) -> dict[str, list[int]]:\n    result: dict[str, list[int]] = {}\n    for key, val in items:\n        result.setdefault(key, []).append(val)\n    return result\n```\n\n## TypeVar — Generic Functions\n```python\nfrom typing import TypeVar\n\nT = TypeVar('T')\n\ndef first(items: list[T]) -> T:   # works for any type\n    return items[0]\n\nx: int = first([1, 2, 3])         # T inferred as int\ny: str = first([\"a\", \"b\"])        # T inferred as str\n```\n\n## Protocol — Structural Typing (Duck Typing with Types)\n```python\nfrom typing import Protocol\n\nclass Drawable(Protocol):\n    def draw(self) -> None: ...   # any class with a draw() method qualifies\n\nclass Circle:\n    def draw(self) -> None:\n        print(\"O\")\n\nclass Square:\n    def draw(self) -> None:\n        print(\"■\")\n\ndef render(shape: Drawable) -> None:\n    shape.draw()\n\nrender(Circle())  # ✓ — Circle has draw()\nrender(Square())  # ✓ — Square has draw()\n```\n\nProtocols are structural — you don't need to explicitly inherit or register. This is type-safe duck typing.\n\n## Callable Type Hints\n```python\nfrom typing import Callable\n\ndef apply(fn: Callable[[int, int], int], a: int, b: int) -> int:\n    return fn(a, b)\n\napply(lambda x, y: x + y, 3, 4)  # ✓\n```\n`Callable[[ArgTypes...], ReturnType]`\n\n## TypedDict — Typed Dictionaries\n```python\nfrom typing import TypedDict\n\nclass UserRecord(TypedDict):\n    id: int\n    name: str\n    email: str\n    age: int | None\n\ndef get_name(user: UserRecord) -> str:\n    return user[\"name\"]   # IDE knows \"name\" exists and is str\n```\n\n## Literal and Final\n```python\nfrom typing import Literal, Final\n\nDirection = Literal[\"north\", \"south\", \"east\", \"west\"]\n\ndef move(direction: Direction) -> None:\n    ...\n\nmove(\"north\")   # ✓\nmove(\"up\")      # mypy error: not a valid Literal\n\nMAX_SIZE: Final = 100   # constant — reassignment is a type error\n```\n\n## Common Patterns\n```python\n# Self-referential types\nclass Node:\n    def __init__(self, value: int, next: \"Node | None\" = None):\n        self.value = value\n        self.next = next\n\n# Overloaded functions (different signatures)\nfrom typing import overload\n\n@overload\ndef process(x: int) -> int: ...\n@overload\ndef process(x: str) -> str: ...\ndef process(x):              # actual implementation (no annotation needed)\n    if isinstance(x, int):\n        return x * 2\n    return x.upper()\n```\n\n## Running mypy\n```bash\npip install mypy\nmypy src/              # check all files\nmypy --strict src/     # strict mode — catches more issues\n```\n\n## Common Pitfalls\n- **`list` vs `List`**: In Python 3.9+, use `list[int]` directly. Pre-3.9 needs `from typing import List; List[int]`\n- **`Any` escapes checking**: `from typing import Any; x: Any` — mypy ignores it. Avoid in production code\n- **Forward references**: If a class references itself, use a string: `\"Node | None\"` or `from __future__ import annotations`\n- **Overly complex annotations**: If your annotation needs 3 lines, consider a `TypeAlias` or `TypedDict`\n- **Ignoring `None` returns**: if a function can return `None`, annotate it! Not checking return values causes `AttributeError` at runtime\n\n## Connections\n- `python-oop` — type hints integrate with class design (TypedDict, Protocol, TypeVar)\n- `ts-fundamentals` — TypeScript type system is richer; compare structural typing approaches\n- `python-fundamentals` — base syntax needed first\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Basics** — Type hints are annotations, not enforced at runtime; use `mypy` or `pyright` as a static checker to catch type errors before running the code.\n\n**Constants** — `Final[T]` marks a variable as a constant (cannot be reassigned); useful for module-level configuration that should not be mutated.\n\n**Tooling** — Key type-checking tools: `mypy` (strict mode with `--strict`), `pyright` (used by Pylance in VS Code/PyCharm), `ruff` (also validates type annotations in some rules).",
   "questions": [
     {
       "id": "pyth-q1",
@@ -16,12 +16,12 @@
       "prompt": "What does `def f(x: int) -> str:` declare?",
       "choices": [
         "x must be int at runtime",
-        "x is expected to be int, return is expected to be str \u2014 checked by type checkers, not enforced by Python",
+        "x is expected to be int, return is expected to be str — checked by type checkers, not enforced by Python",
         "Creates a typed class",
         "Converts x to int automatically"
       ],
       "answerIndex": 1,
-      "explanation": "Type hints are advisory \u2014 Python doesn't enforce them at runtime. They're for type checkers (mypy, pyright) and IDE tooling.",
+      "explanation": "Type hints are advisory — Python doesn't enforce them at runtime. They're for type checkers (mypy, pyright) and IDE tooling.",
       "tags": [
         "basics",
         "type-hints"
@@ -38,7 +38,7 @@
         "Optional means the parameter has a default value"
       ],
       "answerIndex": 1,
-      "explanation": "`Optional[X]` is shorthand for `Union[X, None]` \u2014 the value can be X or None.",
+      "explanation": "`Optional[X]` is shorthand for `Union[X, None]` — the value can be X or None.",
       "tags": [
         "optional",
         "union"
@@ -100,12 +100,12 @@
       "prompt": "What does `Protocol` from typing enable?",
       "choices": [
         "Multiple inheritance",
-        "Structural subtyping \u2014 any class with the required methods satisfies the protocol",
+        "Structural subtyping — any class with the required methods satisfies the protocol",
         "Abstract base classes",
         "Runtime interface checking"
       ],
       "answerIndex": 1,
-      "explanation": "Protocol enables structural typing (duck typing with type safety). A class satisfies a Protocol if it has the required methods/attributes \u2014 no explicit inheritance needed.",
+      "explanation": "Protocol enables structural typing (duck typing with type safety). A class satisfies a Protocol if it has the required methods/attributes — no explicit inheritance needed.",
       "tags": [
         "protocol",
         "structural-typing"
@@ -134,12 +134,12 @@
       "prompt": "What is `Final` from typing used for?",
       "choices": [
         "Marking abstract methods",
-        "Declaring constants \u2014 type checkers raise error if reassigned",
+        "Declaring constants — type checkers raise error if reassigned",
         "Finalizing class hierarchy (no subclassing)",
         "Type aliases"
       ],
       "answerIndex": 1,
-      "explanation": "`Final` marks a name as a constant. `MAX: Final = 100` \u2014 mypy will flag any code that tries to reassign `MAX`.",
+      "explanation": "`Final` marks a name as a constant. `MAX: Final = 100` — mypy will flag any code that tries to reassign `MAX`.",
       "tags": [
         "final",
         "constants"
@@ -167,12 +167,12 @@
       "prompt": "What is the issue with using `Any` in type annotations?",
       "choices": [
         "It's slower at runtime",
-        "It disables type checking for that value \u2014 bugs can hide",
+        "It disables type checking for that value — bugs can hide",
         "It's not valid Python syntax",
         "It only works for primitive types"
       ],
       "answerIndex": 1,
-      "explanation": "`Any` essentially opts out of type checking. mypy won't flag type errors involving `Any` values. Use it sparingly \u2014 only for truly dynamic code.",
+      "explanation": "`Any` essentially opts out of type checking. mypy won't flag type errors involving `Any` values. Use it sparingly — only for truly dynamic code.",
       "tags": [
         "any",
         "pitfalls"
@@ -236,7 +236,7 @@
         "Always in Python 3.10+",
         "When the referenced class is defined after the annotation in the same file",
         "For all self-referential types in all Python versions",
-        "Never needed \u2014 Python resolves it automatically"
+        "Never needed — Python resolves it automatically"
       ],
       "answerIndex": 2,
       "explanation": "Self-referential types (like a Node pointing to another Node) require string quotes in all Python versions unless you add `from __future__ import annotations` at the top of the file.",
@@ -352,6 +352,55 @@
       "tags": [
         "basics"
       ]
+    },
+    {
+      "id": "python-type-hints-sa1",
+      "type": "shortAnswer",
+      "prompt": "Why don't Python type hints affect runtime behaviour, and what do they actually do?",
+      "sampleAnswer": "Python type hints are annotations stored in __annotations__ but not enforced by the Python runtime — the interpreter ignores them entirely during execution. They serve two purposes: enabling static type checkers (mypy, pyright, Pylance) to catch type errors before running the code, and providing documentation for IDEs and developers. Runtime enforcement is possible with third-party libraries like pydantic or beartype that read annotations explicitly, but this is not built into the Python language.",
+      "criteria": [
+        {
+          "id": "python-type-hints-sa1-c1",
+          "concept": "type hints are not enforced by the Python runtime — stored in __annotations__ only",
+          "keywords": [
+            "not enforced",
+            "runtime",
+            "__annotations__",
+            "ignored"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "python-type-hints-sa1-c2",
+          "concept": "they enable static analysis tools (mypy, pyright) to catch type errors",
+          "keywords": [
+            "static",
+            "mypy",
+            "pyright",
+            "type checker",
+            "static analysis"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "python-type-hints-sa1-c3",
+          "concept": "runtime enforcement requires third-party libraries like pydantic or beartype",
+          "keywords": [
+            "pydantic",
+            "beartype",
+            "runtime enforcement",
+            "third-party"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Type hints = documentation + static analysis; runtime enforcement requires explicit opt-in.",
+      "tags": [
+        "python",
+        "type-hints",
+        "mypy"
+      ]
     }
   ],
   "flashcards": [
@@ -374,7 +423,7 @@
     {
       "id": "pyth-fc3",
       "front": "Protocol vs ABC",
-      "back": "Protocol: structural (duck typing) \u2014 any class with required methods qualifies, no inheritance needed. ABC: nominal \u2014 must explicitly inherit. Protocol is more Pythonic.",
+      "back": "Protocol: structural (duck typing) — any class with required methods qualifies, no inheritance needed. ABC: nominal — must explicitly inherit. Protocol is more Pythonic.",
       "tags": [
         "protocol"
       ]
@@ -413,7 +462,7 @@
     },
     {
       "id": "pyth-fc8",
-      "front": "Forward reference \u2014 when needed",
+      "front": "Forward reference — when needed",
       "back": "Self-referential types: `next: \"Node | None\"` (string). OR add `from __future__ import annotations` at file top to make all annotations lazy strings. Needed for circular references.",
       "tags": [
         "forward-references"
@@ -421,7 +470,7 @@
     }
   ],
   "project": {
-    "brief": "You're designing a type-annotated API client library for a REST service. The client methods return typed response objects. Design the type annotations for: (1) A `UserAPI` class with `get_user(id: int) -> ?` and `list_users(filter: ?) -> ?`, (2) A paginated response wrapper, (3) An error response type, (4) A callback for event hooks `on_response(response) -> None`. Consider: TypedDict vs dataclass for responses, Optional vs union for nullable fields, Callable for hooks, TypeVar for generic pagination wrapper. Write the type signatures \u2014 no implementations needed.",
+    "brief": "You're designing a type-annotated API client library for a REST service. The client methods return typed response objects. Design the type annotations for: (1) A `UserAPI` class with `get_user(id: int) -> ?` and `list_users(filter: ?) -> ?`, (2) A paginated response wrapper, (3) An error response type, (4) A callback for event hooks `on_response(response) -> None`. Consider: TypedDict vs dataclass for responses, Optional vs union for nullable fields, Callable for hooks, TypeVar for generic pagination wrapper. Write the type signatures — no implementations needed.",
     "checklist": [
       {
         "id": "pyth-p1",
@@ -452,7 +501,7 @@
     "hints": [
       "For paginated responses: `T = TypeVar('T'); class PaginatedResponse(Generic[T]): items: list[T]; total: int; page: int`",
       "Error response could be `class APIError(TypedDict): code: int; message: str; details: dict[str, Any] | None`",
-      "Callback: `ResponseHook = Callable[[dict[str, Any], int], None]` \u2014 takes response body and status code",
+      "Callback: `ResponseHook = Callable[[dict[str, Any], int], None]` — takes response body and status code",
       "Use `Literal` for HTTP methods: `method: Literal['GET', 'POST', 'PUT', 'DELETE']`"
     ]
   },
@@ -461,13 +510,13 @@
     "labs": [
       {
         "id": "find-annotations",
-        "title": "\ud83c\udff7 Lab 1 \u00b7 Find type annotations",
+        "title": "🏷 Lab 1 · Find type annotations",
         "description": "## Goal\nLocate every annotation, alias, and Optional.\n\n**Commands:** `grep`, `grep -c`, `grep -n`",
         "setup": {
           "scratchDir": "/home/student/py-types",
           "files": {
             "typed.py": "from typing import Optional, Union, List, Dict\n\ndef greet(name: str) -> str:\n    return f\"hello {name}\"\n\ndef find(users: List[Dict[str, str]], key: str) -> Optional[Dict[str, str]]:\n    for u in users:\n        if u.get(\"id\") == key:\n            return u\n    return None\n\nMaybeInt = Optional[int]\nPair = Union[int, float]\n# TODO: add a Protocol\n",
-            "untyped.py": "# A function with NO annotations \u2014 bad practice.\ndef add(a, b):\n    return a + b\n# FIXME: annotate this\n",
+            "untyped.py": "# A function with NO annotations — bad practice.\ndef add(a, b):\n    return a + b\n# FIXME: annotate this\n",
             "mypy.ini": "[mypy]\npython_version = 3.11\nstrict = True\nwarn_return_any = True\n# TODO: add per-module overrides\n"
           }
         },
@@ -509,13 +558,13 @@
       },
       {
         "id": "annotate-untyped",
-        "title": "\ud83e\ude79 Lab 2 \u00b7 Annotate `untyped.py`",
+        "title": "🩹 Lab 2 · Annotate `untyped.py`",
         "description": "## Goal\nAdd full type hints to the bare function.\n\n**Commands:** `sed`, `cat`, `echo >>`",
         "setup": {
           "scratchDir": "/home/student/py-types",
           "files": {
             "typed.py": "from typing import Optional, Union, List, Dict\n\ndef greet(name: str) -> str:\n    return f\"hello {name}\"\n\ndef find(users: List[Dict[str, str]], key: str) -> Optional[Dict[str, str]]:\n    for u in users:\n        if u.get(\"id\") == key:\n            return u\n    return None\n\nMaybeInt = Optional[int]\nPair = Union[int, float]\n# TODO: add a Protocol\n",
-            "untyped.py": "# A function with NO annotations \u2014 bad practice.\ndef add(a, b):\n    return a + b\n# FIXME: annotate this\n",
+            "untyped.py": "# A function with NO annotations — bad practice.\ndef add(a, b):\n    return a + b\n# FIXME: annotate this\n",
             "mypy.ini": "[mypy]\npython_version = 3.11\nstrict = True\nwarn_return_any = True\n# TODO: add per-module overrides\n"
           }
         },
@@ -538,13 +587,13 @@
       },
       {
         "id": "inspect-mypy-config",
-        "title": "\ud83d\udee1 Lab 3 \u00b7 Inspect the mypy config",
+        "title": "🛡 Lab 3 · Inspect the mypy config",
         "description": "## Goal\nRead `mypy.ini`, confirm strict mode, tighten.\n\n**Commands:** `cat`, `grep`, `echo >>`",
         "setup": {
           "scratchDir": "/home/student/py-types",
           "files": {
             "typed.py": "from typing import Optional, Union, List, Dict\n\ndef greet(name: str) -> str:\n    return f\"hello {name}\"\n\ndef find(users: List[Dict[str, str]], key: str) -> Optional[Dict[str, str]]:\n    for u in users:\n        if u.get(\"id\") == key:\n            return u\n    return None\n\nMaybeInt = Optional[int]\nPair = Union[int, float]\n# TODO: add a Protocol\n",
-            "untyped.py": "# A function with NO annotations \u2014 bad practice.\ndef add(a, b):\n    return a + b\n# FIXME: annotate this\n",
+            "untyped.py": "# A function with NO annotations — bad practice.\ndef add(a, b):\n    return a + b\n# FIXME: annotate this\n",
             "mypy.ini": "[mypy]\npython_version = 3.11\nstrict = True\nwarn_return_any = True\n# TODO: add per-module overrides\n"
           }
         },
@@ -568,6 +617,114 @@
               "matches": "disallow_untyped_defs\\s*=\\s*True"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare Union vs Optional in Python type hints.",
+    "items": [
+      {
+        "id": "python-type-hints-cc1",
+        "prompt": "Compare Union[str, None] and Optional[str] in Python type hints.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Union[X, Y]",
+          "content": "from typing import Union\ndef process(val: Union[str, int]) -> str:\n    return str(val)\n# Accepts multiple different types\n# Python 3.10+: use X | Y syntax\nval: str | int = 42  # equivalent"
+        },
+        "dimensions": [
+          "semantic clarity",
+          "Python version support",
+          "common use case"
+        ],
+        "expectedFindings": [
+          "Optional[X] is shorthand for Union[X, None] — identical type semantics",
+          "Optional signals 'nullable' intent more clearly than Union[X, None]",
+          "Python 3.10+ uses X | None syntax, deprecating Optional for new code",
+          "Always check for None before using an Optional value to avoid AttributeError"
+        ],
+        "explanation": "Optional is shorthand for Union with None; prefer X | None in Python 3.10+.",
+        "tags": [
+          "python",
+          "type-hints",
+          "Optional",
+          "Union"
+        ],
+        "optionB": {
+          "label": "Optional[X]",
+          "content": "from typing import Optional\ndef get_name(user_id: int) -> Optional[str]:\n    return db.get(user_id)  # may be None\n# Optional[str] == Union[str, None]\n# Signals 'this might be absent'\n# Prefer explicit None check before using"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate TypeVar vs Protocol for generic functions.",
+    "items": [
+      {
+        "id": "python-type-hints-sj1",
+        "prompt": "Write a function that accepts a sequence, reverses it, and returns the same type. TypeVar or Protocol?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "TypeVar",
+            "content": "from typing import TypeVar, Sequence\nT = TypeVar('T')\ndef first(seq: Sequence[T]) -> T:\n    return seq[0]\n# TypeVar binds input and output to same type\n# Type checker verifies: first([1,2,3]) -> int\n# Appropriate for type-preserving generic functions"
+          },
+          {
+            "id": "b",
+            "label": "Protocol",
+            "content": "from typing import Protocol\nclass Reversible(Protocol):\n    def __reversed__(self): ...\ndef reverse_it(obj: Reversible): ...\n# Protocol defines structural interface\n# Any class with __reversed__ satisfies it\n# Better for defining behavioural contracts"
+          }
+        ],
+        "criteria": [
+          "type-preservation",
+          "interface definition",
+          "use-case fit"
+        ],
+        "correctChoiceId": "a",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "python-type-hints-sj1-j1",
+            "concept": "TypeVar is for type-preserving generic functions — return type matches input type",
+            "keywords": [
+              "TypeVar",
+              "preserving",
+              "same type",
+              "generic",
+              "return"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "python-type-hints-sj1-j2",
+            "concept": "Protocol is for defining structural interfaces that multiple classes implement",
+            "keywords": [
+              "Protocol",
+              "interface",
+              "structural",
+              "contract",
+              "multiple classes"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "python-type-hints-sj1-j3",
+            "concept": "use TypeVar when the relationship between input and output types matters",
+            "keywords": [
+              "TypeVar",
+              "relationship",
+              "input output",
+              "bound"
+            ],
+            "weight": 15
+          }
+        ],
+        "explanation": "TypeVar for type-preserving generic functions; Protocol for defining behavioural contracts.",
+        "tags": [
+          "python",
+          "type-hints",
+          "TypeVar",
+          "Protocol"
         ]
       }
     ]

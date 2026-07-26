@@ -8,7 +8,7 @@
     "dsa-java-trees",
     "dsa-java-heaps"
   ],
-  "guide": "# Advanced Data Structures\n\n## Why Go Beyond Arrays and HashMaps?\n\nStandard data structures handle 80% of problems. The remaining 20% \u2014 problems that\nrequire range queries, prefix operations, union/find relationships, or priority access\n\u2014 have specialised structures that are asymptotically faster.\n\nThink of it as having more tools in your toolkit. A hammer solves most things,\nbut a screwdriver is fundamentally better for screws.\n\n---\n\n## Trie (Prefix Tree)\n\n```\nA Trie stores strings by breaking them into characters.\nEach node = one character. Prefix sharing = shared nodes.\n\nInsert: ['cat', 'car', 'card', 'dog']\n\n        root\n        /  \\\n       c    d\n       |    |\n       a    o\n      / \\   |\n     t   r  g*\n     *   |\n         d*\n         |\n         (also 'car'*)\n\n* = end of word\n\nOperations: O(L) where L = string length (independent of number of strings!)\n  Insert 'car':   follow c\u2192a\u2192r, mark r as endOfWord\n  Search 'car':   follow c\u2192a\u2192r, check endOfWord = true\n  StartsWith 'ca': follow c\u2192a, exists? = true\n  All words with prefix 'ca': DFS from 'a' node \u2192 [cat, car, card]\n\nWhen to use Trie:\n  - Autocomplete (type 'ca' \u2192 suggest 'cat', 'car', 'card')\n  - Spell check (is this a valid word?)\n  - IP routing (longest prefix match for network routes)\n  - Word search in a grid (LeetCode Word Search II)\n```\n\n```java\nclass TrieNode {\n    TrieNode[] children = new TrieNode[26]; // a-z\n    boolean isEnd = false;\n}\n\nclass Trie {\n    private TrieNode root = new TrieNode();\n\n    public void insert(String word) {\n        TrieNode node = root;\n        for (char c : word.toCharArray()) {\n            int i = c - 'a';\n            if (node.children[i] == null)\n                node.children[i] = new TrieNode();\n            node = node.children[i];\n        }\n        node.isEnd = true;\n    }\n\n    public boolean search(String word) {\n        TrieNode node = root;\n        for (char c : word.toCharArray()) {\n            int i = c - 'a';\n            if (node.children[i] == null) return false;\n            node = node.children[i];\n        }\n        return node.isEnd;\n    }\n}\n```\n\n---\n\n## Segment Tree\n\n```\nPROBLEM: Array [3, 1, 4, 1, 5, 9, 2, 6]\n  Query: sum from index 2 to 5?      O(n) naive\n  Update: change index 3 to 7?       O(1) naive\n  But: 100K queries + 100K updates?  O(n) per query = too slow\n\nSEGMENT TREE: O(log n) for both query and update\n\nArray:  [3, 1, 4, 1, 5, 9, 2, 6]\n idx:   [0  1  2  3  4  5  6  7]\n\n                [0-7: 31]\n               /            \\\n        [0-3: 9]            [4-7: 22]\n        /      \\            /       \\\n   [0-1: 4]  [2-3: 5]  [4-5: 14]  [6-7: 8]\n    /   \\    /    \\     /    \\     /    \\\n   [3]  [1] [4]  [1]  [5]  [9]  [2]  [6]\n\nQuery sum [2..5]:\n  Decompose into: [2-3: 5] + [4-5: 14] = 19  (2 node lookups, not 4)\n\nUpdate index 3 = 7:\n  Update leaf [1\u21927], propagate up:\n  [2-3: 5\u219211], [0-3: 9\u219215], [0-7: 31\u219237]\n  (touch only log n nodes)\n```\n\n```java\nclass SegmentTree {\n    int[] tree;\n    int n;\n\n    SegmentTree(int[] arr) {\n        n = arr.length;\n        tree = new int[4 * n];\n        build(arr, 0, 0, n - 1);\n    }\n\n    void build(int[] arr, int node, int start, int end) {\n        if (start == end) { tree[node] = arr[start]; return; }\n        int mid = (start + end) / 2;\n        build(arr, 2*node+1, start, mid);\n        build(arr, 2*node+2, mid+1, end);\n        tree[node] = tree[2*node+1] + tree[2*node+2];\n    }\n\n    int query(int node, int start, int end, int l, int r) {\n        if (r < start || end < l) return 0;  // no overlap\n        if (l <= start && end <= r) return tree[node];  // total overlap\n        int mid = (start + end) / 2;\n        return query(2*node+1, start, mid, l, r)\n             + query(2*node+2, mid+1, end, l, r);\n    }\n}\n```\n\n---\n\n## Union-Find (Disjoint Set Union \u2014 DSU)\n\n```\nPROBLEM: Given a graph with edges added one at a time,\n  'Are nodes A and B in the same connected component?'\n  'Does adding this edge create a cycle?'\n\nUnion-Find maintains groups (sets) of elements.\nTwo operations: find(x) = which group is x in? union(x, y) = merge groups.\n\nVisual:\n  Initial: {1} {2} {3} {4} {5}    (each node is its own group)\n\n  union(1, 2): {1,2} {3} {4} {5}\n  union(2, 3): {1,2,3} {4} {5}\n  union(4, 5): {1,2,3} {4,5}\n\n  find(1) == find(3)?  YES (same component)\n  find(1) == find(4)?  NO  (different components)\n\nOPTIMISATIONS (make both operations nearly O(1)):\n  1. Union by rank: attach smaller tree under larger tree\n  2. Path compression: find() flattens tree as it traverses\n\n  Path compression:\n    Before: 1 \u2192 2 \u2192 3 \u2192 4 (root)\n    find(1) traverses to root (4)\n    After: 1 \u2192 4, 2 \u2192 4, 3 \u2192 4  (all point directly to root)\n    Next find(1): O(1) \u2014 directly to root\n\nTime: O(\u03b1(n)) per operation \u2014 inverse Ackermann, effectively O(1)\n```\n\n```java\nclass UnionFind {\n    int[] parent, rank;\n\n    UnionFind(int n) {\n        parent = new int[n];\n        rank = new int[n];\n        for (int i = 0; i < n; i++) parent[i] = i;\n    }\n\n    int find(int x) {\n        if (parent[x] != x)\n            parent[x] = find(parent[x]);  // path compression\n        return parent[x];\n    }\n\n    boolean union(int x, int y) {\n        int px = find(x), py = find(y);\n        if (px == py) return false;  // already same component (cycle!)\n        if (rank[px] < rank[py]) { int t = px; px = py; py = t; }\n        parent[py] = px;\n        if (rank[px] == rank[py]) rank[px]++;\n        return true;\n    }\n}\n```\n\n---\n\n## Heap Tricks Beyond Priority Queue\n\n```\nTop-K pattern (k largest elements from stream of N):\n\n  Naive: sort everything \u2192 O(N log N)\n  Heap:  maintain min-heap of size k \u2192 O(N log k)\n\n  Algorithm:\n    For each number x in stream:\n      If heap.size() < k: add x\n      Else if x > heap.peek(): heap.poll(), heap.add(x)\n    Result: heap contains k largest elements\n\n  Why min-heap for k LARGEST?\n    heap.peek() = current smallest of top-k.\n    New element > smallest of top-k \u2192 it belongs in top-k \u2192 evict smallest.\n\n  Java:\n    PriorityQueue<Integer> minHeap = new PriorityQueue<>();  // min-heap by default\n    PriorityQueue<Integer> maxHeap = new PriorityQueue<>(Comparator.reverseOrder());\n\nMedian from data stream:\n  Two heaps: maxHeap (lower half) + minHeap (upper half)\n  Invariant: maxHeap.size() == minHeap.size() OR maxHeap.size() == minHeap.size()+1\n  Median: maxHeap.peek() (odd total) or avg of both peeks (even total)\n  Each insert: O(log n). Query median: O(1).\n```\n\n---\n\n## Monotonic Stack\n\n```\nA stack that maintains elements in monotonically increasing or decreasing order.\nUsed for 'Next Greater Element', histogram area, temperature problems.\n\nNext Greater Element: for each element, find the next element to its right that is larger.\n\narr = [2, 5, 3, 7, 1]\n      [5, 7, 7,-1,-1]  \u2190 next greater, -1 if none\n\nAlgorithm (monotonic decreasing stack):\n  For each element x:\n    While stack not empty AND stack.top() < x:\n      result[stack.pop()] = x  \u2190 x is the next greater for popped element\n    stack.push(index of x)\n\n  [2]: push 2. stack=[2]\n  [5]: 5 > 2, pop 2, result[0]=5. push 5. stack=[5]\n  [3]: 3 < 5, push. stack=[5,3]\n  [7]: 7 > 3, result[2]=7. 7 > 5, result[1]=7. push 7. stack=[7]\n  [1]: 1 < 7, push. stack=[7,1]\n  End: remaining in stack get result -1\n\nTime: O(n) \u2014 each element pushed and popped at most once.\nUse for: stock span, largest rectangle in histogram, trapping rain water.\n```\n\n---\n\n## Mind Map\n\n```\nADVANCED DATA STRUCTURES\n|\n+-- TRIE\n|   +-- Prefix tree: O(L) operations\n|   +-- Use: autocomplete, spell check, IP routing\n|   +-- children[26] array at each node\n|\n+-- SEGMENT TREE\n|   +-- Range query + point update: O(log n)\n|   +-- Build: O(n), 4n array size\n|   +-- Use: range sum, range min/max\n|\n+-- UNION-FIND\n|   +-- Connected components, cycle detection\n|   +-- Path compression + union by rank = O(\u03b1(n))\n|   +-- Use: MST (Kruskal), number of islands\n|\n+-- HEAP TRICKS\n|   +-- Top-k: min-heap of size k\n|   +-- Median stream: maxHeap + minHeap split\n|\n+-- MONOTONIC STACK\n    +-- Maintain sorted invariant\n    +-- O(n) for next greater/smaller\n    +-- Use: histogram, stock span, rain water\n```\n\n---\n\n## References\n\n### Videos\n- **Advanced Data Structures** by William Fiset (Google engineer):\n  https://www.youtube.com/playlist?list=PLDV1Zeh2NRsB6SWUrDFW2RmDotAfPbeHu\n- **Segment Trees** by Errichto (competitive programmer):\n  https://www.youtube.com/watch?v=rYBtViWXYeI\n\n### Practice\n- **LeetCode** \u2014 search 'segment tree', 'trie', 'union find' tags\n- **CSES Problem Set**: https://cses.fi/problemset/ \u2014 best structured competitive programming problems\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Comparison** \u2014 HyperLogLog vs exact counting: HLL uses ~12 KB for cardinality estimates with 0.81% error; exact counting requires O(n) memory but is always accurate.\n\n**Complexity** \u2014 Space-time complexity of advanced structures: Bloom filter O(m) space and O(k) per query (k = hash functions); skip list O(n) space and O(log n) expected operations.\n\n**Implementation** \u2014 Bloom filter implementation: m-bit array, k independent hash functions; insert hashes to k positions; query returns false-positive if all k bits set, never false-negative.\n\n**Matrix** \u2014 Sparse matrix representations: COO (coordinate list), CSR (compressed sparse row), CSC (compressed sparse column); choose based on whether you traverse rows or columns.\n\n**Space** \u2014 Space complexity of a data structure is the extra memory it needs beyond the input; O(1) extra space means the algorithm is in-place.\n\n**Space Complexity** \u2014 Analyse space complexity separately from time; a recursive algorithm may be O(n) time but also O(n) space due to the call stack.",
+  "guide": "# Advanced Data Structures\n\n## Why Go Beyond Arrays and HashMaps?\n\nStandard data structures handle 80% of problems. The remaining 20% — problems that\nrequire range queries, prefix operations, union/find relationships, or priority access\n— have specialised structures that are asymptotically faster.\n\nThink of it as having more tools in your toolkit. A hammer solves most things,\nbut a screwdriver is fundamentally better for screws.\n\n---\n\n## Trie (Prefix Tree)\n\n```\nA Trie stores strings by breaking them into characters.\nEach node = one character. Prefix sharing = shared nodes.\n\nInsert: ['cat', 'car', 'card', 'dog']\n\n        root\n        /  \\\n       c    d\n       |    |\n       a    o\n      / \\   |\n     t   r  g*\n     *   |\n         d*\n         |\n         (also 'car'*)\n\n* = end of word\n\nOperations: O(L) where L = string length (independent of number of strings!)\n  Insert 'car':   follow c→a→r, mark r as endOfWord\n  Search 'car':   follow c→a→r, check endOfWord = true\n  StartsWith 'ca': follow c→a, exists? = true\n  All words with prefix 'ca': DFS from 'a' node → [cat, car, card]\n\nWhen to use Trie:\n  - Autocomplete (type 'ca' → suggest 'cat', 'car', 'card')\n  - Spell check (is this a valid word?)\n  - IP routing (longest prefix match for network routes)\n  - Word search in a grid (LeetCode Word Search II)\n```\n\n```java\nclass TrieNode {\n    TrieNode[] children = new TrieNode[26]; // a-z\n    boolean isEnd = false;\n}\n\nclass Trie {\n    private TrieNode root = new TrieNode();\n\n    public void insert(String word) {\n        TrieNode node = root;\n        for (char c : word.toCharArray()) {\n            int i = c - 'a';\n            if (node.children[i] == null)\n                node.children[i] = new TrieNode();\n            node = node.children[i];\n        }\n        node.isEnd = true;\n    }\n\n    public boolean search(String word) {\n        TrieNode node = root;\n        for (char c : word.toCharArray()) {\n            int i = c - 'a';\n            if (node.children[i] == null) return false;\n            node = node.children[i];\n        }\n        return node.isEnd;\n    }\n}\n```\n\n---\n\n## Segment Tree\n\n```\nPROBLEM: Array [3, 1, 4, 1, 5, 9, 2, 6]\n  Query: sum from index 2 to 5?      O(n) naive\n  Update: change index 3 to 7?       O(1) naive\n  But: 100K queries + 100K updates?  O(n) per query = too slow\n\nSEGMENT TREE: O(log n) for both query and update\n\nArray:  [3, 1, 4, 1, 5, 9, 2, 6]\n idx:   [0  1  2  3  4  5  6  7]\n\n                [0-7: 31]\n               /            \\\n        [0-3: 9]            [4-7: 22]\n        /      \\            /       \\\n   [0-1: 4]  [2-3: 5]  [4-5: 14]  [6-7: 8]\n    /   \\    /    \\     /    \\     /    \\\n   [3]  [1] [4]  [1]  [5]  [9]  [2]  [6]\n\nQuery sum [2..5]:\n  Decompose into: [2-3: 5] + [4-5: 14] = 19  (2 node lookups, not 4)\n\nUpdate index 3 = 7:\n  Update leaf [1→7], propagate up:\n  [2-3: 5→11], [0-3: 9→15], [0-7: 31→37]\n  (touch only log n nodes)\n```\n\n```java\nclass SegmentTree {\n    int[] tree;\n    int n;\n\n    SegmentTree(int[] arr) {\n        n = arr.length;\n        tree = new int[4 * n];\n        build(arr, 0, 0, n - 1);\n    }\n\n    void build(int[] arr, int node, int start, int end) {\n        if (start == end) { tree[node] = arr[start]; return; }\n        int mid = (start + end) / 2;\n        build(arr, 2*node+1, start, mid);\n        build(arr, 2*node+2, mid+1, end);\n        tree[node] = tree[2*node+1] + tree[2*node+2];\n    }\n\n    int query(int node, int start, int end, int l, int r) {\n        if (r < start || end < l) return 0;  // no overlap\n        if (l <= start && end <= r) return tree[node];  // total overlap\n        int mid = (start + end) / 2;\n        return query(2*node+1, start, mid, l, r)\n             + query(2*node+2, mid+1, end, l, r);\n    }\n}\n```\n\n---\n\n## Union-Find (Disjoint Set Union — DSU)\n\n```\nPROBLEM: Given a graph with edges added one at a time,\n  'Are nodes A and B in the same connected component?'\n  'Does adding this edge create a cycle?'\n\nUnion-Find maintains groups (sets) of elements.\nTwo operations: find(x) = which group is x in? union(x, y) = merge groups.\n\nVisual:\n  Initial: {1} {2} {3} {4} {5}    (each node is its own group)\n\n  union(1, 2): {1,2} {3} {4} {5}\n  union(2, 3): {1,2,3} {4} {5}\n  union(4, 5): {1,2,3} {4,5}\n\n  find(1) == find(3)?  YES (same component)\n  find(1) == find(4)?  NO  (different components)\n\nOPTIMISATIONS (make both operations nearly O(1)):\n  1. Union by rank: attach smaller tree under larger tree\n  2. Path compression: find() flattens tree as it traverses\n\n  Path compression:\n    Before: 1 → 2 → 3 → 4 (root)\n    find(1) traverses to root (4)\n    After: 1 → 4, 2 → 4, 3 → 4  (all point directly to root)\n    Next find(1): O(1) — directly to root\n\nTime: O(α(n)) per operation — inverse Ackermann, effectively O(1)\n```\n\n```java\nclass UnionFind {\n    int[] parent, rank;\n\n    UnionFind(int n) {\n        parent = new int[n];\n        rank = new int[n];\n        for (int i = 0; i < n; i++) parent[i] = i;\n    }\n\n    int find(int x) {\n        if (parent[x] != x)\n            parent[x] = find(parent[x]);  // path compression\n        return parent[x];\n    }\n\n    boolean union(int x, int y) {\n        int px = find(x), py = find(y);\n        if (px == py) return false;  // already same component (cycle!)\n        if (rank[px] < rank[py]) { int t = px; px = py; py = t; }\n        parent[py] = px;\n        if (rank[px] == rank[py]) rank[px]++;\n        return true;\n    }\n}\n```\n\n---\n\n## Heap Tricks Beyond Priority Queue\n\n```\nTop-K pattern (k largest elements from stream of N):\n\n  Naive: sort everything → O(N log N)\n  Heap:  maintain min-heap of size k → O(N log k)\n\n  Algorithm:\n    For each number x in stream:\n      If heap.size() < k: add x\n      Else if x > heap.peek(): heap.poll(), heap.add(x)\n    Result: heap contains k largest elements\n\n  Why min-heap for k LARGEST?\n    heap.peek() = current smallest of top-k.\n    New element > smallest of top-k → it belongs in top-k → evict smallest.\n\n  Java:\n    PriorityQueue<Integer> minHeap = new PriorityQueue<>();  // min-heap by default\n    PriorityQueue<Integer> maxHeap = new PriorityQueue<>(Comparator.reverseOrder());\n\nMedian from data stream:\n  Two heaps: maxHeap (lower half) + minHeap (upper half)\n  Invariant: maxHeap.size() == minHeap.size() OR maxHeap.size() == minHeap.size()+1\n  Median: maxHeap.peek() (odd total) or avg of both peeks (even total)\n  Each insert: O(log n). Query median: O(1).\n```\n\n---\n\n## Monotonic Stack\n\n```\nA stack that maintains elements in monotonically increasing or decreasing order.\nUsed for 'Next Greater Element', histogram area, temperature problems.\n\nNext Greater Element: for each element, find the next element to its right that is larger.\n\narr = [2, 5, 3, 7, 1]\n      [5, 7, 7,-1,-1]  ← next greater, -1 if none\n\nAlgorithm (monotonic decreasing stack):\n  For each element x:\n    While stack not empty AND stack.top() < x:\n      result[stack.pop()] = x  ← x is the next greater for popped element\n    stack.push(index of x)\n\n  [2]: push 2. stack=[2]\n  [5]: 5 > 2, pop 2, result[0]=5. push 5. stack=[5]\n  [3]: 3 < 5, push. stack=[5,3]\n  [7]: 7 > 3, result[2]=7. 7 > 5, result[1]=7. push 7. stack=[7]\n  [1]: 1 < 7, push. stack=[7,1]\n  End: remaining in stack get result -1\n\nTime: O(n) — each element pushed and popped at most once.\nUse for: stock span, largest rectangle in histogram, trapping rain water.\n```\n\n---\n\n## Mind Map\n\n```\nADVANCED DATA STRUCTURES\n|\n+-- TRIE\n|   +-- Prefix tree: O(L) operations\n|   +-- Use: autocomplete, spell check, IP routing\n|   +-- children[26] array at each node\n|\n+-- SEGMENT TREE\n|   +-- Range query + point update: O(log n)\n|   +-- Build: O(n), 4n array size\n|   +-- Use: range sum, range min/max\n|\n+-- UNION-FIND\n|   +-- Connected components, cycle detection\n|   +-- Path compression + union by rank = O(α(n))\n|   +-- Use: MST (Kruskal), number of islands\n|\n+-- HEAP TRICKS\n|   +-- Top-k: min-heap of size k\n|   +-- Median stream: maxHeap + minHeap split\n|\n+-- MONOTONIC STACK\n    +-- Maintain sorted invariant\n    +-- O(n) for next greater/smaller\n    +-- Use: histogram, stock span, rain water\n```\n\n---\n\n## References\n\n### Videos\n- **Advanced Data Structures** by William Fiset (Google engineer):\n  https://www.youtube.com/playlist?list=PLDV1Zeh2NRsB6SWUrDFW2RmDotAfPbeHu\n- **Segment Trees** by Errichto (competitive programmer):\n  https://www.youtube.com/watch?v=rYBtViWXYeI\n\n### Practice\n- **LeetCode** — search 'segment tree', 'trie', 'union find' tags\n- **CSES Problem Set**: https://cses.fi/problemset/ — best structured competitive programming problems\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Comparison** — HyperLogLog vs exact counting: HLL uses ~12 KB for cardinality estimates with 0.81% error; exact counting requires O(n) memory but is always accurate.\n\n**Complexity** — Space-time complexity of advanced structures: Bloom filter O(m) space and O(k) per query (k = hash functions); skip list O(n) space and O(log n) expected operations.\n\n**Implementation** — Bloom filter implementation: m-bit array, k independent hash functions; insert hashes to k positions; query returns false-positive if all k bits set, never false-negative.\n\n**Matrix** — Sparse matrix representations: COO (coordinate list), CSR (compressed sparse row), CSC (compressed sparse column); choose based on whether you traverse rows or columns.\n\n**Space** — Space complexity of a data structure is the extra memory it needs beyond the input; O(1) extra space means the algorithm is in-place.\n\n**Space Complexity** — Analyse space complexity separately from time; a recursive algorithm may be O(n) time but also O(n) space due to the call stack.",
   "questions": [
     {
       "id": "dsaadv-q1",
@@ -38,7 +38,7 @@
         "Backtracking from root"
       ],
       "answerIndex": 1,
-      "explanation": "After following 'c'\u2192'a', we do a DFS from the 'a' node, building the word as we recurse. Every time we reach a node with isEnd=true, we record the current word. This is the autocomplete algorithm.",
+      "explanation": "After following 'c'→'a', we do a DFS from the 'a' node, building the word as we recurse. Every time we reach a node with isEnd=true, we record the current word. This is the autocomplete algorithm.",
       "tags": [
         "trie",
         "search"
@@ -51,7 +51,7 @@
       "choices": [
         "8 (all leaves)",
         "4",
-        "O(log n) = ~4 nodes \u2014 segment tree splits query into at most 4 non-overlapping segments",
+        "O(log n) = ~4 nodes — segment tree splits query into at most 4 non-overlapping segments",
         "2"
       ],
       "answerIndex": 2,
@@ -67,7 +67,7 @@
       "prompt": "In Union-Find, what does path compression do?",
       "choices": [
         "Deletes elements from the union",
-        "After find(x) traverses to the root, it makes all visited nodes point directly to the root \u2014 future finds on these nodes are O(1)",
+        "After find(x) traverses to the root, it makes all visited nodes point directly to the root — future finds on these nodes are O(1)",
         "Compresses memory usage",
         "Sorts the union"
       ],
@@ -84,7 +84,7 @@
       "prompt": "You're detecting cycles in an undirected graph using Union-Find. Edge (u,v) is added. What indicates a cycle?",
       "choices": [
         "find(u) == u",
-        "find(u) == find(v) \u2014 both nodes already in same component, so adding this edge creates a cycle",
+        "find(u) == find(v) — both nodes already in same component, so adding this edge creates a cycle",
         "union(u,v) returns null",
         "Rank overflow"
       ],
@@ -135,7 +135,7 @@
       "prompt": "Monotonic stack: what property makes it different from a regular stack?",
       "choices": [
         "Monotonic stack is thread-safe",
-        "Elements are maintained in sorted order (increasing or decreasing) \u2014 elements that violate the order are popped before pushing, making previous answers available in O(1)",
+        "Elements are maintained in sorted order (increasing or decreasing) — elements that violate the order are popped before pushing, making previous answers available in O(1)",
         "Monotonic stacks use arrays only",
         "No push operation"
       ],
@@ -156,7 +156,7 @@
         "HashMap with prefix indexing"
       ],
       "answerIndex": 1,
-      "explanation": "HashMap stores whole strings. Prefix query 'find all strings starting with ab' requires scanning all 1M strings. Trie: follow 'a'\u2192'b', then DFS to collect all children. Trie is the only data structure with native O(L) prefix operations.",
+      "explanation": "HashMap stores whole strings. Prefix query 'find all strings starting with ab' requires scanning all 1M strings. Trie: follow 'a'→'b', then DFS to collect all children. Trie is the only data structure with native O(L) prefix operations.",
       "tags": [
         "trie",
         "hashmap",
@@ -169,7 +169,7 @@
       "prompt": "Segment tree: why is the array size 4*n?",
       "choices": [
         "Wasted memory for simplicity",
-        "For n leaves, a complete binary tree needs at most 4n nodes to safely accommodate all n leaf nodes and their parents at all levels \u2014 prevents array index out of bounds",
+        "For n leaves, a complete binary tree needs at most 4n nodes to safely accommodate all n leaf nodes and their parents at all levels — prevents array index out of bounds",
         "2n is always sufficient",
         "4n is a Java constraint"
       ],
@@ -186,12 +186,12 @@
       "prompt": "Union-Find: union by rank means what?",
       "choices": [
         "Sort by element value",
-        "Attach the tree with smaller rank (height upper bound) under the tree with larger rank \u2014 keeps tree height bounded at O(log n)",
+        "Attach the tree with smaller rank (height upper bound) under the tree with larger rank — keeps tree height bounded at O(log n)",
         "Union creates a linked list",
         "Union doubles array size"
       ],
       "answerIndex": 1,
-      "explanation": "Without union by rank, repeated unions could create a chain: 1\u21922\u21923\u2192...\u2192n where find(1) takes O(n). By always making smaller tree a subtree of larger tree, height stays at O(log n). Combined with path compression: O(\u03b1(n)) amortised.",
+      "explanation": "Without union by rank, repeated unions could create a chain: 1→2→3→...→n where find(1) takes O(n). By always making smaller tree a subtree of larger tree, height stays at O(log n). Combined with path compression: O(α(n)) amortised.",
       "tags": [
         "union-find",
         "union-by-rank"
@@ -203,7 +203,7 @@
       "prompt": "What Kruskal's MST algorithm property makes Union-Find essential?",
       "choices": [
         "Sorting edges",
-        "Kruskal adds edges in weight order, skipping edges where both endpoints are already connected (would form cycle). Union-Find checks 'same component?' in O(\u03b1(n)) \u2014 the critical inner loop operation.",
+        "Kruskal adds edges in weight order, skipping edges where both endpoints are already connected (would form cycle). Union-Find checks 'same component?' in O(α(n)) — the critical inner loop operation.",
         "Graph BFS",
         "Dijkstra comparison"
       ],
@@ -220,13 +220,13 @@
       "type": "mcq",
       "prompt": "After inserting words ['cat','car','card'] into a Trie, how many TrieNode objects exist total?",
       "choices": [
-        "12 (3 per word \u00d7 4 chars)",
-        "6 \u2014 c,a are shared. Cat: t. Car: r. Card: r,d. Root shared. Total: root+c+a+t+r+d = 6 unique nodes",
+        "12 (3 per word × 4 chars)",
+        "6 — c,a are shared. Cat: t. Car: r. Card: r,d. Root shared. Total: root+c+a+t+r+d = 6 unique nodes",
         "3",
         "9"
       ],
       "answerIndex": 1,
-      "explanation": "cat: root\u2192c\u2192a\u2192t (4 nodes). car: shares root,c,a \u2014 adds r (1 node). card: shares root,c,a,r \u2014 adds d (1 node). Total: 4+1+1=6 nodes. Trie's space efficiency comes from shared prefixes.",
+      "explanation": "cat: root→c→a→t (4 nodes). car: shares root,c,a — adds r (1 node). card: shares root,c,a,r — adds d (1 node). Total: 4+1+1=6 nodes. Trie's space efficiency comes from shared prefixes.",
       "tags": [
         "trie",
         "space"
@@ -238,7 +238,7 @@
       "prompt": "Segment tree update: changing index 3 in an 8-element array. How many nodes are updated?",
       "choices": [
         "All 15 nodes",
-        "O(log n) = 4 nodes \u2014 only the leaf and its ancestors on the path to root",
+        "O(log n) = 4 nodes — only the leaf and its ancestors on the path to root",
         "1 node only",
         "All leaves"
       ],
@@ -255,7 +255,7 @@
       "prompt": "In the 'Next Greater Element' monotonic stack problem, what does it mean when we pop an element?",
       "choices": [
         "The element is deleted permanently",
-        "The current new element is the answer (next greater) for the popped element \u2014 we record this before popping",
+        "The current new element is the answer (next greater) for the popped element — we record this before popping",
         "Stack is full",
         "Popping reorders stack"
       ],
@@ -271,7 +271,7 @@
       "type": "order",
       "prompt": "Order the Bloom filter workflow for a 'username taken?' check:",
       "items": [
-        "If all bits set \u2192 probably taken (possible false positive)",
+        "If all bits set → probably taken (possible false positive)",
         "Set k bits for the username with k hash functions",
         "For lookup: compute k hashes and check those bits",
         "On registration: add username to the Bloom filter"
@@ -282,7 +282,7 @@
         2,
         0
       ],
-      "explanation": "Add: hash k positions and set them. Lookup: check k positions \u2014 if all set, likely present (possible FP); if any unset, definitely absent.",
+      "explanation": "Add: hash k positions and set them. Lookup: check k positions — if all set, likely present (possible FP); if any unset, definitely absent.",
       "tags": [
         "implementation",
         "comparison"
@@ -297,7 +297,7 @@
         "hyperloglog",
         "hll"
       ],
-      "explanation": "HyperLogLog uses ~12 KB of memory to estimate cardinality of billions of elements with ~0.81% standard error \u2014 far more memory-efficient than exact counting.",
+      "explanation": "HyperLogLog uses ~12 KB of memory to estimate cardinality of billions of elements with ~0.81% standard error — far more memory-efficient than exact counting.",
       "tags": [
         "comparison",
         "complexity"
@@ -372,11 +372,11 @@
       "id": "dsa-adv-q25",
       "type": "codeOutput",
       "prompt": "What is the space-time trade-off in this Bloom filter configuration?",
-      "code": "# m=10_000_000 bits (1.25 MB), k=7 hash functions\n# Expected false positive rate for n=1_000_000 items:\n# FPR \u2248 (1 - e^(-k*n/m))^k \u2248 0.0083 (0.83%)",
+      "code": "# m=10_000_000 bits (1.25 MB), k=7 hash functions\n# Expected false positive rate for n=1_000_000 items:\n# FPR ≈ (1 - e^(-k*n/m))^k ≈ 0.0083 (0.83%)",
       "choices": [
         "O(n) space, O(1) time, exact membership",
         "O(m) space (fixed), O(k) time per query, 0.83% false-positive rate",
-        "O(n\u00b2) space, O(log n) time",
+        "O(n²) space, O(log n) time",
         "O(1) space, O(n) time"
       ],
       "answerIndex": 1,
@@ -385,6 +385,60 @@
         "complexity",
         "space",
         "space-complexity"
+      ]
+    },
+    {
+      "id": "data-structures-advanced-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain Advanced Data Structures in your own words. What problem does it solve, what trade-off does it introduce, and when would you use it?",
+      "sampleAnswer": "Advanced Data Structures matters because Tries, segment trees, Union-Find, monotonic stacks, and heap tricks for competitive programming and system design. A strong answer names the problem it solves, the constraints it responds to, and the trade-off it creates. In practice, use it when the system or learner goal needs data, structures, tries, segment; avoid applying it mechanically when a simpler approach already satisfies the constraints.",
+      "criteria": [
+        {
+          "id": "data-structures-advanced-sa1-c1",
+          "concept": "Names the core Advanced Data Structures idea",
+          "keywords": [
+            "data",
+            "structures",
+            "tries",
+            "segment",
+            "advanced data structures"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "data-structures-advanced-sa1-c2",
+          "concept": "Explains the problem or constraint it solves",
+          "keywords": [
+            "problem",
+            "constraint",
+            "use",
+            "solve",
+            "need"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "data-structures-advanced-sa1-c3",
+          "concept": "Mentions a trade-off or practical consequence",
+          "keywords": [
+            "tradeoff",
+            "trade-off",
+            "cost",
+            "risk",
+            "complexity",
+            "performance"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Advanced Data Structures should be explained through the problem, the constraint, and the trade-off rather than as a memorized definition.",
+      "tags": [
+        "data-structures-advanced",
+        "systems",
+        "data",
+        "structures",
+        "tries"
       ]
     }
   ],
@@ -399,7 +453,7 @@
     },
     {
       "id": "dsaadv-fc2",
-      "front": "Segment Tree \u2014 query + update",
+      "front": "Segment Tree — query + update",
       "back": "Both O(log n). Build: O(n). Space: 4n array. Use for range sum/min/max with point updates. When range is exact node: return directly. When no overlap: return 0/INF. When partial: recurse both children.",
       "tags": [
         "segment-tree"
@@ -408,7 +462,7 @@
     {
       "id": "dsaadv-fc3",
       "front": "Union-Find operations",
-      "back": "find(x): returns root of x's group (with path compression). union(x,y): merge groups of x and y (by rank). Returns false if already same group (= cycle). O(\u03b1(n)) \u2248 O(1) with both optimisations.",
+      "back": "find(x): returns root of x's group (with path compression). union(x,y): merge groups of x and y (by rank). Returns false if already same group (= cycle). O(α(n)) ≈ O(1) with both optimisations.",
       "tags": [
         "union-find"
       ]
@@ -433,8 +487,8 @@
     },
     {
       "id": "dsaadv-fc6",
-      "front": "Monotonic stack \u2014 when to use",
-      "back": "Use when you need 'next/previous greater/smaller element'. Decreasing stack for next greater. Increasing stack for next smaller. O(n) total \u2014 each element pushed and popped at most once. Problems: stock span, histogram, rain water.",
+      "front": "Monotonic stack — when to use",
+      "back": "Use when you need 'next/previous greater/smaller element'. Decreasing stack for next greater. Increasing stack for next smaller. O(n) total — each element pushed and popped at most once. Problems: stock span, histogram, rain water.",
       "tags": [
         "monotonic-stack"
       ]
@@ -442,7 +496,7 @@
     {
       "id": "dsaadv-fc7",
       "front": "Union-Find cycle detection",
-      "back": "Before union(u,v): if find(u) == find(v) \u2192 cycle! They're already connected. Used in Kruskal's MST: skip edge if endpoints are in same component. Also: number of connected components = number of distinct roots.",
+      "back": "Before union(u,v): if find(u) == find(v) → cycle! They're already connected. Used in Kruskal's MST: skip edge if endpoints are in same component. Also: number of connected components = number of distinct roots.",
       "tags": [
         "union-find",
         "cycle-detection"
@@ -490,7 +544,7 @@
     "hints": [
       "Redis Sorted Set is the real-world answer: ZADD gameLeaderboard <score> <playerId>. ZREVRANK for rank. ZRANGE for range.",
       "Segment tree: build over score range [0..10^9] with coordinate compression. Each leaf = count of players at that score.",
-      "Order-statistic tree (Java TreeMap won't work natively \u2014 you'd need a custom AVL/Red-Black that tracks subtree sizes)."
+      "Order-statistic tree (Java TreeMap won't work natively — you'd need a custom AVL/Red-Black that tracks subtree sizes)."
     ]
   },
   "practice": {
@@ -498,7 +552,7 @@
     "labs": [
       {
         "id": "bloom",
-        "title": "\ud83c\udf38 Lab 1 \u00b7 Bloom filter",
+        "title": "🌸 Lab 1 · Bloom filter",
         "description": "## Goal\nGrep hash count, bit array, add/contains.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/ds-adv",
@@ -546,7 +600,7 @@
       },
       {
         "id": "cheat-sheet",
-        "title": "\ud83d\udccb Lab 2 \u00b7 Structures cheat-sheet",
+        "title": "📋 Lab 2 · Structures cheat-sheet",
         "description": "## Goal\nGrep + extend.\n\n**Commands:** `cat`, `grep`, `echo >>`",
         "setup": {
           "scratchDir": "/home/student/ds-adv",
@@ -591,6 +645,122 @@
               "matches": "roaring\\s+bitmaps"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze how Advanced Data Structures changes a real production architecture.",
+    "items": [
+      {
+        "id": "data-structures-advanced-cc1",
+        "prompt": "Compare a naive approach with a Advanced Data Structures-aware approach for a production architecture.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Naive approach",
+          "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+        },
+        "dimensions": [
+          "scalability",
+          "latency",
+          "operational complexity",
+          "failure isolation"
+        ],
+        "expectedFindings": [
+          "The Advanced Data Structures-aware approach is stronger when its constraints match the problem.",
+          "The naive approach may be simpler, but it hides risk once scale, correctness, or collaboration pressure increases.",
+          "A strong analysis should name the trade-off, not just declare one option better."
+        ],
+        "explanation": "Advanced Data Structures is an Analyze-tier topic when you compare when it helps, when it adds cost, and which constraints justify it.",
+        "tags": [
+          "data-structures-advanced",
+          "systems",
+          "data",
+          "structures",
+          "tries"
+        ],
+        "optionB": {
+          "label": "Advanced Data Structures-aware approach",
+          "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate candidate decisions that use Advanced Data Structures.",
+    "items": [
+      {
+        "id": "data-structures-advanced-sj1",
+        "prompt": "Which option is the better use of Advanced Data Structures for a realistic production architecture?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Naive option",
+            "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+          },
+          {
+            "id": "b",
+            "label": "Advanced Data Structures-aware option",
+            "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+          }
+        ],
+        "criteria": [
+          "scalability",
+          "reliability",
+          "operability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "data-structures-advanced-sj1-j1",
+            "concept": "Connects the choice to Advanced Data Structures",
+            "keywords": [
+              "data",
+              "structures",
+              "tries",
+              "segment",
+              "scale",
+              "latency",
+              "failure",
+              "observability",
+              "tradeoff"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "data-structures-advanced-sj1-j2",
+            "concept": "Explains constraint or risk reduction",
+            "keywords": [
+              "constraint",
+              "risk",
+              "scale",
+              "failure",
+              "cost",
+              "correct"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "data-structures-advanced-sj1-j3",
+            "concept": "Acknowledges trade-offs",
+            "keywords": [
+              "tradeoff",
+              "trade-off",
+              "complexity",
+              "cost",
+              "overhead"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "The better choice applies Advanced Data Structures because it reasons from constraints and trade-offs instead of relying on a toy-case implementation.",
+        "tags": [
+          "data-structures-advanced",
+          "systems",
+          "data",
+          "structures",
+          "tries"
         ]
       }
     ]

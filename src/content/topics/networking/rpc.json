@@ -7,7 +7,7 @@
   "prereqs": [
     "websockets"
   ],
-  "guide": "# RPC \u2014 Remote Procedure Call (gRPC vs REST)\n\n## What Is RPC? The Big Picture\n\nWhen function A in your code calls function B \u2014 that's a local procedure call.\nThe call is fast (nanoseconds), strongly typed, and the caller and callee share\nthe same process memory.\n\n**RPC (Remote Procedure Call)** makes calling code in ANOTHER computer (or service)\nfeel like a local function call. The network complexity is hidden from the developer.\n\n```\nLOCAL CALL:                         REMOTE CALL (RPC):\n  result = getUserById(123)           result = userService.getUserById(123)\n  |                                   |\n  | direct function call              | looks the same in code!\n  | nanoseconds                       | but actually:\n  | same process memory               |   serialize arguments\n                                      |   send over network (TCP/HTTP)\n                                      |   remote server deserializes\n                                      |   remote function executes\n                                      |   serialize result\n                                      |   send back over network\n                                      |   deserialize result\n                                      | 1-10ms (network latency)\n```\n\n**REST vs RPC mental model:**\n- REST: \"I want to GET the resource at /users/123\"\n- RPC: \"I want to CALL the function getUserById(123)\"\n\nREST is resource-oriented. RPC is action-oriented. gRPC is modern RPC.\n\n---\n\n## REST \u2014 The Dominant API Style\n\nREST (Representational State Transfer) uses HTTP methods to operate on resources\nidentified by URLs.\n\n```\nHTTP Method -> CRUD mapping:\n  GET    /users/123        -> Read user 123\n  POST   /users            -> Create new user (body contains user data)\n  PUT    /users/123        -> Replace user 123 entirely\n  PATCH  /users/123        -> Partially update user 123\n  DELETE /users/123        -> Delete user 123\n\nJSON over HTTP:\n  Request:\n    GET /users/123\n    Accept: application/json\n    Authorization: Bearer eyJhbGci...\n\n  Response:\n    HTTP/1.1 200 OK\n    Content-Type: application/json\n    {\n      \"id\": 123,\n      \"name\": \"Alice\",\n      \"email\": \"alice@example.com\",\n      \"createdAt\": \"2026-01-15T10:30:00Z\"\n    }\n\nHTTP Status Codes (must know):\n  200 OK            -> success\n  201 Created       -> resource created (after POST)\n  204 No Content    -> success, no body (after DELETE)\n  400 Bad Request   -> client sent bad data\n  401 Unauthorized  -> not authenticated\n  403 Forbidden     -> authenticated but not allowed\n  404 Not Found     -> resource doesn't exist\n  409 Conflict      -> duplicate (unique constraint violation)\n  422 Unprocessable -> validation failed\n  429 Too Many Req  -> rate limited\n  500 Internal Err  -> server bug\n  503 Unavailable   -> server overloaded / downstream down\n\nREST strengths:\n  Universal: every language, every client (browser, mobile, server) speaks HTTP\n  Human readable: JSON is inspectable, curl-able, logged clearly\n  Cacheable: GET responses cached by browsers, CDNs, proxies\n  Stateless: each request is self-contained\n  Tooling: Swagger/OpenAPI, Postman, every HTTP library ever\n\nREST weaknesses:\n  No contract enforcement (anyone can send wrong JSON shape)\n  HTTP/1.1: one request per TCP connection by default (HTTP/2 fixes this)\n  Over/under-fetching: endpoint returns too much or not enough\n  Not ideal for streaming or bidirectional communication\n```\n\n---\n\n## gRPC \u2014 Modern High-Performance RPC\n\ngRPC was developed by Google and is built on Protocol Buffers + HTTP/2.\n\n```\nHOW gRPC WORKS:\n\n1. Define service in .proto file:\n   service UserService {\n     rpc GetUser (GetUserRequest) returns (User);\n     rpc ListUsers (ListUsersRequest) returns (stream User);\n     rpc CreateUser (stream CreateUserRequest) returns (CreateUserResponse);\n     rpc Chat (stream ChatMessage) returns (stream ChatMessage);\n   }\n\n   message GetUserRequest { int64 user_id = 1; }\n   message User {\n     int64 id = 1;\n     string name = 2;\n     string email = 3;\n   }\n\n2. Run protoc compiler:\n   Generates strongly-typed client + server code in YOUR language.\n   Java, Python, Go, Node.js, C++, Kotlin, Swift, Rust, etc.\n\n3. Use generated client:\n   // Java client (generated stub)\n   UserServiceGrpc.UserServiceBlockingStub stub = ...;\n   User user = stub.getUser(GetUserRequest.newBuilder().setUserId(123).build());\n   System.out.println(user.getName()); // type-safe!\n\n4. Wire format: Protocol Buffers (binary, not JSON)\n   JSON \"id\": 123    -> 3+ bytes: 7 chars + quotes + colon + space\n   Proto field 1=123 -> 2 bytes: field tag + varint\n   ~5-10x smaller. 5-10x faster to serialize/deserialize.\n```\n\n---\n\n## gRPC vs REST Comparison\n\n```\n+------------------+---------------------------+---------------------------+\n| Feature          | gRPC                      | REST/JSON                 |\n+------------------+---------------------------+---------------------------+\n| Protocol         | HTTP/2                    | HTTP/1.1 or HTTP/2        |\n| Serialization    | Protocol Buffers (binary) | JSON (text)               |\n| Contract         | .proto file (strict)      | Optional (OpenAPI/Swagger)|\n| Code generation  | Built-in (protoc)         | Optional (openapi-gen)    |\n| Streaming        | Bidirectional streams     | HTTP/2 only               |\n| Browser support  | Limited (grpc-web needed) | Native                    |\n| Human readable   | No (binary wire format)   | Yes (JSON)                |\n| Performance      | ~5-10x faster             | Baseline                  |\n| Typed            | Strongly typed            | Weakly typed (JSON)       |\n| Use case         | Internal microservices    | Public APIs, browser      |\n+------------------+---------------------------+---------------------------+\n\nWHEN TO USE gRPC:\n  Internal microservice communication (service-to-service)\n  Performance-critical paths (thousands of calls per second)\n  Bidirectional streaming (chat, live updates, sensor data)\n  Polyglot services (generate client in each service's language)\n  Mobile clients (smaller payload = less data usage, faster on 4G)\n\nWHEN TO USE REST:\n  Public APIs that third parties and browsers must consume\n  Debugging/inspectability is important\n  Team unfamiliar with Protocol Buffers\n  Simple CRUD with no performance pressure\n  Webhooks and callbacks\n```\n\n---\n\n## Protocol Buffers Deep Dive\n\n```\n.proto file defines message structure and service:\n\nsyntax = \"proto3\";\npackage users;\n\nmessage User {\n  int64 id = 1;           // field number 1\n  string name = 2;        // field number 2\n  string email = 3;       // field number 3\n  bool active = 4;\n  repeated string tags = 5;  // repeated = array\n  UserStatus status = 6;\n}\n\nenum UserStatus {\n  ACTIVE = 0;\n  INACTIVE = 1;\n  SUSPENDED = 2;\n}\n\nmessage GetUserRequest {\n  int64 user_id = 1;\n}\n\nservice UserService {\n  rpc GetUser (GetUserRequest) returns (User);\n}\n\nWIRE FORMAT (binary, field number + type + value):\n  {id: 123, name: \"Alice\", email: \"a@b.com\"}\n  JSON:   38 bytes: {\"id\":123,\"name\":\"Alice\",\"email\":\"a@b.com\"}\n  Proto:  ~15 bytes: \b{\u0012\u0005Alice\u001a\u0007a@b.com\n\nBACKWARDS COMPATIBILITY:\n  Add new fields with new numbers: v1 clients ignore unknown fields.\n  NEVER change existing field numbers (breaks wire format).\n  NEVER remove required fields.\n  This is Proto's key advantage: schema evolution without breaking clients.\n```\n\n---\n\n## gRPC Streaming \u2014 Four Patterns\n\n```\n1. UNARY RPC (request-response, like REST):\n   client.getUser(request) -> single response\n   Use: standard queries\n\n2. SERVER STREAMING:\n   client.listUsers(request) -> stream of responses\n   Server sends multiple response messages as they become available.\n   Client reads stream until server closes.\n   Use: return large result sets without buffering, live logs\n\n3. CLIENT STREAMING:\n   client.uploadFile(stream of chunks) -> single response\n   Client sends multiple request messages before getting response.\n   Use: file upload, bulk insert\n\n4. BIDIRECTIONAL STREAMING:\n   Chat(stream of messages) -> stream of messages\n   Both client and server can send independently.\n   Use: real-time chat, collaborative editing, game state\n```\n\n---\n\n## GraphQL \u2014 Third Option for APIs\n\n```\nREST problem: over-fetching and under-fetching.\n  GET /users/123 -> returns ALL user fields even if you only need name\n  GET /users/123/orders -> separate request, N+1 for all users\n\nGraphQL solves this:\n  Client specifies EXACTLY what fields it needs in one query.\n\n  query {\n    user(id: 123) {\n      name\n      email\n      orders(last: 5) {\n        total\n        status\n      }\n    }\n  }\n\n  Returns: only name, email, last 5 orders with total and status.\n  One request. No over-fetching. No under-fetching. No N+1.\n\nGraphQL vs REST vs gRPC:\n  REST: simple CRUD, public APIs, browser-native\n  GraphQL: complex queries from frontend, mobile clients with data efficiency\n  gRPC: internal microservices, high performance, streaming\n\nNot a silver bullet: GraphQL has N+1 issues on server side (use DataLoader),\ncomplex schema management, no caching by default.\n```\n\n---\n\n## Mind Map\n\n```\nRPC / gRPC / REST\n|\n+-- REST\n|   +-- HTTP methods (GET/POST/PUT/PATCH/DELETE)\n|   +-- Resources identified by URL\n|   +-- JSON (human-readable)\n|   +-- Universal browser/client support\n|   +-- Status codes (200/404/500...)\n|\n+-- gRPC\n|   +-- Protocol Buffers (.proto IDL)\n|   +-- Binary wire format (5-10x smaller/faster)\n|   +-- HTTP/2 (multiplexing, server push)\n|   +-- Code generation (typed stubs)\n|   +-- 4 streaming modes\n|   +-- Internal microservices\n|\n+-- GraphQL\n|   +-- Client specifies exact fields needed\n|   +-- One endpoint (/graphql)\n|   +-- Solves over/under-fetching\n|   +-- Frontend-driven API\n|\n+-- WHEN TO USE\n    +-- REST: public API, browser, simplicity\n    +-- gRPC: internal services, performance, streaming\n    +-- GraphQL: complex frontend data requirements\n```\n\n---\n\n## References and Further Learning\n\n### Videos\n- **gRPC vs REST: Understanding gRPC, OpenAPI and REST** by Google:\n  https://www.youtube.com/watch?v=k5BU28dPTgY\n  - Official comparison with use case guidance.\n- **gRPC Crash Course** by Traversy Media:\n  https://www.youtube.com/watch?v=Yw4rkaTc0f8\n  - Hands-on gRPC with Node.js demo.\n\n### Articles\n- **Protocol Buffers encoding**: https://protobuf.dev/programming-guides/encoding/\n  - How binary encoding works under the hood.\n- **gRPC official docs**: https://grpc.io/docs/\n  - Language-specific quickstarts (Java, Python, Go, Node.js).\n\n### Practice\n- Build a gRPC service in Go or Python. Compare payload size with equivalent REST JSON.\n- **Buf Schema Registry**: https://buf.build \u2014 modern Proto toolchain\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Design** \u2014 RPC design: define the service contract in a schema (Protobuf, Thrift) before writing any implementation; the schema is the source of truth for both sides.\n\n**Hateoas** \u2014 HATEOAS (Hypermedia as the Engine of Application State) embeds links to related resources in REST responses so clients discover actions without hardcoded URLs.\n\n**Headers** \u2014 gRPC metadata (headers): send per-call metadata in the `Metadata` map for authentication tokens, tracing IDs, and deadline propagation.\n\n**Http2** \u2014 gRPC runs over HTTP/2, which multiplexes many streams over one TCP connection, removes head-of-line blocking, and enables server push and bidirectional streaming.\n\n**Idempotency** \u2014 Idempotent RPCs can be retried safely on failure without side effects; tag methods as idempotent in the schema to let the framework auto-retry.\n\n**Limitations** \u2014 gRPC limitations: not human-readable without a tool (use grpcurl), limited browser support (use grpc-web), and harder to debug than plain REST.\n\n**Versioning** \u2014 API versioning strategies: URL path (`/v1/`, `/v2/`), request header, or content negotiation; Protobuf's field numbering supports backward-compatible evolution.",
+  "guide": "# RPC — Remote Procedure Call (gRPC vs REST)\n\n## What Is RPC? The Big Picture\n\nWhen function A in your code calls function B — that's a local procedure call.\nThe call is fast (nanoseconds), strongly typed, and the caller and callee share\nthe same process memory.\n\n**RPC (Remote Procedure Call)** makes calling code in ANOTHER computer (or service)\nfeel like a local function call. The network complexity is hidden from the developer.\n\n```\nLOCAL CALL:                         REMOTE CALL (RPC):\n  result = getUserById(123)           result = userService.getUserById(123)\n  |                                   |\n  | direct function call              | looks the same in code!\n  | nanoseconds                       | but actually:\n  | same process memory               |   serialize arguments\n                                      |   send over network (TCP/HTTP)\n                                      |   remote server deserializes\n                                      |   remote function executes\n                                      |   serialize result\n                                      |   send back over network\n                                      |   deserialize result\n                                      | 1-10ms (network latency)\n```\n\n**REST vs RPC mental model:**\n- REST: \"I want to GET the resource at /users/123\"\n- RPC: \"I want to CALL the function getUserById(123)\"\n\nREST is resource-oriented. RPC is action-oriented. gRPC is modern RPC.\n\n---\n\n## REST — The Dominant API Style\n\nREST (Representational State Transfer) uses HTTP methods to operate on resources\nidentified by URLs.\n\n```\nHTTP Method -> CRUD mapping:\n  GET    /users/123        -> Read user 123\n  POST   /users            -> Create new user (body contains user data)\n  PUT    /users/123        -> Replace user 123 entirely\n  PATCH  /users/123        -> Partially update user 123\n  DELETE /users/123        -> Delete user 123\n\nJSON over HTTP:\n  Request:\n    GET /users/123\n    Accept: application/json\n    Authorization: Bearer eyJhbGci...\n\n  Response:\n    HTTP/1.1 200 OK\n    Content-Type: application/json\n    {\n      \"id\": 123,\n      \"name\": \"Alice\",\n      \"email\": \"alice@example.com\",\n      \"createdAt\": \"2026-01-15T10:30:00Z\"\n    }\n\nHTTP Status Codes (must know):\n  200 OK            -> success\n  201 Created       -> resource created (after POST)\n  204 No Content    -> success, no body (after DELETE)\n  400 Bad Request   -> client sent bad data\n  401 Unauthorized  -> not authenticated\n  403 Forbidden     -> authenticated but not allowed\n  404 Not Found     -> resource doesn't exist\n  409 Conflict      -> duplicate (unique constraint violation)\n  422 Unprocessable -> validation failed\n  429 Too Many Req  -> rate limited\n  500 Internal Err  -> server bug\n  503 Unavailable   -> server overloaded / downstream down\n\nREST strengths:\n  Universal: every language, every client (browser, mobile, server) speaks HTTP\n  Human readable: JSON is inspectable, curl-able, logged clearly\n  Cacheable: GET responses cached by browsers, CDNs, proxies\n  Stateless: each request is self-contained\n  Tooling: Swagger/OpenAPI, Postman, every HTTP library ever\n\nREST weaknesses:\n  No contract enforcement (anyone can send wrong JSON shape)\n  HTTP/1.1: one request per TCP connection by default (HTTP/2 fixes this)\n  Over/under-fetching: endpoint returns too much or not enough\n  Not ideal for streaming or bidirectional communication\n```\n\n---\n\n## gRPC — Modern High-Performance RPC\n\ngRPC was developed by Google and is built on Protocol Buffers + HTTP/2.\n\n```\nHOW gRPC WORKS:\n\n1. Define service in .proto file:\n   service UserService {\n     rpc GetUser (GetUserRequest) returns (User);\n     rpc ListUsers (ListUsersRequest) returns (stream User);\n     rpc CreateUser (stream CreateUserRequest) returns (CreateUserResponse);\n     rpc Chat (stream ChatMessage) returns (stream ChatMessage);\n   }\n\n   message GetUserRequest { int64 user_id = 1; }\n   message User {\n     int64 id = 1;\n     string name = 2;\n     string email = 3;\n   }\n\n2. Run protoc compiler:\n   Generates strongly-typed client + server code in YOUR language.\n   Java, Python, Go, Node.js, C++, Kotlin, Swift, Rust, etc.\n\n3. Use generated client:\n   // Java client (generated stub)\n   UserServiceGrpc.UserServiceBlockingStub stub = ...;\n   User user = stub.getUser(GetUserRequest.newBuilder().setUserId(123).build());\n   System.out.println(user.getName()); // type-safe!\n\n4. Wire format: Protocol Buffers (binary, not JSON)\n   JSON \"id\": 123    -> 3+ bytes: 7 chars + quotes + colon + space\n   Proto field 1=123 -> 2 bytes: field tag + varint\n   ~5-10x smaller. 5-10x faster to serialize/deserialize.\n```\n\n---\n\n## gRPC vs REST Comparison\n\n```\n+------------------+---------------------------+---------------------------+\n| Feature          | gRPC                      | REST/JSON                 |\n+------------------+---------------------------+---------------------------+\n| Protocol         | HTTP/2                    | HTTP/1.1 or HTTP/2        |\n| Serialization    | Protocol Buffers (binary) | JSON (text)               |\n| Contract         | .proto file (strict)      | Optional (OpenAPI/Swagger)|\n| Code generation  | Built-in (protoc)         | Optional (openapi-gen)    |\n| Streaming        | Bidirectional streams     | HTTP/2 only               |\n| Browser support  | Limited (grpc-web needed) | Native                    |\n| Human readable   | No (binary wire format)   | Yes (JSON)                |\n| Performance      | ~5-10x faster             | Baseline                  |\n| Typed            | Strongly typed            | Weakly typed (JSON)       |\n| Use case         | Internal microservices    | Public APIs, browser      |\n+------------------+---------------------------+---------------------------+\n\nWHEN TO USE gRPC:\n  Internal microservice communication (service-to-service)\n  Performance-critical paths (thousands of calls per second)\n  Bidirectional streaming (chat, live updates, sensor data)\n  Polyglot services (generate client in each service's language)\n  Mobile clients (smaller payload = less data usage, faster on 4G)\n\nWHEN TO USE REST:\n  Public APIs that third parties and browsers must consume\n  Debugging/inspectability is important\n  Team unfamiliar with Protocol Buffers\n  Simple CRUD with no performance pressure\n  Webhooks and callbacks\n```\n\n---\n\n## Protocol Buffers Deep Dive\n\n```\n.proto file defines message structure and service:\n\nsyntax = \"proto3\";\npackage users;\n\nmessage User {\n  int64 id = 1;           // field number 1\n  string name = 2;        // field number 2\n  string email = 3;       // field number 3\n  bool active = 4;\n  repeated string tags = 5;  // repeated = array\n  UserStatus status = 6;\n}\n\nenum UserStatus {\n  ACTIVE = 0;\n  INACTIVE = 1;\n  SUSPENDED = 2;\n}\n\nmessage GetUserRequest {\n  int64 user_id = 1;\n}\n\nservice UserService {\n  rpc GetUser (GetUserRequest) returns (User);\n}\n\nWIRE FORMAT (binary, field number + type + value):\n  {id: 123, name: \"Alice\", email: \"a@b.com\"}\n  JSON:   38 bytes: {\"id\":123,\"name\":\"Alice\",\"email\":\"a@b.com\"}\n  Proto:  ~15 bytes: \b{\u0012\u0005Alice\u001a\u0007a@b.com\n\nBACKWARDS COMPATIBILITY:\n  Add new fields with new numbers: v1 clients ignore unknown fields.\n  NEVER change existing field numbers (breaks wire format).\n  NEVER remove required fields.\n  This is Proto's key advantage: schema evolution without breaking clients.\n```\n\n---\n\n## gRPC Streaming — Four Patterns\n\n```\n1. UNARY RPC (request-response, like REST):\n   client.getUser(request) -> single response\n   Use: standard queries\n\n2. SERVER STREAMING:\n   client.listUsers(request) -> stream of responses\n   Server sends multiple response messages as they become available.\n   Client reads stream until server closes.\n   Use: return large result sets without buffering, live logs\n\n3. CLIENT STREAMING:\n   client.uploadFile(stream of chunks) -> single response\n   Client sends multiple request messages before getting response.\n   Use: file upload, bulk insert\n\n4. BIDIRECTIONAL STREAMING:\n   Chat(stream of messages) -> stream of messages\n   Both client and server can send independently.\n   Use: real-time chat, collaborative editing, game state\n```\n\n---\n\n## GraphQL — Third Option for APIs\n\n```\nREST problem: over-fetching and under-fetching.\n  GET /users/123 -> returns ALL user fields even if you only need name\n  GET /users/123/orders -> separate request, N+1 for all users\n\nGraphQL solves this:\n  Client specifies EXACTLY what fields it needs in one query.\n\n  query {\n    user(id: 123) {\n      name\n      email\n      orders(last: 5) {\n        total\n        status\n      }\n    }\n  }\n\n  Returns: only name, email, last 5 orders with total and status.\n  One request. No over-fetching. No under-fetching. No N+1.\n\nGraphQL vs REST vs gRPC:\n  REST: simple CRUD, public APIs, browser-native\n  GraphQL: complex queries from frontend, mobile clients with data efficiency\n  gRPC: internal microservices, high performance, streaming\n\nNot a silver bullet: GraphQL has N+1 issues on server side (use DataLoader),\ncomplex schema management, no caching by default.\n```\n\n---\n\n## Mind Map\n\n```\nRPC / gRPC / REST\n|\n+-- REST\n|   +-- HTTP methods (GET/POST/PUT/PATCH/DELETE)\n|   +-- Resources identified by URL\n|   +-- JSON (human-readable)\n|   +-- Universal browser/client support\n|   +-- Status codes (200/404/500...)\n|\n+-- gRPC\n|   +-- Protocol Buffers (.proto IDL)\n|   +-- Binary wire format (5-10x smaller/faster)\n|   +-- HTTP/2 (multiplexing, server push)\n|   +-- Code generation (typed stubs)\n|   +-- 4 streaming modes\n|   +-- Internal microservices\n|\n+-- GraphQL\n|   +-- Client specifies exact fields needed\n|   +-- One endpoint (/graphql)\n|   +-- Solves over/under-fetching\n|   +-- Frontend-driven API\n|\n+-- WHEN TO USE\n    +-- REST: public API, browser, simplicity\n    +-- gRPC: internal services, performance, streaming\n    +-- GraphQL: complex frontend data requirements\n```\n\n---\n\n## References and Further Learning\n\n### Videos\n- **gRPC vs REST: Understanding gRPC, OpenAPI and REST** by Google:\n  https://www.youtube.com/watch?v=k5BU28dPTgY\n  - Official comparison with use case guidance.\n- **gRPC Crash Course** by Traversy Media:\n  https://www.youtube.com/watch?v=Yw4rkaTc0f8\n  - Hands-on gRPC with Node.js demo.\n\n### Articles\n- **Protocol Buffers encoding**: https://protobuf.dev/programming-guides/encoding/\n  - How binary encoding works under the hood.\n- **gRPC official docs**: https://grpc.io/docs/\n  - Language-specific quickstarts (Java, Python, Go, Node.js).\n\n### Practice\n- Build a gRPC service in Go or Python. Compare payload size with equivalent REST JSON.\n- **Buf Schema Registry**: https://buf.build — modern Proto toolchain\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Design** — RPC design: define the service contract in a schema (Protobuf, Thrift) before writing any implementation; the schema is the source of truth for both sides.\n\n**Hateoas** — HATEOAS (Hypermedia as the Engine of Application State) embeds links to related resources in REST responses so clients discover actions without hardcoded URLs.\n\n**Headers** — gRPC metadata (headers): send per-call metadata in the `Metadata` map for authentication tokens, tracing IDs, and deadline propagation.\n\n**Http2** — gRPC runs over HTTP/2, which multiplexes many streams over one TCP connection, removes head-of-line blocking, and enables server push and bidirectional streaming.\n\n**Idempotency** — Idempotent RPCs can be retried safely on failure without side effects; tag methods as idempotent in the schema to let the framework auto-retry.\n\n**Limitations** — gRPC limitations: not human-readable without a tool (use grpcurl), limited browser support (use grpc-web), and harder to debug than plain REST.\n\n**Versioning** — API versioning strategies: URL path (`/v1/`, `/v2/`), request header, or content negotiation; Protobuf's field numbering supports backward-compatible evolution.",
   "questions": [
     {
       "id": "rpc-q1",
@@ -15,12 +15,12 @@
       "prompt": "Main performance advantage of gRPC over REST/JSON?",
       "choices": [
         "gRPC uses UDP",
-        "Protobuf binary serialization is ~10x smaller than JSON + HTTP/2 multiplexing eliminates head-of-line blocking \u2014 significantly faster for internal service communication",
+        "Protobuf binary serialization is ~10x smaller than JSON + HTTP/2 multiplexing eliminates head-of-line blocking — significantly faster for internal service communication",
         "gRPC has no overhead",
         "gRPC compresses JSON"
       ],
       "answerIndex": 1,
-      "explanation": "Two advantages: (1) Protobuf binary is far smaller than JSON text (no field names, binary encoding). (2) HTTP/2 allows request multiplexing \u2014 multiple concurrent RPC calls on a single connection without blocking.",
+      "explanation": "Two advantages: (1) Protobuf binary is far smaller than JSON text (no field names, binary encoding). (2) HTTP/2 allows request multiplexing — multiple concurrent RPC calls on a single connection without blocking.",
       "tags": [
         "gRPC",
         "protobuf",
@@ -33,7 +33,7 @@
       "prompt": "When should you prefer REST over gRPC?",
       "choices": [
         "Always prefer REST",
-        "For public APIs or browser clients \u2014 gRPC doesn't work natively in browsers (needs proxy), harder to explore (no curl/postman natively), and JSON is more human-readable for public consumption",
+        "For public APIs or browser clients — gRPC doesn't work natively in browsers (needs proxy), harder to explore (no curl/postman natively), and JSON is more human-readable for public consumption",
         "gRPC is deprecated",
         "REST has better streaming"
       ],
@@ -51,7 +51,7 @@
       "prompt": "In protobuf, what rule is critical for backward compatibility?",
       "choices": [
         "Field names must be unique",
-        "Field numbers must never be reused or removed \u2014 they identify fields in the binary format. Add new fields with new numbers; never recycle an old number",
+        "Field numbers must never be reused or removed — they identify fields in the binary format. Add new fields with new numbers; never recycle an old number",
         "Always use proto2",
         "Messages can't be nested"
       ],
@@ -69,12 +69,12 @@
       "prompt": "What is the core idea behind gRPC?",
       "choices": [
         "A REST API specification",
-        "Define services in .proto files, use Protocol Buffers for binary serialization over HTTP/2 \u2014 generates strongly-typed client/server code in any language",
+        "Define services in .proto files, use Protocol Buffers for binary serialization over HTTP/2 — generates strongly-typed client/server code in any language",
         "A JSON API standard",
         "An HTTP/1.1 optimization"
       ],
       "answerIndex": 1,
-      "explanation": "gRPC: 1) Write .proto IDL (interface definition). 2) Run protoc to generate typed stubs for your language. 3) Use generated client \u2014 looks like local function calls. Wire: binary Protocol Buffers over HTTP/2. 5-10x faster/smaller than JSON/REST.",
+      "explanation": "gRPC: 1) Write .proto IDL (interface definition). 2) Run protoc to generate typed stubs for your language. 3) Use generated client — looks like local function calls. Wire: binary Protocol Buffers over HTTP/2. 5-10x faster/smaller than JSON/REST.",
       "tags": [
         "grpc",
         "protocol-buffers"
@@ -87,7 +87,7 @@
       "choices": [
         "XML",
         "YAML",
-        "Protocol Buffers \u2014 binary encoding with field numbers instead of field names. ~5-10x smaller payload, ~10x faster to serialize/deserialize vs JSON text parsing.",
+        "Protocol Buffers — binary encoding with field numbers instead of field names. ~5-10x smaller payload, ~10x faster to serialize/deserialize vs JSON text parsing.",
         "MessagePack"
       ],
       "answerIndex": 2,
@@ -105,11 +105,11 @@
       "choices": [
         "HTTP/1.0",
         "HTTP/1.1",
-        "HTTP/2 \u2014 provides multiplexing (multiple concurrent streams on one TCP connection), header compression, server push, used for all 4 gRPC streaming modes",
+        "HTTP/2 — provides multiplexing (multiple concurrent streams on one TCP connection), header compression, server push, used for all 4 gRPC streaming modes",
         "HTTP/3 (QUIC)"
       ],
       "answerIndex": 2,
-      "explanation": "HTTP/2: single TCP connection, multiple streams. gRPC bidirectional streaming needs both sides to send anytime on same connection \u2014 impossible with HTTP/1.1's request-response model. HTTP/2 also: header compression (HPACK), binary protocol = less overhead.",
+      "explanation": "HTTP/2: single TCP connection, multiple streams. gRPC bidirectional streaming needs both sides to send anytime on same connection — impossible with HTTP/1.1's request-response model. HTTP/2 also: header compression (HPACK), binary protocol = less overhead.",
       "tags": [
         "grpc",
         "http2"
@@ -156,7 +156,7 @@
       "prompt": "What is backward compatibility in Protocol Buffers?",
       "choices": [
         "New proto versions break old clients always",
-        "Add new fields with new field numbers \u2014 old clients ignore unknown fields (forward compatible). Never change existing field numbers or remove required fields.",
+        "Add new fields with new field numbers — old clients ignore unknown fields (forward compatible). Never change existing field numbers or remove required fields.",
         "Backward compat requires versioning",
         "Proto is not backward compatible"
       ],
@@ -175,7 +175,7 @@
       "choices": [
         "401 Unauthorized",
         "404 Not Found",
-        "403 Forbidden \u2014 user is authenticated (401 would mean not authenticated) but lacks permission for this specific resource",
+        "403 Forbidden — user is authenticated (401 would mean not authenticated) but lacks permission for this specific resource",
         "400 Bad Request"
       ],
       "answerIndex": 2,
@@ -192,7 +192,7 @@
       "prompt": "What problem does GraphQL solve that REST doesn't?",
       "choices": [
         "GraphQL is faster than REST",
-        "Over-fetching (getting too many fields) and under-fetching (needing multiple requests for related data) \u2014 GraphQL lets client specify exactly what fields it needs in one request",
+        "Over-fetching (getting too many fields) and under-fetching (needing multiple requests for related data) — GraphQL lets client specify exactly what fields it needs in one request",
         "GraphQL supports binary encoding",
         "GraphQL has better authentication"
       ],
@@ -265,7 +265,7 @@
       "prompt": "What is a .proto file in gRPC?",
       "choices": [
         "A protocol configuration file",
-        "Interface Definition Language (IDL) file specifying messages (data types) and services (RPC methods) \u2014 compiled by protoc to generate typed client/server code",
+        "Interface Definition Language (IDL) file specifying messages (data types) and services (RPC methods) — compiled by protoc to generate typed client/server code",
         "A deployment configuration",
         "A gRPC test file"
       ],
@@ -293,7 +293,7 @@
         1,
         3
       ],
-      "explanation": "Define contract in .proto \u2192 generate stubs \u2192 implement + run server \u2192 client calls stub method.",
+      "explanation": "Define contract in .proto → generate stubs → implement + run server → client calls stub method.",
       "tags": [
         "design"
       ]
@@ -326,7 +326,7 @@
       "right": [
         "Both sides stream simultaneously (chat, gaming)",
         "Client sends one request, receives stream of responses",
-        "Single request \u2192 single response",
+        "Single request → single response",
         "Client streams requests, server replies once (e.g. file upload)"
       ],
       "pairs": [
@@ -387,10 +387,62 @@
         "One client-streaming and one unary method"
       ],
       "answerIndex": 1,
-      "explanation": "PlaceOrder returns a single OrderResponse (unary). TrackOrder returns `stream TrackUpdate` \u2014 a server-side stream of updates. Two different patterns in the same service.",
+      "explanation": "PlaceOrder returns a single OrderResponse (unary). TrackOrder returns `stream TrackUpdate` — a server-side stream of updates. Two different patterns in the same service.",
       "tags": [
         "design",
         "http2"
+      ]
+    },
+    {
+      "id": "rpc-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the fundamental difference between RPC and REST as API paradigms?",
+      "sampleAnswer": "RPC (Remote Procedure Call) thinks in terms of actions: the client calls a named function on the server (e.g., createUser()). REST thinks in terms of resources: the client acts on nouns using HTTP verbs (POST /users). RPC APIs can be more efficient (gRPC uses binary protobuf) and allow arbitrary operations, but break HTTP caching and require tighter coupling. REST uses standard HTTP semantics, is cacheable by default, and is easy to explore with tools like curl.",
+      "criteria": [
+        {
+          "id": "rpc-sa1-c1",
+          "concept": "RPC: action-oriented, call named functions (createUser, deleteOrder)",
+          "keywords": [
+            "RPC",
+            "action",
+            "function",
+            "procedure",
+            "named"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "rpc-sa1-c2",
+          "concept": "REST: resource-oriented, nouns + HTTP verbs (POST /users, DELETE /orders/1)",
+          "keywords": [
+            "REST",
+            "resource",
+            "noun",
+            "HTTP verbs",
+            "GET",
+            "POST"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "rpc-sa1-c3",
+          "concept": "REST is cacheable; gRPC is binary-efficient; they suit different use cases",
+          "keywords": [
+            "cacheable",
+            "binary",
+            "protobuf",
+            "gRPC",
+            "tradeoff"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "RPC = verb-oriented; REST = noun-oriented. gRPC is the high-performance modern RPC.",
+      "tags": [
+        "rpc",
+        "REST",
+        "API"
       ]
     }
   ],
@@ -406,7 +458,7 @@
     {
       "id": "rpc-fc2",
       "front": "gRPC streaming types",
-      "back": "Unary: 1 req \u2192 1 resp. Server streaming: 1 req \u2192 stream of responses. Client streaming: stream \u2192 1 resp. Bidirectional: stream \u2192 stream. Defined in .proto with stream keyword.",
+      "back": "Unary: 1 req → 1 resp. Server streaming: 1 req → stream of responses. Client streaming: stream → 1 resp. Bidirectional: stream → stream. Defined in .proto with stream keyword.",
       "tags": [
         "gRPC",
         "streaming"
@@ -508,7 +560,7 @@
     "labs": [
       {
         "id": "inspect-proto",
-        "title": "\ud83d\udcde Lab 1 \u00b7 Inspect the gRPC proto",
+        "title": "📞 Lab 1 · Inspect the gRPC proto",
         "description": "## Goal\nGrep services, RPC methods, message types.\n\n**Commands:** `cat`, `grep`, `grep -c`",
         "setup": {
           "scratchDir": "/home/student/rpc-lab",
@@ -557,6 +609,114 @@
             "prompt": "Find the `grpc.insecure_channel` call in `client.py`.",
             "expectCommand": "grep\\s+.*insecure_channel.*client\\.py"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare gRPC vs REST.",
+    "items": [
+      {
+        "id": "rpc-cc1",
+        "prompt": "Compare gRPC and REST for a microservices internal API.",
+        "mode": "compare",
+        "optionA": {
+          "label": "REST (JSON over HTTP)",
+          "content": "GET /users/123\nPOST /orders {\"userId\":123, \"items\":[...]}\n# Human-readable JSON\n# HTTP/1.1 compatible\n# Easy to test with curl/Postman\n# No code generation required\n# Slightly larger payload (JSON vs protobuf)"
+        },
+        "dimensions": [
+          "payload size",
+          "streaming support",
+          "developer ergonomics"
+        ],
+        "expectedFindings": [
+          "gRPC protobuf payloads are 2-10x smaller than JSON — less bandwidth and CPU",
+          "gRPC supports bidirectional streaming natively via HTTP/2",
+          "REST is easier to debug (curl, browser) and doesn't need code generation",
+          "gRPC is preferred for internal microservices; REST for public APIs"
+        ],
+        "explanation": "gRPC for internal high-throughput microservices; REST for public APIs needing broad client support.",
+        "tags": [
+          "rpc",
+          "gRPC",
+          "REST",
+          "microservices"
+        ],
+        "optionB": {
+          "label": "gRPC (protobuf over HTTP/2)",
+          "content": "// users.proto\nservice UserService {\n  rpc GetUser(UserRequest) returns (UserResponse);\n}\n// Generated clients in any language\n// Binary protobuf: 2-10x smaller payload\n// HTTP/2: multiplexed, bidirectional streaming\n// Strict schema via .proto files\n// Harder to debug (binary format)"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate gRPC vs GraphQL for microservices.",
+    "items": [
+      {
+        "id": "rpc-sj1",
+        "prompt": "Internal microservices need efficient inter-service communication. Evaluate gRPC vs GraphQL.",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "GraphQL",
+            "content": "# Query language over HTTP\nquery { user(id:123) { name orders { total } } }\n# Flexible — client specifies exact fields needed\n# N+1 query problem (requires DataLoader)\n# HTTP/1.1 — no streaming\n# Designed for client-server, not service-to-service"
+          },
+          {
+            "id": "b",
+            "label": "gRPC",
+            "content": "// Strongly typed proto contracts\n// Binary HTTP/2 — low latency, small payload\n// Bidirectional streaming\n// Generated clients in all languages\n// Designed for microservice communication\n// Fast: 5-10x faster than REST for equivalent calls"
+          }
+        ],
+        "criteria": [
+          "latency",
+          "streaming",
+          "use-case fit for service-to-service"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "rpc-sj1-j1",
+            "concept": "gRPC is designed for service-to-service communication — binary, typed, streaming",
+            "keywords": [
+              "gRPC",
+              "service-to-service",
+              "binary",
+              "streaming",
+              "designed"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "rpc-sj1-j2",
+            "concept": "GraphQL is designed for frontend-to-backend flexible queries",
+            "keywords": [
+              "GraphQL",
+              "frontend",
+              "flexible",
+              "query",
+              "not service-to-service"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "rpc-sj1-j3",
+            "concept": "gRPC's HTTP/2 provides multiplexing and bidirectional streaming for microservices",
+            "keywords": [
+              "HTTP/2",
+              "multiplexing",
+              "bidirectional",
+              "microservices"
+            ],
+            "weight": 15
+          }
+        ],
+        "explanation": "gRPC is the standard for internal microservice communication; GraphQL is for flexible client queries.",
+        "tags": [
+          "rpc",
+          "gRPC",
+          "GraphQL",
+          "microservices"
         ]
       }
     ]

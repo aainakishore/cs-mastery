@@ -8,7 +8,7 @@
     "angular-services-di",
     "angular-routing"
   ],
-  "guide": "# Angular Standalone Components\n\nStandalone (stable Angular 15): each component declares its own imports \u2014 no NgModule required. Think of NgModule as a *shared locker room* where everyone declared their gear. Standalone is like each player *carrying their own gear* \u2014 self-contained, tree-shakeable, and easier to reason about.\n\n```\nNgModule era                        Standalone era\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500   \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n@NgModule({                         @Component({\n  declarations: [A, B, C],            standalone: true,\n  imports: [CommonModule,             imports: [\n            RouterModule,               NgIf, NgFor,   \u2190 tree-shakeable\n            SharedModule],              RouterLink,\n  exports: [A]                         UserCardComp   \u2190 another standalone\n})                                    ]\n// 'A' must know SharedModule exists  // 'A' knows exactly what it uses\n```\n\n## Standalone Component\n```typescript\n@Component({\n  selector: 'app-dashboard',\n  standalone: true,\n  imports: [\n    NgIf, NgFor, AsyncPipe,     // granular \u2014 tree-shakeable\n    RouterLink, RouterOutlet,\n    UserCardComponent,           // other standalone components\n  ],\n  template: `...`\n})\nexport class DashboardComponent {}\n```\n\n## Bootstrapping\n```typescript\nbootstrapApplication(AppComponent, {\n  providers: [\n    provideRouter(routes, withPreloading(PreloadAllModules)),\n    provideHttpClient(withInterceptors([authInterceptor])),\n    provideAnimations(),\n  ]\n});\n// AppComponent must be standalone: true\n```\n\n## Functional Interceptor\n```typescript\nexport const authInterceptor: HttpInterceptorFn = (req, next) => {\n  const token = inject(AuthService).getToken();\n  return next(req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }));\n};\n```\n\n## Lazy Loading\n```typescript\n{ path: 'settings', loadComponent: () =>\n    import('./settings.component').then(m => m.SettingsComponent) }\n{ path: 'admin',    loadChildren: () =>\n    import('./admin/admin.routes').then(m => m.adminRoutes) }\n```\n\n## Tree-Shaking\nImport `NgIf`, `NgFor` individually instead of `CommonModule` to tree-shake unused utilities.\nAngular 17+ `@if`/`@for` need no import at all.\n\n```\nCommonModule (old)                  Standalone individual imports\n  NgIf \u2713 included                   NgIf  \u2190 included\n  NgFor \u2713 included                  (NgFor not referenced = excluded)\n  NgSwitch \u2190 unused, still bundled  AsyncPipe \u2190 included\n  AsyncPipe \u2713 included              Bundle: smaller\n  DatePipe \u2190 unused, still bundled\n  Bundle: larger\n```\n\n## Migration Strategy\n```\n1. Leaf components first (no children to update)\n2. Make pipes/directives standalone\n3. Update parent imports[] to reference components directly\n4. Convert SharedModule to barrel of standalone items\n5. Delete NgModules once no longer referenced\n6. Update bootstrap to bootstrapApplication\n```\n\n## Common Pitfalls\n- `RouterOutlet` must be in imports for `<router-outlet>`.\n- Non-standalone pipe/directive: wrap in a module, import that module.\n- `provideHttpClient()` required in bootstrapApplication \u2014 not automatic.\n- Tests: `imports: [MyStandaloneComponent]` not declarations.\n- `providedIn: root` services become true singletons \u2014 no longer module-scoped with lazy loading.\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Routing** \u2014 Standalone routing uses `provideRouter(routes)` in `bootstrapApplication`; lazy routes use `loadComponent` to import standalone components on demand.\n\n**Testing** \u2014 Standalone components are easier to unit-test because `TestBed.configureTestingModule` only imports the exact dependencies listed in `imports`.\n\n---\n\n## Standalone Architecture Deep Dive\n\nStandalone components eliminate `NgModule` entirely. Everything is imported explicitly at the component level.\n\n```typescript\n// standalone component\n@Component({\n  standalone: true,\n  selector: 'app-profile',\n  imports: [\n    CommonModule,          // *ngIf, *ngFor\n    RouterModule,          // routerLink\n    ReactiveFormsModule,   // formGroup\n    AvatarComponent,       // another standalone component\n  ],\n  template: `...`\n})\nexport class ProfileComponent { }\n```\n\n## Bootstrapping a Standalone App\n\n```typescript\n// main.ts \u2014 no AppModule\nbootstrapApplication(AppComponent, {\n  providers: [\n    provideRouter(routes, withPreloading(PreloadAllModules)),\n    provideHttpClient(withInterceptors([authInterceptor])),\n    provideAnimations(),\n    { provide: ErrorHandler, useClass: GlobalErrorHandler }\n  ]\n});\n```\n\n## Migrating from NgModule to Standalone\n\nAngular provides a schematic:\n```bash\nng generate @angular/core:standalone\n```\nIt converts all components in a module to standalone, removes the module, and updates all imports automatically.\n\n## Lazy Loading with Standalone Routes\n\n```typescript\nexport const FEATURE_ROUTES: Routes = [\n  {\n    path: '',\n    component: FeatureShellComponent,\n    children: [\n      { path: 'list', loadComponent: () => import('./list.component').then(m => m.ListComponent) },\n      { path: ':id', loadComponent: () => import('./detail.component').then(m => m.DetailComponent) }\n    ]\n  }\n];\n```\n\n**Benefit:** each route's component is code-split automatically \u2014 the browser only downloads it when the user navigates there.\n\n## Testing Standalone Components\n\n```typescript\nTestBed.configureTestingModule({\n  imports: [ProfileComponent],  // import the component itself, not a module\n  providers: [\n    { provide: UserService, useValue: mockUserService }\n  ]\n});\n```\n\nStandalone components are simpler to test because only their declared `imports` are in scope \u2014 no module-wide transitive imports.\n\n",
+  "guide": "# Angular Standalone Components\n\nStandalone (stable Angular 15): each component declares its own imports — no NgModule required. Think of NgModule as a *shared locker room* where everyone declared their gear. Standalone is like each player *carrying their own gear* — self-contained, tree-shakeable, and easier to reason about.\n\n```\nNgModule era                        Standalone era\n─────────────────────────────────   ─────────────────────────────────\n@NgModule({                         @Component({\n  declarations: [A, B, C],            standalone: true,\n  imports: [CommonModule,             imports: [\n            RouterModule,               NgIf, NgFor,   ← tree-shakeable\n            SharedModule],              RouterLink,\n  exports: [A]                         UserCardComp   ← another standalone\n})                                    ]\n// 'A' must know SharedModule exists  // 'A' knows exactly what it uses\n```\n\n## Standalone Component\n```typescript\n@Component({\n  selector: 'app-dashboard',\n  standalone: true,\n  imports: [\n    NgIf, NgFor, AsyncPipe,     // granular — tree-shakeable\n    RouterLink, RouterOutlet,\n    UserCardComponent,           // other standalone components\n  ],\n  template: `...`\n})\nexport class DashboardComponent {}\n```\n\n## Bootstrapping\n```typescript\nbootstrapApplication(AppComponent, {\n  providers: [\n    provideRouter(routes, withPreloading(PreloadAllModules)),\n    provideHttpClient(withInterceptors([authInterceptor])),\n    provideAnimations(),\n  ]\n});\n// AppComponent must be standalone: true\n```\n\n## Functional Interceptor\n```typescript\nexport const authInterceptor: HttpInterceptorFn = (req, next) => {\n  const token = inject(AuthService).getToken();\n  return next(req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }));\n};\n```\n\n## Lazy Loading\n```typescript\n{ path: 'settings', loadComponent: () =>\n    import('./settings.component').then(m => m.SettingsComponent) }\n{ path: 'admin',    loadChildren: () =>\n    import('./admin/admin.routes').then(m => m.adminRoutes) }\n```\n\n## Tree-Shaking\nImport `NgIf`, `NgFor` individually instead of `CommonModule` to tree-shake unused utilities.\nAngular 17+ `@if`/`@for` need no import at all.\n\n```\nCommonModule (old)                  Standalone individual imports\n  NgIf ✓ included                   NgIf  ← included\n  NgFor ✓ included                  (NgFor not referenced = excluded)\n  NgSwitch ← unused, still bundled  AsyncPipe ← included\n  AsyncPipe ✓ included              Bundle: smaller\n  DatePipe ← unused, still bundled\n  Bundle: larger\n```\n\n## Migration Strategy\n```\n1. Leaf components first (no children to update)\n2. Make pipes/directives standalone\n3. Update parent imports[] to reference components directly\n4. Convert SharedModule to barrel of standalone items\n5. Delete NgModules once no longer referenced\n6. Update bootstrap to bootstrapApplication\n```\n\n## Common Pitfalls\n- `RouterOutlet` must be in imports for `<router-outlet>`.\n- Non-standalone pipe/directive: wrap in a module, import that module.\n- `provideHttpClient()` required in bootstrapApplication — not automatic.\n- Tests: `imports: [MyStandaloneComponent]` not declarations.\n- `providedIn: root` services become true singletons — no longer module-scoped with lazy loading.\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Routing** — Standalone routing uses `provideRouter(routes)` in `bootstrapApplication`; lazy routes use `loadComponent` to import standalone components on demand.\n\n**Testing** — Standalone components are easier to unit-test because `TestBed.configureTestingModule` only imports the exact dependencies listed in `imports`.\n\n---\n\n## Standalone Architecture Deep Dive\n\nStandalone components eliminate `NgModule` entirely. Everything is imported explicitly at the component level.\n\n```typescript\n// standalone component\n@Component({\n  standalone: true,\n  selector: 'app-profile',\n  imports: [\n    CommonModule,          // *ngIf, *ngFor\n    RouterModule,          // routerLink\n    ReactiveFormsModule,   // formGroup\n    AvatarComponent,       // another standalone component\n  ],\n  template: `...`\n})\nexport class ProfileComponent { }\n```\n\n## Bootstrapping a Standalone App\n\n```typescript\n// main.ts — no AppModule\nbootstrapApplication(AppComponent, {\n  providers: [\n    provideRouter(routes, withPreloading(PreloadAllModules)),\n    provideHttpClient(withInterceptors([authInterceptor])),\n    provideAnimations(),\n    { provide: ErrorHandler, useClass: GlobalErrorHandler }\n  ]\n});\n```\n\n## Migrating from NgModule to Standalone\n\nAngular provides a schematic:\n```bash\nng generate @angular/core:standalone\n```\nIt converts all components in a module to standalone, removes the module, and updates all imports automatically.\n\n## Lazy Loading with Standalone Routes\n\n```typescript\nexport const FEATURE_ROUTES: Routes = [\n  {\n    path: '',\n    component: FeatureShellComponent,\n    children: [\n      { path: 'list', loadComponent: () => import('./list.component').then(m => m.ListComponent) },\n      { path: ':id', loadComponent: () => import('./detail.component').then(m => m.DetailComponent) }\n    ]\n  }\n];\n```\n\n**Benefit:** each route's component is code-split automatically — the browser only downloads it when the user navigates there.\n\n## Testing Standalone Components\n\n```typescript\nTestBed.configureTestingModule({\n  imports: [ProfileComponent],  // import the component itself, not a module\n  providers: [\n    { provide: UserService, useValue: mockUserService }\n  ]\n});\n```\n\nStandalone components are simpler to test because only their declared `imports` are in scope — no module-wide transitive imports.\n\n",
   "questions": [
     {
       "id": "ast-q1",
@@ -16,7 +16,7 @@
       "prompt": "What does `standalone: true` enable?",
       "choices": [
         "Run outside Angular",
-        "Component declares its own deps in imports[] \u2014 no NgModule needed",
+        "Component declares its own deps in imports[] — no NgModule needed",
         "Lazy-loads by default",
         "AOT-compiled only"
       ],
@@ -49,7 +49,7 @@
       "prompt": "Why import NgIf/NgFor individually instead of CommonModule?",
       "choices": [
         "Faster execution",
-        "Tree-shaking \u2014 unused directives/pipes in CommonModule won't be bundled",
+        "Tree-shaking — unused directives/pipes in CommonModule won't be bundled",
         "Required for standalone",
         "CommonModule deprecated"
       ],
@@ -105,7 +105,7 @@
         "Bridge module required"
       ],
       "answerIndex": 1,
-      "explanation": "Standalone components go in NgModule.imports \u2014 enables incremental migration.",
+      "explanation": "Standalone components go in NgModule.imports — enables incremental migration.",
       "tags": [
         "standalone",
         "migration"
@@ -117,12 +117,12 @@
       "prompt": "TestBed for standalone component?",
       "choices": [
         "declarations: [Comp]",
-        "imports: [Comp] \u2014 brings own deps",
+        "imports: [Comp] — brings own deps",
         "TestBed.overrideComponent only",
         "No TestBed needed"
       ],
       "answerIndex": 1,
-      "explanation": "Standalone components are imported \u2014 they bring their own dependencies.",
+      "explanation": "Standalone components are imported — they bring their own dependencies.",
       "tags": [
         "standalone",
         "testing"
@@ -189,8 +189,8 @@
       "type": "mcq",
       "prompt": "A lazy NgModule-based feature had providedIn module-scoped service. After migration to standalone + providedIn: 'root', what changes?",
       "choices": [
-        "Nothing \u2014 behavior is identical",
-        "Service becomes a true global singleton \u2014 no longer a new instance per lazy load",
+        "Nothing — behavior is identical",
+        "Service becomes a true global singleton — no longer a new instance per lazy load",
         "Service is tree-shaken",
         "Lazy loading breaks"
       ],
@@ -208,7 +208,7 @@
       "choices": [
         "NgIf, NgFor individually",
         "CommonModule",
-        "No import \u2014 built into the template compiler",
+        "No import — built into the template compiler",
         "ControlFlowModule"
       ],
       "answerIndex": 2,
@@ -225,7 +225,7 @@
       "choices": [
         "Add the pipe class directly to component imports[]",
         "Create a @NgModule that declares and exports the pipe, then import that module",
-        "Convert it to standalone first \u2014 no other option",
+        "Convert it to standalone first — no other option",
         "Use a wrapper service"
       ],
       "answerIndex": 1,
@@ -275,10 +275,10 @@
     {
       "id": "ast-q16",
       "type": "mcq",
-      "prompt": "provideHttpClient(withInterceptors([fn])) \u2014 what type must fn be?",
+      "prompt": "provideHttpClient(withInterceptors([fn])) — what type must fn be?",
       "choices": [
         "class implementing HttpInterceptor",
-        "HttpInterceptorFn \u2014 (req, next) => Observable<HttpEvent>",
+        "HttpInterceptorFn — (req, next) => Observable<HttpEvent>",
         "HttpHandler subclass",
         "object with intercept() method"
       ],
@@ -329,9 +329,9 @@
       "prompt": "Standalone component used inside an existing NgModule-based app. Developer adds it to declarations[]. What happens?",
       "code": "@NgModule({ declarations: [StandaloneComp] }) // StandaloneComp has standalone:true",
       "choices": [
-        "Works \u2014 backwards compatible",
+        "Works — backwards compatible",
         "Angular ignores standalone flag in declarations",
-        "Compile error \u2014 standalone cannot be in declarations",
+        "Compile error — standalone cannot be in declarations",
         "Runtime warning only"
       ],
       "answerIndex": 2,
@@ -357,6 +357,53 @@
       ],
       "explanation": "Standalone enables explicit per-component deps, better tree-shaking from granular imports, and simpler lazy loading. Zone.js behavior is independent of standalone.",
       "tags": [
+        "standalone"
+      ]
+    },
+    {
+      "id": "angular-standalone-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the main advantage of standalone components over NgModule-based components?",
+      "sampleAnswer": "Standalone components declare their own imports array, eliminating the need for a shared NgModule. This reduces boilerplate (no module file to create), improves tree-shaking (only imported dependencies are bundled), and makes components truly self-contained — easier to understand, test, and reuse. Angular 17 made standalone the default for the CLI. The bootstrapApplication() function replaces AppModule for the root.",
+      "criteria": [
+        {
+          "id": "angular-standalone-sa1-c1",
+          "concept": "standalone declares own imports — no NgModule file needed",
+          "keywords": [
+            "standalone",
+            "imports array",
+            "no NgModule",
+            "self-contained"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "angular-standalone-sa1-c2",
+          "concept": "better tree-shaking and smaller bundles — only imported pieces bundled",
+          "keywords": [
+            "tree-shaking",
+            "bundle",
+            "smaller",
+            "imported"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "angular-standalone-sa1-c3",
+          "concept": "Angular 17 default; bootstrapApplication() replaces AppModule",
+          "keywords": [
+            "Angular 17",
+            "default",
+            "bootstrapApplication",
+            "AppModule"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Standalone = self-contained components without the NgModule ceremony.",
+      "tags": [
+        "angular",
         "standalone"
       ]
     }
@@ -418,7 +465,7 @@
     {
       "id": "ast-fc7",
       "front": "Standalone in NgModule",
-      "back": "Add to NgModule.imports[] \u2014 NOT declarations[]. This enables incremental migration: use standalone components inside legacy NgModule apps immediately.",
+      "back": "Add to NgModule.imports[] — NOT declarations[]. This enables incremental migration: use standalone components inside legacy NgModule apps immediately.",
       "tags": [
         "standalone",
         "migration"
@@ -427,7 +474,7 @@
     {
       "id": "ast-fc8",
       "front": "Angular @if / @for",
-      "back": "Angular 17+ built-in control flow syntax. No import needed \u2014 compiled directly. Replaces *ngIf/*ngFor. No NgIf/NgFor in imports[] required.",
+      "back": "Angular 17+ built-in control flow syntax. No import needed — compiled directly. Replaces *ngIf/*ngFor. No NgIf/NgFor in imports[] required.",
       "tags": [
         "standalone",
         "tree-shaking"
@@ -435,7 +482,7 @@
     }
   ],
   "project": {
-    "brief": "Migrate FeatureModule (ProductList, ProductDetail, SharedModule with TruncatePipe and HighlightDirective). Plan: (1) migration order; (2) SharedModule handling; (3) FeatureModule fate; (4) lazy loading; (5) ProductService scope after migration.",
+    "brief": "Migrate FeatureModule (ProductList, ProductDetail, SharedModule with TruncatePipe and HighlightDirective). Plan: (1) migration order; (2) SharedModule handling; (3) FeatureModule fate; (4) lazy loading; (5) ProductService scope after migration. Explain one design trade-off and justify why your approach fits the topic constraints.",
     "checklist": [
       {
         "id": "c1",
@@ -454,17 +501,17 @@
       },
       {
         "id": "c4",
-        "text": "Routing: loadChildren \u2192 import('./product.routes').then(m => m.productRoutes)",
+        "text": "Routing: loadChildren → import('./product.routes').then(m => m.productRoutes)",
         "weight": 1
       },
       {
         "id": "c5",
-        "text": "ProductService: providedIn: root \u2192 global singleton (behavior change from module-scoped)",
+        "text": "ProductService: providedIn: root → global singleton (behavior change from module-scoped)",
         "weight": 1
       }
     ],
     "hints": [
-      "Start with leaf components \u2014 simplest imports.",
+      "Start with leaf components — simplest imports.",
       "ProductService was module-scoped (new instance per lazy load). providedIn:root makes it a global singleton.",
       "Routes file (no module): export const productRoutes: Routes = [...]"
     ]
@@ -474,7 +521,7 @@
     "labs": [
       {
         "id": "find-standalone",
-        "title": "\ud83d\ude80 Lab 1 \u00b7 Find the standalone bootstrap",
+        "title": "🚀 Lab 1 · Find the standalone bootstrap",
         "description": "## Goal\nGrep `bootstrapApplication`, `standalone: true`, `provideRouter`.\n\n**Commands:** `grep`, `grep -r`",
         "setup": {
           "scratchDir": "/home/student/ng-standalone",
@@ -513,6 +560,110 @@
             "prompt": "Find the `provideRouter` invocation.",
             "expectCommand": "grep\\s+.*provideRouter.*main\\.ts"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare standalone component imports vs NgModule shared imports.",
+    "items": [
+      {
+        "id": "angular-standalone-cc1",
+        "prompt": "Compare how a component accesses CommonModule in standalone vs NgModule approach.",
+        "mode": "compare",
+        "optionA": {
+          "label": "NgModule approach",
+          "content": "// SharedModule.ts\n@NgModule({ imports:[CommonModule], exports:[CommonModule] })\nexport class SharedModule {}\n// FeatureModule.ts\n@NgModule({ imports: [SharedModule] })\nexport class FeatureModule {}\n// Components in FeatureModule can use *ngIf, *ngFor\n// Requires maintaining SharedModule manually"
+        },
+        "dimensions": [
+          "boilerplate",
+          "dependency clarity",
+          "bundle impact"
+        ],
+        "expectedFindings": [
+          "Standalone components import exactly what they need — no hidden SharedModule magic",
+          "NgModule shared imports can bring unnecessary dependencies transitively",
+          "Standalone supports importing individual directives (NgIf, NgFor) not just entire modules",
+          "Easier to see component dependencies at a glance"
+        ],
+        "explanation": "Standalone components make dependencies explicit and eliminate SharedModule maintenance overhead.",
+        "tags": [
+          "angular",
+          "standalone",
+          "imports"
+        ],
+        "optionB": {
+          "label": "Standalone",
+          "content": "@Component({\n  standalone: true,\n  imports: [CommonModule], // or just NgIf, NgFor from @angular/common\n  template: `<div *ngIf='show'>...</div>`\n})\nexport class MyComponent {}\n// No SharedModule needed\n// Import exactly what you need\n// Angular 14+ supports importing individual directives"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate migration strategy from NgModule to standalone.",
+    "items": [
+      {
+        "id": "angular-standalone-sj1",
+        "prompt": "A large existing Angular app uses NgModules. What migration strategy do you recommend?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Big-bang migration (rewrite all at once)",
+            "content": "// Convert all components to standalone simultaneously\n// Risky for large apps\n// Long feature freeze during migration\n// All bugs surface at once"
+          },
+          {
+            "id": "b",
+            "label": "Incremental migration (component by component)",
+            "content": "// Use ng generate @angular/core:standalone\n// Convert leaf components first (no dependencies)\n// Keep NgModules working during transition\n// Angular supports mixing: NgModule can import standalone components\n// Test each conversion before moving to next\n// Gradual, low-risk"
+          }
+        ],
+        "criteria": [
+          "risk",
+          "continuity",
+          "tooling support"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "angular-standalone-sj1-j1",
+            "concept": "incremental migration is low-risk — Angular supports mixing NgModules and standalone",
+            "keywords": [
+              "incremental",
+              "mixing",
+              "low-risk",
+              "gradual"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "angular-standalone-sj1-j2",
+            "concept": "Angular provides migration schematics to automate conversion",
+            "keywords": [
+              "schematics",
+              "automate",
+              "ng generate",
+              "tooling"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "angular-standalone-sj1-j3",
+            "concept": "big-bang migration freezes features and risks regressions in large apps",
+            "keywords": [
+              "big-bang",
+              "freeze",
+              "risk",
+              "regression"
+            ],
+            "weight": 15
+          }
+        ],
+        "explanation": "Incremental migration using Angular's schematics is the safe, recommended approach for large existing apps.",
+        "tags": [
+          "angular",
+          "standalone",
+          "migration"
         ]
       }
     ]

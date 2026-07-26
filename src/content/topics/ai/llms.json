@@ -7,20 +7,20 @@
   "prereqs": [
     "transformers"
   ],
-  "guide": "# Large Language Models (LLMs)\n\nLLMs are neural networks trained on vast text corpora to predict the next token in a sequence. This simple objective produces emergent capabilities: reasoning, coding, translation, summarization.\n\n## How LLMs Work (High Level)\n\n```\nTraining:\n  Corpus (internet, books, code) \u2192 Tokenize \u2192 Train transformer\n  to predict next token.\n  GPT-4: ~1.8T tokens, ~1.7T parameters (est.)\n\nInference:\n  Tokens in \u2192 transformer attention layers \u2192 probability distribution \u2192 sample next token\n  Repeat until stop token or max length\n\nTokens \u2248 word pieces:\n  \"Hello world\"  \u2192 [\"Hello\", \" world\"]\n  \"unhappiness\"  \u2192 [\"un\", \"happin\", \"ess\"]\n  1 token \u2248 0.75 words   |   4 tokens \u2248 1KB\n```\n\n## Key Concepts\n\n```\nTemperature:\n  0.0: deterministic (always highest probability token) \u2014 facts, code\n  0.7: balanced (default) \u2014 general use\n  1.0+: creative, random \u2014 brainstorming\n\nContext window:\n  Maximum tokens in (prompt) + out (completion) combined.\n  GPT-4: 128K tokens. Claude 3: 200K. Long context \u2192 higher cost + slower.\n\nPrompt:\n  System:  \"You are a helpful coding assistant.\"\n  User:    \"Explain recursion.\"\n  Assistant: [completion]\n\nSystem prompt sets behavior; persists across conversation turns.\n```\n\n## Token Counting and Cost\n\n```\nCost = tokens_in \u00d7 price_in + tokens_out \u00d7 price_out\n\nExample (GPT-4o as of 2024):\n  Input:  $2.50 per million tokens\n  Output: $10.00 per million tokens\n\n1M tokens \u2248 750,000 words \u2248 1,500 pages\nA typical chat message: ~100-500 tokens\nA full document summarization: ~5,000-20,000 tokens\n```\n\n## Common Architectures Using LLMs\n\n```\n1. Direct query:       User \u2192 LLM \u2192 Response\n2. RAG:                User \u2192 LLM + (retrieved docs) \u2192 Response\n3. Function calling:   LLM decides to call functions,\n                       returns JSON for app to execute\n4. Agents:             LLM + tools in a loop (ReAct pattern)\n5. Fine-tuned:         Base model + domain training data\n```\n\n## Function Calling\n\n```javascript\n// Tell LLM about available functions\nconst tools = [{\n  type: \"function\",\n  function: {\n    name: \"get_weather\",\n    description: \"Get current weather for a city\",\n    parameters: {\n      type: \"object\",\n      properties: {\n        city: { type: \"string\", description: \"City name\" }\n      },\n      required: [\"city\"]\n    }\n  }\n}];\n\nconst response = await openai.chat.completions.create({\n  model: \"gpt-4o\",\n  messages: [{ role: \"user\", content: \"What's the weather in London?\" }],\n  tools\n});\n\n// LLM decides to call get_weather with city=\"London\"\n// App executes: getWeather(\"London\") \u2192 returns actual weather data\n// App sends result back to LLM for final answer\n```\n\n## Common Pitfalls\n- **Hallucinations** \u2014 LLMs confidently state incorrect facts. Never trust LLM for factual queries without retrieval grounding (RAG).\n- **Prompt injection** \u2014 user input in prompt can override system instructions. Sanitize user input that goes into prompts.\n- **Ignoring cost at scale** \u2014 10,000 users \u00d7 1,000 tokens/conversation = $25/day at GPT-4o rates. Model right-sizing matters.\n- **Non-determinism in production** \u2014 same input, slightly different output at temperature > 0. For deterministic outputs (code generation), use temperature=0.\n\n\n## Tokenization\n\n```\n\"Hello world!\" \u2192 [15496, 995, 0]  (GPT-2 BPE tokens)\n\nWhy it matters:\n  1 token \u2248 0.75 English words\n  Context window = token limit (not word limit)\n  Code/numbers tokenize inefficiently \u2014 \"1234567890\" = 10 tokens\n  Non-English languages use more tokens per word\n  Cost = input tokens + output tokens \u00d7 price_per_token\n```\n\n## Attention Mechanism (simplified)\n\n```\nInput: \"The cat sat on the mat\"\nFor each word, attention computes:\n  Q (Query): what am I looking for?\n  K (Key):   what does each word offer?\n  V (Value): what information to pass forward?\n\nAttention(Q,K,V) = softmax(QK^T / \u221ad_k) \u00d7 V\n\nMulti-head: run N independent attention heads, concatenate\n\u2192 Model attends to different positions for different reasons\n```\n\n## Sampling Parameters\n\n```\ntemperature=0:   deterministic (always top token) \u2014 use for code, structured output\ntemperature=1:   sample proportional to probability \u2014 creative writing\ntemperature>1:   less probable tokens amplified \u2014 unpredictable\n\ntop_p=0.9:  sample from the top-90% probability mass (nucleus sampling)\ntop_k=50:   sample from top-50 most probable tokens\n\nmax_tokens: output budget \u2014 set appropriately per use case\n```\n\n## Model Size Trade-offs\n\n```\n7B params:   laptop / single GPU. Fast. Good for classification, extraction.\n13B\u201330B:     2-4\u00d7 A100. Better reasoning. Production on GPU instances.\n70B:         4-8\u00d7 A100. Near-frontier for many tasks.\nGPT-4 class: ~1.8T params (rumoured MoE). API only. Best for complex reasoning.\n\nBigger \u2260 always better \u2014 fine-tuned 7B often beats GPT-4 on narrow tasks.\n```\n\n## References & Further Learning\n- \ud83d\udcc4 **Attention Is All You Need** \u2014 Vaswani et al. 2017 (arxiv.org/abs/1706.03762) \u2014 original transformer\n- \ud83d\udcc4 **GPT-3 paper**: \"Language Models are Few-Shot Learners\" (arxiv.org/abs/2005.14165)\n- \ud83c\udfa5 **Andrej Karpathy** \"The spelled-out intro to neural networks and backpropagation\" (YouTube)\n- \ud83c\udfa5 **3Blue1Brown** \"But what is a neural network?\" series (YouTube)\n- \ud83c\udfa5 **Andrej Karpathy** \"Let's build GPT from scratch\" \u2014 ~2hr deep dive (YouTube)\n- \ud83d\udcd6 HuggingFace NLP Course \u2014 huggingface.co/learn/nlp-course\n- \ud83d\uddbc\ufe0f **Diagram**: \"The Illustrated Transformer\" by Jay Alammar \u2014 jalammar.github.io/illustrated-transformer (must-read)\n- \ud83d\uddbc\ufe0f **Tokenizer visualizer**: platform.openai.com/tokenizer\n\n\n---\n\n## How LLM Text Generation Actually Works\n\nWhen you type \"What is the capital of France?\" \u2014 here's exactly what happens:\n\n```\n1. TOKENIZATION:\n   \"What is the capital of France?\" \n   -> [2061, 374, 279, 6864, 315, 9822, 30]  (GPT-4 tokenizer)\n   Each word/subword becomes an integer ID.\n\n2. EMBEDDING:\n   Token IDs -> dense vectors (e.g., 4096 dimensions for GPT-3.5).\n   + positional encoding: each token knows its position.\n\n3. TRANSFORMER LAYERS (many, ~32-96 for large models):\n   Each layer: multi-head attention + feedforward network.\n   Gradually builds richer contextual representation.\n   \n4. OUTPUT PROJECTION:\n   Final hidden state -> logits (raw scores for every token in vocabulary, ~50,000 tokens)\n   \n5. SOFTMAX -> PROBABILITIES:\n   Logits -> probability distribution over next token.\n   \"France\" scores 0.89, \"Paris\" 0.07, ...\n   But wait: why wouldn't it just output \"France\"?\n   \n6. SAMPLING:\n   With temperature=0: always pick highest probability token (greedy).\n   With temperature=0.7: sample from distribution (mix of determinism and creativity).\n   Token selected: \"Paris\" (it predicted the next token after... let me retry)\n   \n7. AUTOREGRESSIVE LOOP:\n   Output token appended to input -> run forward pass again for next token.\n   \"What is the capital of France? \" + \"Paris\"\n   Next token? -> \".\"\n   Continue until: max_tokens reached or special [END] token generated.\n```\n\nThis is why LLMs are **slow for long responses**: every token requires a FULL forward pass through all transformer layers.\n\n---\n\n## Temperature and Sampling Parameters\n\n```\nRaw logits before sampling:\n  \"Paris\" = 10.5\n  \"Lyon\"  = 3.2\n  \"France\"= 2.1\n  ...\n\nTEMPERATURE scales logits before softmax:\n  logits_scaled = logits / temperature\n\n  temperature = 0 (or very low): \"Paris\" dominates completely. Deterministic.\n  temperature = 1: standard softmax. Scale maintained.\n  temperature = 2: logits compressed. \"Lyon\" and others get more probability.\n  temperature > 1: more random/creative. temperature < 1: more focused.\n\nTOP-P (Nucleus Sampling):\n  Only sample from smallest set of tokens whose probabilities sum to p.\n  top_p = 0.9: include tokens until cumulative probability = 90%.\n  Drops long tail of improbable tokens. Less garbage output than pure temperature.\n\nTOP-K:\n  Only sample from top K most probable tokens.\n  top_k = 50: choose from top 50 tokens only.\n\nTYPICAL PRODUCTION SETTINGS:\n  Precise answers (code, math): temperature=0.0-0.2\n  Balanced (general chat): temperature=0.7-0.8\n  Creative writing: temperature=0.9-1.1\n  top_p=0.9, top_k=50: common safe defaults\n```\n\n---\n\n## Context Window \u2014 The Model's Working Memory\n\n```\nContext window = maximum tokens the model can \"see\" and \"remember\" at once.\nEverything outside the window is invisible to the model.\n\nGPT-3.5: 16K tokens (~12,000 words)\nGPT-4: 128K tokens (~96,000 words)\nClaude 3.5: 200K tokens\nGemini 1.5 Pro: 1M tokens\n\nWHAT TAKES UP CONTEXT:\n  System prompt:     typically 200-2000 tokens\n  Conversation history: each turn adds tokens (grows over time)\n  Your current message: variable\n  Model's response: 100-4000 typical\n\nAT LIMIT: Model either truncates context (forgets early history) or errors.\nFor long conversations: implement sliding window (drop oldest messages).\n\nWHY LARGER CONTEXT IS HARD:\n  Attention is O(n\u00b2) in context length.\n  2x context length = 4x attention computation.\n  Flash Attention (2022): efficient attention for long contexts.\n  Most models: 128K-200K context now practical.\n```\n\n---\n\n## The RLHF Training Pipeline\n\n```\nModern LLMs go through three training phases:\n\nPHASE 1: PRETRAINING\n  Objective: next-token prediction on massive internet text.\n  GPT-4: estimated 13T tokens, ~$100M compute.\n  Result: base model. Knows language but doesn't know how to be helpful.\n  Ask base model to help you: might respond by asking more questions or\n  giving the Wikipedia article instead of an answer.\n\nPHASE 2: SUPERVISED FINE-TUNING (SFT)\n  Human contractors demonstrate ideal responses to prompts.\n  Model fine-tuned on (prompt, ideal_response) pairs.\n  Teaches the model: WHAT good behavior looks like.\n  Result: model follows instructions much better.\n\nPHASE 3: RLHF (Reinforcement Learning from Human Feedback)\n  Two parts:\n  a) Train reward model: humans rank pairs of responses (A vs B). \n     Reward model learns to score responses.\n  b) RL fine-tuning: optimize the LLM to maximize reward model score,\n     using PPO (Proximal Policy Optimization).\n  Teaches: HOW to be helpful, harmless, honest.\n  Result: ChatGPT-like helpfulness and safety behavior.\n\nRLAIF (RL from AI Feedback):\n  Replace human raters with another AI (Constitutional AI, Claude).\n  Cheaper to scale than human raters.\n  Anthropic's approach for Claude.\n```\n\n---\n\n## Hallucinations \u2014 Why LLMs Make Things Up\n\n```\nWHAT IS A HALLUCINATION?\n  LLM generates plausible-sounding but factually incorrect information.\n  \"Albert Einstein was born in Frankfurt in 1879.\" \n  (He was born in Ulm. Both are in Germany but different cities.)\n\nWHY IT HAPPENS:\n  LLMs predict the next token from patterns, not from a database of facts.\n  They optimize for generating COHERENT text, not FACTUAL text.\n  \"The capital of France is ___\" -> \"Paris\" because that's the most common pattern.\n  \"The capital of Turkmenistan is ___\" -> LLM may confidently write \"Ashgabat\"\n  OR may write the wrong answer if training data had errors.\n  When the model doesn't \"know\" something: it generates the most likely-sounding answer.\n  No uncertainty signal in the base model.\n\nMITIGATIONS:\n  Temperature=0: reduces creativity but still hallucinates.\n  RAG (Retrieval-Augmented Generation): retrieve actual docs, put them in context.\n    Model: \"Here are 5 relevant documents [docs]. Answer: [uses docs].\"\n    Less hallucination on factual questions when source is in context.\n  Tool use: give model a search tool. Let it retrieve before answering.\n  Citiation requirement: instruct model to cite sources. Harder to hallucinate\n    when forced to attribute claims.\n  Always verify critical information from LLM output.\n```\n\n---\n\n## Practical LLM API Usage Patterns\n\n```python\n# OpenAI API (GPT-4)\nfrom openai import OpenAI\n\nclient = OpenAI(api_key=\"sk-...\")\n\n# Basic completion\nresponse = client.chat.completions.create(\n    model=\"gpt-4o\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are a helpful assistant.\"},\n        {\"role\": \"user\", \"content\": \"Explain quantum entanglement simply.\"},\n    ],\n    temperature=0.7,\n    max_tokens=500,\n    top_p=0.9,\n)\nprint(response.choices[0].message.content)\n\n# COST CALCULATION:\n# input tokens:  $0.005 per 1K (GPT-4o, Apr 2026 approx)\n# output tokens: $0.015 per 1K\n# 1000 token request + 500 token response = $0.005 + $0.0075 = $0.0125\n\n# STREAMING (better UX for long responses)\nstream = client.chat.completions.create(\n    model=\"gpt-4o\",\n    messages=[{\"role\": \"user\", \"content\": \"Write a story\"}],\n    stream=True,\n)\nfor chunk in stream:\n    if chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)\n```\n\n---\n\n## Open-Source LLMs: Run Locally\n\n```\nOPEN-SOURCE MODELS (2024-2026):\n  LLaMA 3.3 70B:  Meta, Apache 2.0 license, competitive with GPT-3.5\n  Mistral 7B:     Fast, efficient, great for inference\n  Mixtral 8x7B:   MoE architecture, 47B params, 13B active\n  Gemma 2 9B:     Google, efficient, good quality per size\n  Qwen 2.5 72B:   Alibaba, strong coding and math\n  DeepSeek V3:    671B MoE, competitive with GPT-4 frontier\n\nRUNNING LOCALLY:\n  Ollama (easiest): https://ollama.ai\n    ollama pull llama3.3     # download ~4GB\n    ollama run llama3.3      # chat in terminal\n    curl localhost:11434/api/generate  # REST API\n\n  Requirements (rough guide):\n    7B model:  8GB RAM (4-bit quantized: 4GB)\n    13B model: 16GB RAM\n    70B model: 48GB RAM (or RTX 4090 x2)\n\n  M2 MacBook Pro 16GB: runs 7B models well at ~20 tokens/sec.\n  M3 Max 128GB: runs 70B models.\n```\n\n---\n\n## References\n\n### Videos\n- **How GPT models work** by Andrej Karpathy:\n  https://www.youtube.com/watch?v=zjkBMFhNj_g\n  - State of GPT lecture: tokenization, pretraining, SFT, RLHF, sampling.\n- **Intro to Large Language Models** by Andrej Karpathy:\n  https://www.youtube.com/watch?v=zjkBMFhNj_g\n  - 1 hour. The best single overview of LLMs.\n\n### Articles\n- **OpenAI tokenizer playground**: https://platform.openai.com/tokenizer \u2014 see token counts live\n- **Hugging Face Course**: https://huggingface.co/learn/nlp-course \u2014 free, practical NLP/LLM course\n- **LLM Visualization** (every layer animated): https://bbycroft.net/llm\n\n### Practice\n- **Ollama**: run LLaMA locally free: https://ollama.ai\n- **OpenAI Playground**: experiment with parameters interactively\n- **LangChain/LlamaIndex**: build LLM applications with RAG\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Evaluation** \u2014 LLM evaluation tracks perplexity (internal), benchmark accuracy (external), and human preference win-rate.\n\n**Limitations** \u2014 LLMs have a fixed context window, no real-time knowledge unless RAG is used, and are susceptible to prompt injection and hallucination.\n\n**Peft** \u2014 Parameter-Efficient Fine-Tuning (PEFT) methods like LoRA and prefix-tuning adapt a model by training only a small fraction of parameters.\n\n**Prompting** \u2014 Prompt quality directly affects output: clear role, format, and example shots reduce ambiguity and improve consistency.",
+  "guide": "# Large Language Models (LLMs)\n\nLLMs are neural networks trained on vast text corpora to predict the next token in a sequence. This simple objective produces emergent capabilities: reasoning, coding, translation, summarization.\n\n## How LLMs Work (High Level)\n\n```\nTraining:\n  Corpus (internet, books, code) → Tokenize → Train transformer\n  to predict next token.\n  GPT-4: ~1.8T tokens, ~1.7T parameters (est.)\n\nInference:\n  Tokens in → transformer attention layers → probability distribution → sample next token\n  Repeat until stop token or max length\n\nTokens ≈ word pieces:\n  \"Hello world\"  → [\"Hello\", \" world\"]\n  \"unhappiness\"  → [\"un\", \"happin\", \"ess\"]\n  1 token ≈ 0.75 words   |   4 tokens ≈ 1KB\n```\n\n## Key Concepts\n\n```\nTemperature:\n  0.0: deterministic (always highest probability token) — facts, code\n  0.7: balanced (default) — general use\n  1.0+: creative, random — brainstorming\n\nContext window:\n  Maximum tokens in (prompt) + out (completion) combined.\n  GPT-4: 128K tokens. Claude 3: 200K. Long context → higher cost + slower.\n\nPrompt:\n  System:  \"You are a helpful coding assistant.\"\n  User:    \"Explain recursion.\"\n  Assistant: [completion]\n\nSystem prompt sets behavior; persists across conversation turns.\n```\n\n## Token Counting and Cost\n\n```\nCost = tokens_in × price_in + tokens_out × price_out\n\nExample (GPT-4o as of 2024):\n  Input:  $2.50 per million tokens\n  Output: $10.00 per million tokens\n\n1M tokens ≈ 750,000 words ≈ 1,500 pages\nA typical chat message: ~100-500 tokens\nA full document summarization: ~5,000-20,000 tokens\n```\n\n## Common Architectures Using LLMs\n\n```\n1. Direct query:       User → LLM → Response\n2. RAG:                User → LLM + (retrieved docs) → Response\n3. Function calling:   LLM decides to call functions,\n                       returns JSON for app to execute\n4. Agents:             LLM + tools in a loop (ReAct pattern)\n5. Fine-tuned:         Base model + domain training data\n```\n\n## Function Calling\n\n```javascript\n// Tell LLM about available functions\nconst tools = [{\n  type: \"function\",\n  function: {\n    name: \"get_weather\",\n    description: \"Get current weather for a city\",\n    parameters: {\n      type: \"object\",\n      properties: {\n        city: { type: \"string\", description: \"City name\" }\n      },\n      required: [\"city\"]\n    }\n  }\n}];\n\nconst response = await openai.chat.completions.create({\n  model: \"gpt-4o\",\n  messages: [{ role: \"user\", content: \"What's the weather in London?\" }],\n  tools\n});\n\n// LLM decides to call get_weather with city=\"London\"\n// App executes: getWeather(\"London\") → returns actual weather data\n// App sends result back to LLM for final answer\n```\n\n## Common Pitfalls\n- **Hallucinations** — LLMs confidently state incorrect facts. Never trust LLM for factual queries without retrieval grounding (RAG).\n- **Prompt injection** — user input in prompt can override system instructions. Sanitize user input that goes into prompts.\n- **Ignoring cost at scale** — 10,000 users × 1,000 tokens/conversation = $25/day at GPT-4o rates. Model right-sizing matters.\n- **Non-determinism in production** — same input, slightly different output at temperature > 0. For deterministic outputs (code generation), use temperature=0.\n\n\n## Tokenization\n\n```\n\"Hello world!\" → [15496, 995, 0]  (GPT-2 BPE tokens)\n\nWhy it matters:\n  1 token ≈ 0.75 English words\n  Context window = token limit (not word limit)\n  Code/numbers tokenize inefficiently — \"1234567890\" = 10 tokens\n  Non-English languages use more tokens per word\n  Cost = input tokens + output tokens × price_per_token\n```\n\n## Attention Mechanism (simplified)\n\n```\nInput: \"The cat sat on the mat\"\nFor each word, attention computes:\n  Q (Query): what am I looking for?\n  K (Key):   what does each word offer?\n  V (Value): what information to pass forward?\n\nAttention(Q,K,V) = softmax(QK^T / √d_k) × V\n\nMulti-head: run N independent attention heads, concatenate\n→ Model attends to different positions for different reasons\n```\n\n## Sampling Parameters\n\n```\ntemperature=0:   deterministic (always top token) — use for code, structured output\ntemperature=1:   sample proportional to probability — creative writing\ntemperature>1:   less probable tokens amplified — unpredictable\n\ntop_p=0.9:  sample from the top-90% probability mass (nucleus sampling)\ntop_k=50:   sample from top-50 most probable tokens\n\nmax_tokens: output budget — set appropriately per use case\n```\n\n## Model Size Trade-offs\n\n```\n7B params:   laptop / single GPU. Fast. Good for classification, extraction.\n13B–30B:     2-4× A100. Better reasoning. Production on GPU instances.\n70B:         4-8× A100. Near-frontier for many tasks.\nGPT-4 class: ~1.8T params (rumoured MoE). API only. Best for complex reasoning.\n\nBigger ≠ always better — fine-tuned 7B often beats GPT-4 on narrow tasks.\n```\n\n## References & Further Learning\n- 📄 **Attention Is All You Need** — Vaswani et al. 2017 (arxiv.org/abs/1706.03762) — original transformer\n- 📄 **GPT-3 paper**: \"Language Models are Few-Shot Learners\" (arxiv.org/abs/2005.14165)\n- 🎥 **Andrej Karpathy** \"The spelled-out intro to neural networks and backpropagation\" (YouTube)\n- 🎥 **3Blue1Brown** \"But what is a neural network?\" series (YouTube)\n- 🎥 **Andrej Karpathy** \"Let's build GPT from scratch\" — ~2hr deep dive (YouTube)\n- 📖 HuggingFace NLP Course — huggingface.co/learn/nlp-course\n- 🖼️ **Diagram**: \"The Illustrated Transformer\" by Jay Alammar — jalammar.github.io/illustrated-transformer (must-read)\n- 🖼️ **Tokenizer visualizer**: platform.openai.com/tokenizer\n\n\n---\n\n## How LLM Text Generation Actually Works\n\nWhen you type \"What is the capital of France?\" — here's exactly what happens:\n\n```\n1. TOKENIZATION:\n   \"What is the capital of France?\" \n   -> [2061, 374, 279, 6864, 315, 9822, 30]  (GPT-4 tokenizer)\n   Each word/subword becomes an integer ID.\n\n2. EMBEDDING:\n   Token IDs -> dense vectors (e.g., 4096 dimensions for GPT-3.5).\n   + positional encoding: each token knows its position.\n\n3. TRANSFORMER LAYERS (many, ~32-96 for large models):\n   Each layer: multi-head attention + feedforward network.\n   Gradually builds richer contextual representation.\n   \n4. OUTPUT PROJECTION:\n   Final hidden state -> logits (raw scores for every token in vocabulary, ~50,000 tokens)\n   \n5. SOFTMAX -> PROBABILITIES:\n   Logits -> probability distribution over next token.\n   \"France\" scores 0.89, \"Paris\" 0.07, ...\n   But wait: why wouldn't it just output \"France\"?\n   \n6. SAMPLING:\n   With temperature=0: always pick highest probability token (greedy).\n   With temperature=0.7: sample from distribution (mix of determinism and creativity).\n   Token selected: \"Paris\" (it predicted the next token after... let me retry)\n   \n7. AUTOREGRESSIVE LOOP:\n   Output token appended to input -> run forward pass again for next token.\n   \"What is the capital of France? \" + \"Paris\"\n   Next token? -> \".\"\n   Continue until: max_tokens reached or special [END] token generated.\n```\n\nThis is why LLMs are **slow for long responses**: every token requires a FULL forward pass through all transformer layers.\n\n---\n\n## Temperature and Sampling Parameters\n\n```\nRaw logits before sampling:\n  \"Paris\" = 10.5\n  \"Lyon\"  = 3.2\n  \"France\"= 2.1\n  ...\n\nTEMPERATURE scales logits before softmax:\n  logits_scaled = logits / temperature\n\n  temperature = 0 (or very low): \"Paris\" dominates completely. Deterministic.\n  temperature = 1: standard softmax. Scale maintained.\n  temperature = 2: logits compressed. \"Lyon\" and others get more probability.\n  temperature > 1: more random/creative. temperature < 1: more focused.\n\nTOP-P (Nucleus Sampling):\n  Only sample from smallest set of tokens whose probabilities sum to p.\n  top_p = 0.9: include tokens until cumulative probability = 90%.\n  Drops long tail of improbable tokens. Less garbage output than pure temperature.\n\nTOP-K:\n  Only sample from top K most probable tokens.\n  top_k = 50: choose from top 50 tokens only.\n\nTYPICAL PRODUCTION SETTINGS:\n  Precise answers (code, math): temperature=0.0-0.2\n  Balanced (general chat): temperature=0.7-0.8\n  Creative writing: temperature=0.9-1.1\n  top_p=0.9, top_k=50: common safe defaults\n```\n\n---\n\n## Context Window — The Model's Working Memory\n\n```\nContext window = maximum tokens the model can \"see\" and \"remember\" at once.\nEverything outside the window is invisible to the model.\n\nGPT-3.5: 16K tokens (~12,000 words)\nGPT-4: 128K tokens (~96,000 words)\nClaude 3.5: 200K tokens\nGemini 1.5 Pro: 1M tokens\n\nWHAT TAKES UP CONTEXT:\n  System prompt:     typically 200-2000 tokens\n  Conversation history: each turn adds tokens (grows over time)\n  Your current message: variable\n  Model's response: 100-4000 typical\n\nAT LIMIT: Model either truncates context (forgets early history) or errors.\nFor long conversations: implement sliding window (drop oldest messages).\n\nWHY LARGER CONTEXT IS HARD:\n  Attention is O(n²) in context length.\n  2x context length = 4x attention computation.\n  Flash Attention (2022): efficient attention for long contexts.\n  Most models: 128K-200K context now practical.\n```\n\n---\n\n## The RLHF Training Pipeline\n\n```\nModern LLMs go through three training phases:\n\nPHASE 1: PRETRAINING\n  Objective: next-token prediction on massive internet text.\n  GPT-4: estimated 13T tokens, ~$100M compute.\n  Result: base model. Knows language but doesn't know how to be helpful.\n  Ask base model to help you: might respond by asking more questions or\n  giving the Wikipedia article instead of an answer.\n\nPHASE 2: SUPERVISED FINE-TUNING (SFT)\n  Human contractors demonstrate ideal responses to prompts.\n  Model fine-tuned on (prompt, ideal_response) pairs.\n  Teaches the model: WHAT good behavior looks like.\n  Result: model follows instructions much better.\n\nPHASE 3: RLHF (Reinforcement Learning from Human Feedback)\n  Two parts:\n  a) Train reward model: humans rank pairs of responses (A vs B). \n     Reward model learns to score responses.\n  b) RL fine-tuning: optimize the LLM to maximize reward model score,\n     using PPO (Proximal Policy Optimization).\n  Teaches: HOW to be helpful, harmless, honest.\n  Result: ChatGPT-like helpfulness and safety behavior.\n\nRLAIF (RL from AI Feedback):\n  Replace human raters with another AI (Constitutional AI, Claude).\n  Cheaper to scale than human raters.\n  Anthropic's approach for Claude.\n```\n\n---\n\n## Hallucinations — Why LLMs Make Things Up\n\n```\nWHAT IS A HALLUCINATION?\n  LLM generates plausible-sounding but factually incorrect information.\n  \"Albert Einstein was born in Frankfurt in 1879.\" \n  (He was born in Ulm. Both are in Germany but different cities.)\n\nWHY IT HAPPENS:\n  LLMs predict the next token from patterns, not from a database of facts.\n  They optimize for generating COHERENT text, not FACTUAL text.\n  \"The capital of France is ___\" -> \"Paris\" because that's the most common pattern.\n  \"The capital of Turkmenistan is ___\" -> LLM may confidently write \"Ashgabat\"\n  OR may write the wrong answer if training data had errors.\n  When the model doesn't \"know\" something: it generates the most likely-sounding answer.\n  No uncertainty signal in the base model.\n\nMITIGATIONS:\n  Temperature=0: reduces creativity but still hallucinates.\n  RAG (Retrieval-Augmented Generation): retrieve actual docs, put them in context.\n    Model: \"Here are 5 relevant documents [docs]. Answer: [uses docs].\"\n    Less hallucination on factual questions when source is in context.\n  Tool use: give model a search tool. Let it retrieve before answering.\n  Citiation requirement: instruct model to cite sources. Harder to hallucinate\n    when forced to attribute claims.\n  Always verify critical information from LLM output.\n```\n\n---\n\n## Practical LLM API Usage Patterns\n\n```python\n# OpenAI API (GPT-4)\nfrom openai import OpenAI\n\nclient = OpenAI(api_key=\"sk-...\")\n\n# Basic completion\nresponse = client.chat.completions.create(\n    model=\"gpt-4o\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are a helpful assistant.\"},\n        {\"role\": \"user\", \"content\": \"Explain quantum entanglement simply.\"},\n    ],\n    temperature=0.7,\n    max_tokens=500,\n    top_p=0.9,\n)\nprint(response.choices[0].message.content)\n\n# COST CALCULATION:\n# input tokens:  $0.005 per 1K (GPT-4o, Apr 2026 approx)\n# output tokens: $0.015 per 1K\n# 1000 token request + 500 token response = $0.005 + $0.0075 = $0.0125\n\n# STREAMING (better UX for long responses)\nstream = client.chat.completions.create(\n    model=\"gpt-4o\",\n    messages=[{\"role\": \"user\", \"content\": \"Write a story\"}],\n    stream=True,\n)\nfor chunk in stream:\n    if chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)\n```\n\n---\n\n## Open-Source LLMs: Run Locally\n\n```\nOPEN-SOURCE MODELS (2024-2026):\n  LLaMA 3.3 70B:  Meta, Apache 2.0 license, competitive with GPT-3.5\n  Mistral 7B:     Fast, efficient, great for inference\n  Mixtral 8x7B:   MoE architecture, 47B params, 13B active\n  Gemma 2 9B:     Google, efficient, good quality per size\n  Qwen 2.5 72B:   Alibaba, strong coding and math\n  DeepSeek V3:    671B MoE, competitive with GPT-4 frontier\n\nRUNNING LOCALLY:\n  Ollama (easiest): https://ollama.ai\n    ollama pull llama3.3     # download ~4GB\n    ollama run llama3.3      # chat in terminal\n    curl localhost:11434/api/generate  # REST API\n\n  Requirements (rough guide):\n    7B model:  8GB RAM (4-bit quantized: 4GB)\n    13B model: 16GB RAM\n    70B model: 48GB RAM (or RTX 4090 x2)\n\n  M2 MacBook Pro 16GB: runs 7B models well at ~20 tokens/sec.\n  M3 Max 128GB: runs 70B models.\n```\n\n---\n\n## References\n\n### Videos\n- **How GPT models work** by Andrej Karpathy:\n  https://www.youtube.com/watch?v=zjkBMFhNj_g\n  - State of GPT lecture: tokenization, pretraining, SFT, RLHF, sampling.\n- **Intro to Large Language Models** by Andrej Karpathy:\n  https://www.youtube.com/watch?v=zjkBMFhNj_g\n  - 1 hour. The best single overview of LLMs.\n\n### Articles\n- **OpenAI tokenizer playground**: https://platform.openai.com/tokenizer — see token counts live\n- **Hugging Face Course**: https://huggingface.co/learn/nlp-course — free, practical NLP/LLM course\n- **LLM Visualization** (every layer animated): https://bbycroft.net/llm\n\n### Practice\n- **Ollama**: run LLaMA locally free: https://ollama.ai\n- **OpenAI Playground**: experiment with parameters interactively\n- **LangChain/LlamaIndex**: build LLM applications with RAG\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Evaluation** — LLM evaluation tracks perplexity (internal), benchmark accuracy (external), and human preference win-rate.\n\n**Limitations** — LLMs have a fixed context window, no real-time knowledge unless RAG is used, and are susceptible to prompt injection and hallucination.\n\n**Peft** — Parameter-Efficient Fine-Tuning (PEFT) methods like LoRA and prefix-tuning adapt a model by training only a small fraction of parameters.\n\n**Prompting** — Prompt quality directly affects output: clear role, format, and example shots reduce ambiguity and improve consistency.",
   "questions": [
     {
       "id": "llm-q1",
       "type": "mcq",
-      "prompt": "LLM temperature = 0 vs temperature = 1 \u2014 when to use each?",
+      "prompt": "LLM temperature = 0 vs temperature = 1 — when to use each?",
       "choices": [
         "Same output",
-        "Temperature 0: deterministic, highest-probability token always chosen \u2014 use for factual, code, structured output. Temperature 1: more random, creative \u2014 use for brainstorming, creative writing",
+        "Temperature 0: deterministic, highest-probability token always chosen — use for factual, code, structured output. Temperature 1: more random, creative — use for brainstorming, creative writing",
         "Higher temperature = faster",
         "Temperature affects token count"
       ],
       "answerIndex": 1,
-      "explanation": "Temperature scales the probability distribution before sampling. Low temp \u2192 conservative (always picks most likely). High temp \u2192 diverse/creative (samples less likely tokens sometimes). For reliable code generation, use 0.",
+      "explanation": "Temperature scales the probability distribution before sampling. Low temp → conservative (always picks most likely). High temp → diverse/creative (samples less likely tokens sometimes). For reliable code generation, use 0.",
       "tags": [
         "LLM",
         "temperature"
@@ -37,7 +37,7 @@
         "Agents don't use function calling"
       ],
       "answerIndex": 1,
-      "explanation": "Function calling: single LLM turn decides to call a function and returns the call spec. Agent: loop of function call \u2192 observe result \u2192 decide next action \u2192 repeat. Agents use function calling as a building block.",
+      "explanation": "Function calling: single LLM turn decides to call a function and returns the call spec. Agent: loop of function call → observe result → decide next action → repeat. Agents use function calling as a building block.",
       "tags": [
         "LLM",
         "function-calling",
@@ -50,7 +50,7 @@
       "prompt": "Why is RAG (Retrieval Augmented Generation) used instead of fine-tuning for factual Q&A?",
       "choices": [
         "RAG is newer",
-        "RAG provides facts at query time \u2014 current, transparent, updatable without retraining. Fine-tuning bakes knowledge into weights \u2014 stale, opaque, expensive to update. RAG = correct, cheap, up-to-date",
+        "RAG provides facts at query time — current, transparent, updatable without retraining. Fine-tuning bakes knowledge into weights — stale, opaque, expensive to update. RAG = correct, cheap, up-to-date",
         "Fine-tuning doesn't work for Q&A",
         "RAG is always cheaper"
       ],
@@ -68,7 +68,7 @@
       "prompt": "Why does temperature=0 produce deterministic outputs?",
       "choices": [
         "The model picks random tokens",
-        "At temperature=0, argmax is always taken \u2014 the single highest-probability token is always selected",
+        "At temperature=0, argmax is always taken — the single highest-probability token is always selected",
         "Temperature disables sampling",
         "Output is cached"
       ],
@@ -82,10 +82,10 @@
     {
       "id": "llm-q5",
       "type": "mcq",
-      "prompt": "1 token \u2248 how many English words?",
+      "prompt": "1 token ≈ how many English words?",
       "choices": [
         "1 word exactly",
-        "0.75 words \u2014 some words are 2-3 tokens",
+        "0.75 words — some words are 2-3 tokens",
         "3 words",
         "1 character"
       ],
@@ -102,12 +102,12 @@
       "prompt": "Flash Attention (Dao et al.) primarily improves:",
       "choices": [
         "Model accuracy",
-        "Memory efficiency of attention \u2014 avoids materializing the full N\u00d7N attention matrix using tiled IO-aware computation",
+        "Memory efficiency of attention — avoids materializing the full N×N attention matrix using tiled IO-aware computation",
         "Tokenization speed",
         "Training data quality"
       ],
       "answerIndex": 1,
-      "explanation": "Standard attention requires O(N\u00b2) memory for the attention matrix. Flash Attention computes it in tiles, keeping data in fast SRAM \u2014 identical math result, ~3\u00d7 faster.",
+      "explanation": "Standard attention requires O(N²) memory for the attention matrix. Flash Attention computes it in tiles, keeping data in fast SRAM — identical math result, ~3× faster.",
       "tags": [
         "LLM",
         "attention"
@@ -119,7 +119,7 @@
       "prompt": "What is perplexity in language models?",
       "choices": [
         "Error rate",
-        "Measure of how surprised the model is by test text \u2014 lower = model fits data better. PP = exp(average negative log-likelihood)",
+        "Measure of how surprised the model is by test text — lower = model fits data better. PP = exp(average negative log-likelihood)",
         "Training loss at epoch 1",
         "Hallucination rate"
       ],
@@ -136,7 +136,7 @@
       "prompt": "Mixture of Experts (MoE) in LLMs works by:",
       "choices": [
         "Combining multiple independent models via ensemble",
-        "Activating only a subset of model parameters (experts) per token \u2014 dense parameter count with sparse compute",
+        "Activating only a subset of model parameters (experts) per token — dense parameter count with sparse compute",
         "Using multiple GPUs",
         "Expert human review"
       ],
@@ -153,12 +153,12 @@
       "prompt": "In-context learning (few-shot) works without:",
       "choices": [
         "A prompt",
-        "Any gradient updates \u2014 examples in the prompt shift model behavior at inference time only",
+        "Any gradient updates — examples in the prompt shift model behavior at inference time only",
         "A system prompt",
         "A tokenizer"
       ],
       "answerIndex": 1,
-      "explanation": "Few-shot: include (input, output) examples in the prompt. The model pattern-matches and follows the format. No weights are updated \u2014 pure inference.",
+      "explanation": "Few-shot: include (input, output) examples in the prompt. The model pattern-matches and follows the format. No weights are updated — pure inference.",
       "tags": [
         "LLM",
         "prompting"
@@ -170,7 +170,7 @@
       "prompt": "The KV cache in transformer inference serves to:",
       "choices": [
         "Cache HTTP responses",
-        "Store precomputed Key/Value matrices for past tokens \u2014 avoids recomputing them at each new token generation step",
+        "Store precomputed Key/Value matrices for past tokens — avoids recomputing them at each new token generation step",
         "Compress the model",
         "Store embeddings on disk"
       ],
@@ -187,7 +187,7 @@
       "prompt": "Why does output at temperature > 1.0 become incoherent?",
       "choices": [
         "Model overheats",
-        "Logits are divided by temperature before softmax \u2014 high temperature flattens distribution, making low-probability (wrong) tokens nearly as likely as correct ones",
+        "Logits are divided by temperature before softmax — high temperature flattens distribution, making low-probability (wrong) tokens nearly as likely as correct ones",
         "High temperature truncates output",
         "API rate limits",
         ""
@@ -205,12 +205,12 @@
       "prompt": "RLHF-trained models (ChatGPT-style) vs base models differ in:",
       "choices": [
         "Parameter count",
-        "Helpfulness and safety \u2014 RLHF aligns responses to human preferences. Base models predict next tokens from pretraining distribution (including junk)",
+        "Helpfulness and safety — RLHF aligns responses to human preferences. Base models predict next tokens from pretraining distribution (including junk)",
         "Tokenizer",
         "Context window"
       ],
       "answerIndex": 1,
-      "explanation": "Base models are raw next-token predictors. RLHF fine-tunes them to follow instructions, refuse harmful requests, maintain format \u2014 the 'assistant' behavior.",
+      "explanation": "Base models are raw next-token predictors. RLHF fine-tunes them to follow instructions, refuse harmful requests, maintain format — the 'assistant' behavior.",
       "tags": [
         "LLM",
         "RLHF"
@@ -222,7 +222,7 @@
       "prompt": "What causes hallucination in LLMs?",
       "choices": [
         "Insufficient GPU memory",
-        "The model generates plausible-sounding text by pattern matching \u2014 it doesn't verify facts, has no world model, and optimizes fluency over accuracy",
+        "The model generates plausible-sounding text by pattern matching — it doesn't verify facts, has no world model, and optimizes fluency over accuracy",
         "Tokenization errors",
         "Temperature=0"
       ],
@@ -239,7 +239,7 @@
       "prompt": "top_p=0.9 in nucleus sampling means:",
       "choices": [
         "Use top 90 tokens",
-        "Sample from smallest token set whose cumulative probability \u2265 0.9 \u2014 dynamically adaptive, ignores long tail of improbable tokens",
+        "Sample from smallest token set whose cumulative probability ≥ 0.9 — dynamically adaptive, ignores long tail of improbable tokens",
         "90% of max tokens",
         "Use 90% of context"
       ],
@@ -282,7 +282,7 @@
         1,
         2
       ],
-      "explanation": "Cost = (input tokens + output tokens) \u00d7 per-token price. Per-token price depends on model size. Output is typically 2-3\u00d7 input price (autoregressive = slower).",
+      "explanation": "Cost = (input tokens + output tokens) × per-token price. Per-token price depends on model size. Output is typically 2-3× input price (autoregressive = slower).",
       "tags": [
         "LLM",
         "cost"
@@ -296,7 +296,7 @@
         "Model trained on 128K documents",
         "Model can process up to 128K tokens of input + output combined in one call",
         "128K parameters",
-        "Model is 128\u00d7 better"
+        "Model is 128× better"
       ],
       "answerIndex": 1,
       "explanation": "Context window = total token budget per call. Input + output must fit. Longer context = more expensive (quadratic attention cost unless FlashAttention/alternatives used).",
@@ -311,7 +311,7 @@
       "prompt": "Why do LLMs struggle with arithmetic despite being 'smart'?",
       "choices": [
         "They don't know math",
-        "LLMs tokenize digits and do pattern-matching, not symbolic computation \u2014 '2+2' matches '4' by frequency, not understanding. Fails on novel multi-digit arithmetic.",
+        "LLMs tokenize digits and do pattern-matching, not symbolic computation — '2+2' matches '4' by frequency, not understanding. Fails on novel multi-digit arithmetic.",
         "Mathematical training was skipped",
         "Context window too small"
       ],
@@ -328,7 +328,7 @@
       "prompt": "What is speculative decoding?",
       "choices": [
         "Model guesses the question",
-        "A smaller draft model generates N tokens, the large model verifies them in parallel \u2014 same quality, ~3\u00d7 faster for long outputs",
+        "A smaller draft model generates N tokens, the large model verifies them in parallel — same quality, ~3× faster for long outputs",
         "Training technique",
         "Prompt optimization"
       ],
@@ -345,7 +345,7 @@
       "prompt": "Grouped Query Attention (GQA) improves inference by:",
       "choices": [
         "Fewer model parameters",
-        "Multiple query heads share fewer K/V heads \u2014 reduces KV cache memory and bandwidth significantly without accuracy loss",
+        "Multiple query heads share fewer K/V heads — reduces KV cache memory and bandwidth significantly without accuracy loss",
         "Better tokenization",
         "Faster training"
       ],
@@ -354,6 +354,56 @@
       "tags": [
         "LLM",
         "architecture"
+      ]
+    },
+    {
+      "id": "llms-sa1",
+      "type": "shortAnswer",
+      "prompt": "What does the attention mechanism do in a transformer, and why is it powerful?",
+      "sampleAnswer": "Attention allows each token in a sequence to directly attend to all other tokens, computing a weighted sum of their representations. The weights (attention scores) are computed as softmax(QKᵀ/√d) where Q (query), K (key), V (value) are linear projections of the input. This enables the model to capture long-range dependencies between any two tokens regardless of their distance — overcoming the sequential bottleneck of RNNs. Multi-head attention runs multiple independent attention heads in parallel, capturing different relationship types simultaneously.",
+      "criteria": [
+        {
+          "id": "llms-sa1-c1",
+          "concept": "attention computes a weighted sum over all tokens — captures long-range dependencies",
+          "keywords": [
+            "attention",
+            "weighted sum",
+            "all tokens",
+            "long-range",
+            "dependency"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "llms-sa1-c2",
+          "concept": "Q/K/V projections compute relevance scores via softmax(QKᵀ/√d)",
+          "keywords": [
+            "query",
+            "key",
+            "value",
+            "softmax",
+            "score"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "llms-sa1-c3",
+          "concept": "multi-head attention runs parallel heads capturing different relationship types",
+          "keywords": [
+            "multi-head",
+            "parallel",
+            "heads",
+            "different relationships"
+          ],
+          "weight": 25
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Attention lets every token talk to every other token simultaneously — O(n²) but parallelizable.",
+      "tags": [
+        "llm",
+        "attention",
+        "transformer"
       ]
     }
   ],
@@ -369,7 +419,7 @@
     {
       "id": "llm-fc2",
       "front": "Tokens and cost",
-      "back": "~4 chars = 1 token. 1 page \u2248 700 tokens. Cost = (input tokens \u00d7 rate) + (output tokens \u00d7 rate). Output costs more. Long context windows \u2192 higher cost. Right-size the model for the task.",
+      "back": "~4 chars = 1 token. 1 page ≈ 700 tokens. Cost = (input tokens × rate) + (output tokens × rate). Output costs more. Long context windows → higher cost. Right-size the model for the task.",
       "tags": [
         "LLM",
         "tokens",
@@ -388,7 +438,7 @@
     {
       "id": "llm-fc4",
       "front": "KV cache",
-      "back": "Stores precomputed Key/Value tensors for past tokens during autoregressive generation. Avoids redundant computation. Memory = batch \u00d7 sequence_len \u00d7 heads \u00d7 head_dim \u00d7 layers.",
+      "back": "Stores precomputed Key/Value tensors for past tokens during autoregressive generation. Avoids redundant computation. Memory = batch × sequence_len × heads × head_dim × layers.",
       "tags": [
         "LLM",
         "inference"
@@ -424,7 +474,7 @@
     {
       "id": "llm-fc8",
       "front": "Speculative decoding",
-      "back": "Small draft model proposes N tokens \u2192 large model verifies all in 1 forward pass. Accepts matching prefix, rejects first mismatch. Same output distribution, ~3\u00d7 speedup.",
+      "back": "Small draft model proposes N tokens → large model verifies all in 1 forward pass. Accepts matching prefix, rejects first mismatch. Same output distribution, ~3× speedup.",
       "tags": [
         "LLM",
         "inference"
@@ -471,7 +521,7 @@
     "labs": [
       {
         "id": "sampling",
-        "title": "\ud83c\udf9b Lab 1 \u00b7 Sampling parameters",
+        "title": "🎛 Lab 1 · Sampling parameters",
         "description": "## Goal\nGrep every knob in the config.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/llm-lab",
@@ -519,7 +569,7 @@
       },
       {
         "id": "tokens",
-        "title": "\ud83d\udd22 Lab 2 \u00b7 Tokens & context windows",
+        "title": "🔢 Lab 2 · Tokens & context windows",
         "description": "## Goal\nGrep token / context facts.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/llm-lab",
@@ -554,7 +604,7 @@
       },
       {
         "id": "api-call",
-        "title": "\ud83c\udf10 Lab 3 \u00b7 LLM API call",
+        "title": "🌐 Lab 3 · LLM API call",
         "description": "## Goal\nGrep the chat-completion call shape.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/llm-lab",
@@ -590,6 +640,114 @@
             "prompt": "Use `sed` to change `temperature=0.2` to `temperature=0` in `llm-call.py`.",
             "expectCommand": "sed\\s+(-i[^\\s]*\\s+)?(-e\\s+)?[\\\"']?s/temperature=0\\.2/temperature=0"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare encoder-only vs decoder-only transformer architectures.",
+    "items": [
+      {
+        "id": "llms-cc1",
+        "prompt": "Compare encoder-only (BERT) and decoder-only (GPT) transformer architectures.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Encoder-only (BERT)",
+          "content": "# Bidirectional attention — sees all context\n# Input: [CLS] token1 ... tokenN [SEP]\n# Masked language modeling pretraining\n# Good for: classification, NER, QA, embeddings\n# Cannot generate text autoregressively\n# O(n²) attention over full sequence"
+        },
+        "dimensions": [
+          "text generation",
+          "context direction",
+          "task suitability"
+        ],
+        "expectedFindings": [
+          "BERT reads bidirectionally — better for understanding tasks (classification, embedding)",
+          "GPT reads causally — enables autoregressive generation",
+          "For classification, BERT-based models typically outperform GPT",
+          "For generation/chat, GPT-style models are the standard choice"
+        ],
+        "explanation": "Encoder-only for understanding tasks; decoder-only for generation.",
+        "tags": [
+          "llm",
+          "BERT",
+          "GPT",
+          "encoder",
+          "decoder"
+        ],
+        "optionB": {
+          "label": "Decoder-only (GPT)",
+          "content": "# Causal (unidirectional) attention — only left context\n# Autoregressive: generates one token at a time\n# Good for: text generation, completion, chat\n# In-context learning (few-shot)\n# Cannot see future tokens\n# Scales well to very large models"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate GPT vs BERT for text classification.",
+    "items": [
+      {
+        "id": "llms-sj1",
+        "prompt": "You need to classify customer reviews as positive/negative. Fine-tune GPT or BERT?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "GPT-style (decoder-only)",
+            "content": "# Add classification head\n# Use as generative model: 'This review is [positive/negative]'\n# Or: add linear head on last token\n# Strong when fine-tuning is minimal (few-shot)\n# Not optimized for discriminative tasks"
+          },
+          {
+            "id": "b",
+            "label": "BERT-style (encoder-only)",
+            "content": "# Fine-tune on [CLS] token representation\nfrom transformers import BertForSequenceClassification\nmodel = BertForSequenceClassification.from_pretrained('bert-base')\n# Bidirectional context — better understanding\n# Standard for text classification benchmarks\n# Smaller model than GPT — faster to fine-tune"
+          }
+        ],
+        "criteria": [
+          "context utilization",
+          "benchmark performance",
+          "efficiency"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "llms-sj1-j1",
+            "concept": "BERT's bidirectional attention provides richer context for classification than GPT's causal",
+            "keywords": [
+              "BERT",
+              "bidirectional",
+              "richer context",
+              "classification"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "llms-sj1-j2",
+            "concept": "BERT is smaller and faster to fine-tune for classification tasks",
+            "keywords": [
+              "smaller",
+              "faster",
+              "fine-tune",
+              "BERT"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "llms-sj1-j3",
+            "concept": "GPT-style models are better for generation; BERT for discriminative tasks",
+            "keywords": [
+              "discriminative",
+              "BERT",
+              "generative",
+              "GPT",
+              "distinction"
+            ],
+            "weight": 15
+          }
+        ],
+        "explanation": "BERT is the standard for text classification — bidirectional context and smaller model for fine-tuning.",
+        "tags": [
+          "llm",
+          "classification",
+          "BERT",
+          "GPT"
         ]
       }
     ]

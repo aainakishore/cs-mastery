@@ -362,6 +362,55 @@
         "pagination",
         "performance"
       ]
+    },
+    {
+      "id": "relational-databases-sql-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between GROUP BY and HAVING in SQL?",
+      "sampleAnswer": "GROUP BY collapses rows with the same value in the specified column(s) into a single group, enabling aggregate functions (COUNT, SUM, AVG) per group. HAVING is a filter applied after grouping — it filters groups based on aggregate results. WHERE filters rows before grouping. Use HAVING when you want to filter by an aggregate (e.g., departments with more than 10 employees); use WHERE for individual row conditions.",
+      "criteria": [
+        {
+          "id": "relational-databases-sql-sa1-c1",
+          "concept": "GROUP BY collapses rows into groups for aggregate functions",
+          "keywords": [
+            "GROUP BY",
+            "collapse",
+            "aggregate",
+            "group"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "relational-databases-sql-sa1-c2",
+          "concept": "HAVING filters groups after aggregation — used with aggregates",
+          "keywords": [
+            "HAVING",
+            "after",
+            "aggregation",
+            "filter groups"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "relational-databases-sql-sa1-c3",
+          "concept": "WHERE filters individual rows before grouping; HAVING filters groups after",
+          "keywords": [
+            "WHERE",
+            "before",
+            "HAVING",
+            "after",
+            "difference"
+          ],
+          "weight": 25
+        }
+      ],
+      "minWords": 15,
+      "explanation": "WHERE = pre-group row filter; HAVING = post-group aggregate filter.",
+      "tags": [
+        "sql",
+        "GROUP BY",
+        "HAVING"
+      ]
     }
   ],
   "flashcards": [
@@ -608,6 +657,110 @@
             "prompt": "Verify both fixes are present by grepping for `CREATE INDEX|FOREIGN KEY` (case-sensitive).",
             "expectCommand": "grep\\s+.*(CREATE\\s+INDEX|FOREIGN\\s+KEY).*schema\\.sql"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare indexed vs non-indexed query performance.",
+    "items": [
+      {
+        "id": "relational-databases-sql-cc1",
+        "prompt": "A query runs SELECT * FROM orders WHERE customer_id = 42 on a table with 10M rows. Compare with and without an index.",
+        "mode": "compare",
+        "optionA": {
+          "label": "No Index — Full Table Scan",
+          "content": "EXPLAIN SELECT * FROM orders WHERE customer_id=42;\n-- Seq Scan on orders\n-- cost=0.00..180000.00 rows=250000\n-- Must read all 10M rows\n-- O(n) I/O regardless of selectivity\n-- Acceptable for small tables only"
+        },
+        "dimensions": [
+          "I/O cost",
+          "selectivity benefit",
+          "write overhead"
+        ],
+        "expectedFindings": [
+          "Index reduces read from O(n) to O(log n) — 10M → ~23 comparisons",
+          "Index adds O(log n) write overhead on INSERT/UPDATE — trade-off",
+          "Low-selectivity columns (boolean, status) gain little from B-Tree index",
+          "EXPLAIN ANALYZE shows the actual rows read — always check before/after indexing"
+        ],
+        "explanation": "Indexes are a critical write-time cost for read-time gain; always validate with EXPLAIN ANALYZE.",
+        "tags": [
+          "sql",
+          "index",
+          "performance"
+        ],
+        "optionB": {
+          "label": "B-Tree Index on customer_id",
+          "content": "CREATE INDEX idx_orders_cust ON orders(customer_id);\nEXPLAIN SELECT * FROM orders WHERE customer_id=42;\n-- Index Scan using idx_orders_cust\n-- cost=0.56..1234.00 rows=250\n-- O(log n) to find rows\n-- 99.997% of rows skipped"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate INNER JOIN vs LEFT JOIN.",
+    "items": [
+      {
+        "id": "relational-databases-sql-sj1",
+        "prompt": "You need to report all customers, showing their order count (0 if no orders). Which join do you use?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "INNER JOIN",
+            "content": "SELECT c.name, COUNT(o.id) as orders\nFROM customers c\nINNER JOIN orders o ON c.id = o.customer_id\nGROUP BY c.name;\n-- EXCLUDES customers with no orders\n-- Incorrect for this requirement"
+          },
+          {
+            "id": "b",
+            "label": "LEFT JOIN",
+            "content": "SELECT c.name, COUNT(o.id) as orders\nFROM customers c\nLEFT JOIN orders o ON c.id = o.customer_id\nGROUP BY c.name;\n-- INCLUDES all customers\n-- count=0 for customers with no orders (NULL)\n-- Correct for this requirement"
+          }
+        ],
+        "criteria": [
+          "result correctness",
+          "null handling",
+          "use-case fit"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "relational-databases-sql-sj1-j1",
+            "concept": "LEFT JOIN preserves all rows from the left table, NULLs for non-matches",
+            "keywords": [
+              "LEFT JOIN",
+              "all rows",
+              "NULL",
+              "preserve"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "relational-databases-sql-sj1-j2",
+            "concept": "INNER JOIN excludes left-side rows with no match — wrong for 'include all' requirements",
+            "keywords": [
+              "INNER JOIN",
+              "excludes",
+              "no match",
+              "wrong"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "relational-databases-sql-sj1-j3",
+            "concept": "COUNT(o.id) correctly returns 0 for NULL order IDs from LEFT JOIN",
+            "keywords": [
+              "COUNT",
+              "NULL",
+              "zero",
+              "correct"
+            ],
+            "weight": 10
+          }
+        ],
+        "explanation": "LEFT JOIN is required when you must include all left-side rows regardless of matching right-side rows.",
+        "tags": [
+          "sql",
+          "INNER JOIN",
+          "LEFT JOIN"
         ]
       }
     ]

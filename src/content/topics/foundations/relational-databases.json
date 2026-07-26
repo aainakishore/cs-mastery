@@ -392,6 +392,56 @@
         "returning",
         "basics"
       ]
+    },
+    {
+      "id": "relational-databases-sa1",
+      "type": "shortAnswer",
+      "prompt": "What do the four ACID properties guarantee about database transactions?",
+      "sampleAnswer": "ACID stands for Atomicity (a transaction either fully commits or fully rolls back — no partial updates), Consistency (the database transitions from one valid state to another, respecting all constraints), Isolation (concurrent transactions execute as if they were sequential — no dirty reads), and Durability (once committed, data survives crashes via write-ahead log or similar). ACID guarantees are critical for financial transactions, inventory systems, and any use case where partial updates would be incorrect.",
+      "criteria": [
+        {
+          "id": "relational-databases-sa1-c1",
+          "concept": "Atomicity: all-or-nothing — no partial commits",
+          "keywords": [
+            "atomicity",
+            "all-or-nothing",
+            "rollback",
+            "partial"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "relational-databases-sa1-c2",
+          "concept": "Consistency and Isolation: valid state transitions and concurrent isolation",
+          "keywords": [
+            "consistency",
+            "isolation",
+            "valid",
+            "concurrent",
+            "dirty read"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "relational-databases-sa1-c3",
+          "concept": "Durability: committed data survives crashes via WAL",
+          "keywords": [
+            "durability",
+            "crash",
+            "WAL",
+            "committed",
+            "survives"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "ACID is the contract a relational database makes with your application about correctness.",
+      "tags": [
+        "databases",
+        "ACID",
+        "transactions"
+      ]
     }
   ],
   "flashcards": [
@@ -642,6 +692,111 @@
             "prompt": "Verify both fixes are present by grepping for `CREATE INDEX|FOREIGN KEY` (case-sensitive).",
             "expectCommand": "grep\\s+.*(CREATE\\s+INDEX|FOREIGN\\s+KEY).*schema\\.sql"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare normalized vs denormalized schema.",
+    "items": [
+      {
+        "id": "relational-databases-cc1",
+        "prompt": "Compare a 3NF normalized schema vs a denormalized (flat) schema for a read-heavy analytics workload.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Normalized (3NF)",
+          "content": "-- Separate tables, no redundancy\nCREATE TABLE orders (id INT, customer_id INT, ...);\nCREATE TABLE customers (id INT, name VARCHAR, ...);\n-- Query needs JOIN:\nSELECT o.id, c.name FROM orders o\nJOIN customers c ON o.customer_id = c.id;\n-- Writes: fast (update one place)\n-- Reads: JOIN overhead"
+        },
+        "dimensions": [
+          "read performance",
+          "write consistency",
+          "storage overhead"
+        ],
+        "expectedFindings": [
+          "Normalized: minimal redundancy, faster writes, slower reads (JOINs required)",
+          "Denormalized: faster reads (no JOINs), more storage, update anomalies",
+          "OLTP (transactional) systems prefer normalization; OLAP (analytics) prefer denormalization",
+          "Modern column stores (Redshift, BigQuery) are designed around denormalized schemas"
+        ],
+        "explanation": "Normalize for write-heavy transactional systems; denormalize for read-heavy analytics.",
+        "tags": [
+          "databases",
+          "normalization",
+          "denormalization"
+        ],
+        "optionB": {
+          "label": "Denormalized (Flat)",
+          "content": "-- Redundant data, fewer JOINs\nCREATE TABLE orders_flat (\n  order_id INT, customer_name VARCHAR, ...\n);\n-- Query: no JOIN needed\nSELECT order_id, customer_name FROM orders_flat;\n-- Reads: faster (no JOIN)\n-- Writes: must update all copies (anomalies risk)"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate SQL JOIN vs subquery.",
+    "items": [
+      {
+        "id": "relational-databases-sj1",
+        "prompt": "Find all customers who placed at least one order over $500. Write as a JOIN vs a subquery. Which is better?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Subquery (IN clause)",
+            "content": "SELECT DISTINCT c.name\nFROM customers c\nWHERE c.id IN (\n  SELECT o.customer_id FROM orders o\n  WHERE o.amount > 500\n);\n-- May re-execute subquery per outer row (correlated)\n-- Often optimized by planner, but not guaranteed"
+          },
+          {
+            "id": "b",
+            "label": "JOIN",
+            "content": "SELECT DISTINCT c.name\nFROM customers c\nINNER JOIN orders o ON c.id = o.customer_id\nWHERE o.amount > 500;\n-- Optimizer can choose hash join / index scan\n-- Generally more predictable execution plan\n-- Preferred by most query planners"
+          }
+        ],
+        "criteria": [
+          "execution plan predictability",
+          "optimizer behavior",
+          "readability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "relational-databases-sj1-j1",
+            "concept": "JOIN gives the optimizer more freedom to choose optimal execution plan",
+            "keywords": [
+              "JOIN",
+              "optimizer",
+              "execution plan",
+              "freedom"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "relational-databases-sj1-j2",
+            "concept": "correlated subquery may execute once per outer row — O(n²) risk",
+            "keywords": [
+              "correlated",
+              "subquery",
+              "O(n²)",
+              "per row",
+              "risk"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "relational-databases-sj1-j3",
+            "concept": "modern planners often rewrite IN subqueries to JOINs, but JOIN is more predictable",
+            "keywords": [
+              "planner",
+              "rewrite",
+              "predictable",
+              "modern"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "JOIN is generally preferred for its predictable optimizer behavior; subqueries are acceptable but watch for correlated cases.",
+        "tags": [
+          "databases",
+          "JOIN",
+          "subquery"
         ]
       }
     ]

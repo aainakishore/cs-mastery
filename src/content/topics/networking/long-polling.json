@@ -7,7 +7,7 @@
   "prereqs": [
     "websockets"
   ],
-  "guide": "# Long Polling and HTTP Push Techniques\n\nWhen real-time server\u2192client updates are needed, several patterns exist without WebSockets.\n\n## The Polling Problem\n\n```\nShort Polling (bad):\n  Client: GET /events \u2192 Server: 200 (no new events)  \u2190 wasted request\n  (repeat every N seconds)\n  Cost: many requests, high latency, wasted bandwidth\n\nLong Polling (better):\n  Client: GET /events \u2192 Server: [HOLDS response until event]\n  Server: 200 { event: \"message\" }  \u2190 returns when event available\n  Client: immediately sends new GET /events\n```\n\n## Long Polling Mechanics\n\n```\n1. Client sends request to /events\n2. Server checks for new events:\n   - If events available: respond immediately with 200\n   - If no events: hold connection open (wait up to 30s)\n3. When event occurs OR timeout: respond to client\n4. Client processes response and immediately opens new request\n5. Server also includes a timeout/empty response so client retries\n\nThis creates the impression of \"push\" \u2014 latency = time to event\n```\n\n## Server-Sent Events (SSE) \u2014 Modern Alternative\n\n```\nGET /events HTTP/1.1\nAccept: text/event-stream\n\nHTTP/1.1 200 OK\nContent-Type: text/event-stream\nCache-Control: no-cache\n\ndata: { \"type\": \"message\", \"text\": \"Hello\" }\n\ndata: { \"type\": \"update\", \"count\": 42 }\n                                    \u2190 connection stays open; server can push any time\n\nid: 123                             \u2190 client can resume from this ID if reconnected\nevent: custom-type                  \u2190 named event types\n```\n\n**SSE advantages:**\n- Standard HTTP \u2014 no special server setup\n- Auto-reconnect built into browser EventSource API\n- Works over HTTP/2 with multiplexing\n- Simpler than WebSocket for one-way push\n\n## JavaScript Examples\n\n```javascript\n// Long polling\nasync function longPoll() {\n  try {\n    const res = await fetch('/events?lastId=' + lastId, { signal: controller.signal });\n    const data = await res.json();\n    process(data);\n  } catch(e) {\n    await sleep(2000);  // backoff on error\n  }\n  longPoll();  // immediately re-poll\n}\n\n// SSE\nconst source = new EventSource('/events');\nsource.onmessage = (e) => console.log(JSON.parse(e.data));\nsource.onerror   = (e) => console.error('SSE error', e);\n// Auto-reconnects on disconnect\n```\n\n## Comparison Table\n\n| Technique | Latency | Complexity | Direction | Protocol |\n|---|---|---|---|---|\n| Short Poll | High | Low | Any | HTTP |\n| Long Poll | Low-med | Med | Any | HTTP |\n| SSE | Low | Low | Server\u2192Client | HTTP |\n| WebSocket | Very Low | High | Bidirectional | WS |\n\n## Common Pitfalls\n- **Long polling server resource exhaustion** \u2014 holding many open connections ties up threads/memory. Use an event-loop server (Node.js, async Python).\n- **Not handling SSE reconnection with last event ID** \u2014 include `id:` field so client can use `Last-Event-ID` header on reconnect to avoid missed events.\n- **SSE over HTTP/1.1 browser limits** \u2014 browsers allow max 6 connections per domain over HTTP/1.1. Multiple SSE tabs saturate this. HTTP/2 multiplexes everything on one connection.\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**C10K** \u2014 C10k problem: serving 10,000 simultaneous connections requires non-blocking I/O and event loop architectures (Node.js, nginx, Go) instead of one-thread-per-connection.\n\n**Comet** \u2014 Comet is the umbrella term for server-push techniques over HTTP (long-polling, forever-frame, streaming) that predate WebSockets.\n\n**Configuration** \u2014 Configure long-poll timeout to be shorter than upstream proxy timeouts (e.g., 20s vs nginx's default 60s proxy_read_timeout) to avoid 502 errors.\n\n**Efficiency** \u2014 Long-polling is less efficient than WebSockets: each response requires a new HTTP handshake; suitable for low-frequency updates or environments that block WebSockets.\n\n**History** \u2014 Long-polling emerged ~2008 as a workaround when WebSockets didn't exist; it was superseded by WebSockets (2011) and SSE for most use cases.\n\n**Implementation** \u2014 Server implementation: hold the request open (deferred response), write+flush when data arrives, respond with 200 + data, close; client re-connects immediately.\n\n**Load Balancing** \u2014 Sticky sessions (consistent hashing by client IP or cookie) ensure long-poll requests reach the same server process that holds the client's pending response.\n\n**Proxy** \u2014 Reverse proxies must be configured with long read timeouts (e.g., `proxy_read_timeout 90s` in nginx) to prevent premature 504 gateway-timeout errors.\n\n**Reliability** \u2014 Reliability: include a sequence ID in each event so clients can detect gaps on reconnect and request a replay of missed messages.\n\n**Scalability** \u2014 Scale long-polling with an event bus (Redis Pub/Sub, Kafka): any server can publish; all servers subscribe and forward events to their holding connections.\n\n**Trade Offs** \u2014 Trade-offs vs WebSockets: long-polling works through all firewalls/proxies; WebSockets may be blocked in restricted networks; both deliver real-time updates.",
+  "guide": "# Long Polling and HTTP Push Techniques\n\nWhen real-time server→client updates are needed, several patterns exist without WebSockets.\n\n## The Polling Problem\n\n```\nShort Polling (bad):\n  Client: GET /events → Server: 200 (no new events)  ← wasted request\n  (repeat every N seconds)\n  Cost: many requests, high latency, wasted bandwidth\n\nLong Polling (better):\n  Client: GET /events → Server: [HOLDS response until event]\n  Server: 200 { event: \"message\" }  ← returns when event available\n  Client: immediately sends new GET /events\n```\n\n## Long Polling Mechanics\n\n```\n1. Client sends request to /events\n2. Server checks for new events:\n   - If events available: respond immediately with 200\n   - If no events: hold connection open (wait up to 30s)\n3. When event occurs OR timeout: respond to client\n4. Client processes response and immediately opens new request\n5. Server also includes a timeout/empty response so client retries\n\nThis creates the impression of \"push\" — latency = time to event\n```\n\n## Server-Sent Events (SSE) — Modern Alternative\n\n```\nGET /events HTTP/1.1\nAccept: text/event-stream\n\nHTTP/1.1 200 OK\nContent-Type: text/event-stream\nCache-Control: no-cache\n\ndata: { \"type\": \"message\", \"text\": \"Hello\" }\n\ndata: { \"type\": \"update\", \"count\": 42 }\n                                    ← connection stays open; server can push any time\n\nid: 123                             ← client can resume from this ID if reconnected\nevent: custom-type                  ← named event types\n```\n\n**SSE advantages:**\n- Standard HTTP — no special server setup\n- Auto-reconnect built into browser EventSource API\n- Works over HTTP/2 with multiplexing\n- Simpler than WebSocket for one-way push\n\n## JavaScript Examples\n\n```javascript\n// Long polling\nasync function longPoll() {\n  try {\n    const res = await fetch('/events?lastId=' + lastId, { signal: controller.signal });\n    const data = await res.json();\n    process(data);\n  } catch(e) {\n    await sleep(2000);  // backoff on error\n  }\n  longPoll();  // immediately re-poll\n}\n\n// SSE\nconst source = new EventSource('/events');\nsource.onmessage = (e) => console.log(JSON.parse(e.data));\nsource.onerror   = (e) => console.error('SSE error', e);\n// Auto-reconnects on disconnect\n```\n\n## Comparison Table\n\n| Technique | Latency | Complexity | Direction | Protocol |\n|---|---|---|---|---|\n| Short Poll | High | Low | Any | HTTP |\n| Long Poll | Low-med | Med | Any | HTTP |\n| SSE | Low | Low | Server→Client | HTTP |\n| WebSocket | Very Low | High | Bidirectional | WS |\n\n## Common Pitfalls\n- **Long polling server resource exhaustion** — holding many open connections ties up threads/memory. Use an event-loop server (Node.js, async Python).\n- **Not handling SSE reconnection with last event ID** — include `id:` field so client can use `Last-Event-ID` header on reconnect to avoid missed events.\n- **SSE over HTTP/1.1 browser limits** — browsers allow max 6 connections per domain over HTTP/1.1. Multiple SSE tabs saturate this. HTTP/2 multiplexes everything on one connection.\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**C10K** — C10k problem: serving 10,000 simultaneous connections requires non-blocking I/O and event loop architectures (Node.js, nginx, Go) instead of one-thread-per-connection.\n\n**Comet** — Comet is the umbrella term for server-push techniques over HTTP (long-polling, forever-frame, streaming) that predate WebSockets.\n\n**Configuration** — Configure long-poll timeout to be shorter than upstream proxy timeouts (e.g., 20s vs nginx's default 60s proxy_read_timeout) to avoid 502 errors.\n\n**Efficiency** — Long-polling is less efficient than WebSockets: each response requires a new HTTP handshake; suitable for low-frequency updates or environments that block WebSockets.\n\n**History** — Long-polling emerged ~2008 as a workaround when WebSockets didn't exist; it was superseded by WebSockets (2011) and SSE for most use cases.\n\n**Implementation** — Server implementation: hold the request open (deferred response), write+flush when data arrives, respond with 200 + data, close; client re-connects immediately.\n\n**Load Balancing** — Sticky sessions (consistent hashing by client IP or cookie) ensure long-poll requests reach the same server process that holds the client's pending response.\n\n**Proxy** — Reverse proxies must be configured with long read timeouts (e.g., `proxy_read_timeout 90s` in nginx) to prevent premature 504 gateway-timeout errors.\n\n**Reliability** — Reliability: include a sequence ID in each event so clients can detect gaps on reconnect and request a replay of missed messages.\n\n**Scalability** — Scale long-polling with an event bus (Redis Pub/Sub, Kafka): any server can publish; all servers subscribe and forward events to their holding connections.\n\n**Trade Offs** — Trade-offs vs WebSockets: long-polling works through all firewalls/proxies; WebSockets may be blocked in restricted networks; both deliver real-time updates.",
   "questions": [
     {
       "id": "lp-q1",
@@ -15,12 +15,12 @@
       "prompt": "How does long polling differ from short polling?",
       "choices": [
         "Long polling uses WebSocket under the hood",
-        "Long polling: server holds the request open until data is available (then responds). Short polling: server responds immediately whether or not there's data \u2014 resulting in many empty responses",
+        "Long polling: server holds the request open until data is available (then responds). Short polling: server responds immediately whether or not there's data — resulting in many empty responses",
         "Long polling uses UDP",
         "Long polling requires server push support"
       ],
       "answerIndex": 1,
-      "explanation": "Short polling: constant empty responses waste bandwidth. Long polling: server delays the response until an event occurs or a timeout. Client immediately re-requests \u2014 net effect is near-real-time with fewer wasted requests.",
+      "explanation": "Short polling: constant empty responses waste bandwidth. Long polling: server delays the response until an event occurs or a timeout. Client immediately re-requests — net effect is near-real-time with fewer wasted requests.",
       "tags": [
         "long-polling"
       ]
@@ -31,7 +31,7 @@
       "prompt": "SSE vs WebSocket for a stock ticker (server pushes prices, no client messages needed)?",
       "choices": [
         "WebSocket always",
-        "SSE \u2014 simpler, HTTP-based, built-in auto-reconnect, sufficient for one-way server\u2192client push",
+        "SSE — simpler, HTTP-based, built-in auto-reconnect, sufficient for one-way server→client push",
         "They are equivalent",
         "Long polling"
       ],
@@ -54,7 +54,7 @@
         "HTTP/1.1 doesn't support streaming"
       ],
       "answerIndex": 1,
-      "explanation": "HTTP/1.1 browser limit: 6 connections/domain. 6 tabs with SSE = all connections used. HTTP/2 solves this \u2014 all SSE streams share one multiplexed TCP connection.",
+      "explanation": "HTTP/1.1 browser limit: 6 connections/domain. 6 tabs with SSE = all connections used. HTTP/2 solves this — all SSE streams share one multiplexed TCP connection.",
       "tags": [
         "SSE",
         "HTTP/2"
@@ -66,7 +66,7 @@
       "prompt": "What is the main advantage of long polling over short polling?",
       "choices": [
         "It uses less CPU on client",
-        "Server holds the request until data is available \u2014 client gets near-real-time updates without empty responses, reducing wasted API calls",
+        "Server holds the request until data is available — client gets near-real-time updates without empty responses, reducing wasted API calls",
         "It is bidirectional",
         "It uses less bandwidth always"
       ],
@@ -100,12 +100,12 @@
       "prompt": "What server resource does long polling use that short polling doesn't?",
       "choices": [
         "More CPU",
-        "Server thread or connection slot held open while waiting \u2014 at 10,000 concurrent long-poll clients, 10,000 server threads/connections are occupied (C10K problem)",
+        "Server thread or connection slot held open while waiting — at 10,000 concurrent long-poll clients, 10,000 server threads/connections are occupied (C10K problem)",
         "More disk I/O",
         "More network bandwidth"
       ],
       "answerIndex": 1,
-      "explanation": "Long poll holds a connection open. At scale: 10K clients = 10K open connections. Traditional thread-per-connection: 10K threads = high memory. Async I/O (Node.js, Nginx, async Java) handles this well \u2014 connections are cheap, IO is async. WebSocket is similar but more efficient for high-frequency updates.",
+      "explanation": "Long poll holds a connection open. At scale: 10K clients = 10K open connections. Traditional thread-per-connection: 10K threads = high memory. Async I/O (Node.js, Nginx, async Java) handles this well — connections are cheap, IO is async. WebSocket is similar but more efficient for high-frequency updates.",
       "tags": [
         "long-polling",
         "scalability",
@@ -136,7 +136,7 @@
       "prompt": "What HTTP timeout can break long polling?",
       "choices": [
         "SSL handshake timeout",
-        "Network proxy or load balancer timeout \u2014 if request sits open longer than proxy's idle timeout (e.g., 60s), connection is closed. Server must respond within timeout.",
+        "Network proxy or load balancer timeout — if request sits open longer than proxy's idle timeout (e.g., 60s), connection is closed. Server must respond within timeout.",
         "DNS timeout",
         "TCP keepalive timeout"
       ],
@@ -208,7 +208,7 @@
       "prompt": "What is 'Comet' in web development history?",
       "choices": [
         "A JavaScript framework",
-        "A web programming model from ~2006-2010 enabling server push via long polling and streaming techniques \u2014 the predecessor to WebSocket",
+        "A web programming model from ~2006-2010 enabling server push via long polling and streaming techniques — the predecessor to WebSocket",
         "A CSS animation library",
         "A database driver"
       ],
@@ -290,7 +290,7 @@
         3,
         1
       ],
-      "explanation": "Client connects \u2192 server holds \u2192 event arrives and server responds \u2192 client reconnects immediately.",
+      "explanation": "Client connects → server holds → event arrives and server responds → client reconnects immediately.",
       "tags": [
         "implementation",
         "scalability"
@@ -390,13 +390,60 @@
         "reliability",
         "implementation"
       ]
+    },
+    {
+      "id": "long-polling-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between long polling and regular (short) polling?",
+      "sampleAnswer": "Regular polling: the client sends a request, server responds immediately (even if no data), and the client waits a fixed interval before asking again. This wastes bandwidth with empty responses. Long polling: the client sends a request, the server holds the connection open until new data is available (or a timeout). When data arrives, the server responds, the client processes it, and immediately sends another request. Long polling reduces empty responses and decreases latency.",
+      "criteria": [
+        {
+          "id": "long-polling-sa1-c1",
+          "concept": "regular polling: server responds immediately, client waits interval before re-polling",
+          "keywords": [
+            "regular polling",
+            "immediate response",
+            "interval",
+            "empty responses"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "long-polling-sa1-c2",
+          "concept": "long polling: server holds connection until data available — fewer empty responses",
+          "keywords": [
+            "long polling",
+            "hold connection",
+            "data available",
+            "fewer empty"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "long-polling-sa1-c3",
+          "concept": "long polling reduces latency vs short polling — near-real-time",
+          "keywords": [
+            "near-real-time",
+            "lower latency",
+            "long polling"
+          ],
+          "weight": 20
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Long polling reduces wasted requests by waiting for data before responding.",
+      "tags": [
+        "long-polling",
+        "polling",
+        "real-time"
+      ]
     }
   ],
   "flashcards": [
     {
       "id": "lp-fc1",
       "front": "Long polling pattern",
-      "back": "Client requests \u2192 server HOLDS until event/timeout \u2192 responds \u2192 client immediately re-requests. Near-real-time with HTTP. Resource-intensive (holding connections). Use event-loop servers (Node.js).",
+      "back": "Client requests → server HOLDS until event/timeout → responds → client immediately re-requests. Near-real-time with HTTP. Resource-intensive (holding connections). Use event-loop servers (Node.js).",
       "tags": [
         "long-polling"
       ]
@@ -404,7 +451,7 @@
     {
       "id": "lp-fc2",
       "front": "SSE (Server-Sent Events)",
-      "back": "Content-Type: text/event-stream. Server pushes 'data: ...\\n\\n' lines. Auto-reconnects via EventSource. Resumable via id + Last-Event-ID. One-way server\u2192client. Simple, HTTP-native.",
+      "back": "Content-Type: text/event-stream. Server pushes 'data: ...\\n\\n' lines. Auto-reconnects via EventSource. Resumable via id + Last-Event-ID. One-way server→client. Simple, HTTP-native.",
       "tags": [
         "SSE"
       ]
@@ -412,7 +459,7 @@
     {
       "id": "lp-fc3",
       "front": "Choosing push mechanism",
-      "back": "Short poll: simple/rare. Long poll: legacy, broad compat. SSE: server\u2192client push, simple, HTTP/2 friendly. WebSocket: bidirectional, real-time, gaming/chat.",
+      "back": "Short poll: simple/rare. Long poll: legacy, broad compat. SSE: server→client push, simple, HTTP/2 friendly. WebSocket: bidirectional, real-time, gaming/chat.",
       "tags": [
         "long-polling",
         "SSE"
@@ -508,7 +555,7 @@
     "labs": [
       {
         "id": "compare-polling",
-        "title": "\ud83d\udd04 Lab 1 \u00b7 Compare short vs long polling",
+        "title": "🔄 Lab 1 · Compare short vs long polling",
         "description": "## Goal\nGrep both client files and identify the differences.\n\n**Commands:** `grep`, `grep -r`",
         "setup": {
           "scratchDir": "/home/student/poll-lab",
@@ -547,6 +594,110 @@
             "prompt": "Find the recursive `poll()` reconnect call.",
             "expectCommand": "grep\\s+.*\\bpoll\\(\\).*long_poll\\.js"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare long polling vs WebSocket for real-time updates.",
+    "items": [
+      {
+        "id": "long-polling-cc1",
+        "prompt": "Compare long polling and WebSocket for delivering real-time updates to 10,000 concurrent users.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Long Polling",
+          "content": "# Client: fetch('/updates').then(d=>{ process(d); poll(); })\n# Server: hold each connection up to 30s\n# 10,000 users = 10,000 pending HTTP connections\n# Standard HTTP infrastructure (load balancers, proxies)\n# Higher server memory per connection (HTTP overhead)\n# ~500ms-1s latency"
+        },
+        "dimensions": [
+          "connection overhead",
+          "message latency",
+          "infrastructure requirements"
+        ],
+        "expectedFindings": [
+          "WebSocket has lower per-connection overhead — ~2KB vs 8KB+ HTTP headers",
+          "WebSocket delivers <100ms; long polling ~500ms-1s",
+          "Long polling works with any HTTP infrastructure; WebSocket needs WS-aware proxies",
+          "For infrequent updates (<1/min), long polling overhead is acceptable"
+        ],
+        "explanation": "WebSocket is more efficient at scale; long polling works with standard HTTP infrastructure for lower-frequency updates.",
+        "tags": [
+          "long-polling",
+          "WebSocket",
+          "scale"
+        ],
+        "optionB": {
+          "label": "WebSocket",
+          "content": "# Persistent TCP connection after upgrade\n# 10,000 users = 10,000 persistent WS connections\n# Less overhead per connection (~2KB vs ~8KB HTTP)\n# Sub-100ms message delivery\n# Requires WebSocket-aware load balancer (sticky sessions or pub/sub)\n# Better throughput for high-frequency updates"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate long polling vs SSE for notification delivery.",
+    "items": [
+      {
+        "id": "long-polling-sj1",
+        "prompt": "You need to push infrequent notifications (1-5 per hour) to browser clients. Long polling or SSE?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Long polling",
+            "content": "// Re-open connection after each notification\nfunction poll() {\n  fetch('/notifications').then(r=>r.json())\n    .then(notifs=>{ show(notifs); poll(); });\n}\n// Works everywhere\n// Connection re-established per notification\n// Slight latency penalty on reconnect"
+          },
+          {
+            "id": "b",
+            "label": "Server-Sent Events (SSE)",
+            "content": "const es = new EventSource('/notifications/stream');\nes.onmessage = e => show(JSON.parse(e.data));\n// Persistent HTTP connection\n// Auto-reconnect built-in\n// Browser-native API\n// Simpler server code\n// Works through standard HTTP proxies"
+          }
+        ],
+        "criteria": [
+          "connection overhead",
+          "implementation simplicity",
+          "auto-reconnect"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "long-polling-sj1-j1",
+            "concept": "SSE maintains a persistent connection with auto-reconnect — simpler than long polling",
+            "keywords": [
+              "SSE",
+              "persistent",
+              "auto-reconnect",
+              "simpler"
+            ],
+            "weight": 50
+          },
+          {
+            "id": "long-polling-sj1-j2",
+            "concept": "SSE is built into browsers — no special client library needed",
+            "keywords": [
+              "SSE",
+              "browser-native",
+              "built-in",
+              "EventSource"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "long-polling-sj1-j3",
+            "concept": "for infrequent notifications, SSE's persistent connection is preferable to repeated reconnects",
+            "keywords": [
+              "infrequent",
+              "SSE",
+              "persistent",
+              "reconnect cost"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "SSE is simpler and more efficient than long polling for server-to-client push with auto-reconnect.",
+        "tags": [
+          "long-polling",
+          "SSE",
+          "notifications"
         ]
       }
     ]

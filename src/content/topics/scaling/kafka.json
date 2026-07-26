@@ -7,7 +7,7 @@
   "prereqs": [
     "sharding"
   ],
-  "guide": "# Apache Kafka\n\n## What Is Kafka? The Problem It Solves\n\nImagine an e-commerce platform. When a user places an order, ten things need to happen:\nsend confirmation email, update inventory, notify the warehouse, charge the card,\nupdate loyalty points, trigger analytics, start fraud check, update the user dashboard,\nnotify the shipping service, and update the recommendation engine.\n\n**Option A \u2014 Direct calls (synchronous):**\n```\nOrder Service calls all 10 services one by one.\nProblems:\n  - Slow: must wait for each to finish (sequential or complex parallel code)\n  - Brittle: if Email Service is down, the ENTIRE ORDER FAILS\n  - Tight coupling: Order Service must know about all 10 services\n  - Scaling: each service must scale with Order Service traffic\n```\n\n**Option B \u2014 Kafka (event streaming):**\n```\nOrder Service publishes ONE event: OrderPlaced -> Kafka topic\nDone. Returns to user instantly.\n\nAll 10 services independently subscribe to the topic.\nEach reads at its own pace. Email Service is down? It catches up when it recovers.\nNew 11th service (analytics v2)? Just subscribe \u2014 no changes to Order Service.\n```\n\nKafka is a **distributed event streaming platform**. Think of it as a\nmassively scalable, durable, replayable message log that services can publish\nto and consume from independently.\n\n---\n\n## Core Concepts\n\n```\nTOPIC:\n  A named category/feed of events.\n  \"orders\", \"user-signups\", \"payments\", \"page-views\"\n  Events are published TO topics.\n  Consumers subscribe to topics.\n\nPARTITION:\n  Topics are split into partitions for parallelism.\n  Topic \"orders\" might have 12 partitions.\n  Events in one partition are ORDERED (older events first).\n  Across partitions: no ordering guarantee.\n\n  Topic: orders\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502 Partition 0: [e1] [e5] [e9]  [e13] \u2502 \u2190 events appended, never deleted early\n  \u2502 Partition 1: [e2] [e6] [e10] [e14] \u2502\n  \u2502 Partition 2: [e3] [e7] [e11] [e15] \u2502\n  \u2502 Partition 3: [e4] [e8] [e12] [e16] \u2502\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\nOFFSET:\n  A sequential integer ID for each event within a partition.\n  Partition 0: offset 0 = first event, offset 1 = second, etc.\n  Consumers track their offset: \"I've processed up to offset 47 in partition 0\".\n  This enables: replay (go back to offset 0), pause/resume, exactly-once delivery.\n\nBROKER:\n  A Kafka server that stores partitions and serves producers/consumers.\n  A Kafka cluster has 3-9+ brokers for HA and throughput.\n\nPRODUCER:\n  Client that publishes events to a topic.\n  Decides which partition to write to: round-robin, by key hash, or custom.\n\nCONSUMER:\n  Client that reads events from a topic.\n\nCONSUMER GROUP:\n  Multiple consumers coordinated to read a topic together.\n  Each partition is assigned to exactly one consumer in the group.\n  Adding consumers = parallel processing (up to one per partition).\n```\n\n---\n\n## The Key Insight: Consumer Groups Enable Fan-Out\n\n```\nMultiple consumer groups can independently read the SAME topic.\nEach group gets ALL messages, independently of other groups.\n\nTopic: orders (4 partitions, 1000 msg/sec)\n                    \u2502\n          \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n          \u25bc         \u25bc         \u25bc\nConsumer Group A  Group B   Group C\n(Email Service)  (Analytics) (Inventory)\n  [C1][C2]         [C1]       [C1][C2][C3]\n    Reads all       Reads all    Reads all\n    messages        messages     messages\n  Offset: 500     Offset: 800  Offset: 300\n  (email is fast) (analytics  (inventory\n                   is fast)    needs catch-up)\n\nEach group tracks its own offset.\nSlow group (Inventory at offset 300) doesn't affect other groups.\nIf Inventory crashes: it restarts at offset 300 and resumes.\n```\n\nThis is what makes Kafka fundamentally different from SQS:\n- SQS: message consumed = deleted forever, one consumer group\n- Kafka: message retained (configurable days/weeks), multiple groups read independently\n\n---\n\n## Kafka vs SQS vs RabbitMQ\n\n```\n+------------------+-------------------+------------------+--------------------+\n| Feature          | Kafka             | SQS              | RabbitMQ           |\n+------------------+-------------------+------------------+--------------------+\n| Model            | Event log (stream)| Work queue       | Message broker     |\n| Message retention| Days/weeks/forever| Max 14 days      | Until consumed     |\n| Replay           | Yes (any offset)  | No               | No                 |\n| Consumer groups  | Multiple independent| One group       | Multiple queues   |\n| Throughput       | Millions msg/sec  | Unlimited API    | ~50K msg/sec       |\n| Ordering         | Per partition     | FIFO only in $.fifo| Per queue       |\n| Ops complexity   | High (cluster)    | Zero (managed)   | Medium             |\n| Use case         | Event streaming   | Task queues      | Complex routing    |\n+------------------+-------------------+------------------+--------------------+\n\nUSE KAFKA WHEN:\n  Multiple services need to react to the same events (fan-out)\n  You need event replay (audit, reprocessing, new service catch-up)\n  High-throughput streaming (millions of events/second)\n  Event sourcing architecture\n  Real-time analytics pipelines (Kafka -> Spark/Flink -> dashboard)\n\nUSE SQS WHEN:\n  Simple task queue (send email, process payment)\n  Don't need replay\n  Don't want to manage infrastructure (SQS is fully managed)\n\nUSE RABBITMQ WHEN:\n  Complex message routing (exchanges with patterns)\n  Traditional message broker patterns (request-reply, pub-sub)\n  Existing AMQP ecosystem\n```\n\n---\n\n## Kafka Retention \u2014 Events Stay Around\n\n```\nKafka KEEPS events by default. They are not deleted when consumed.\n\nRetention policy options:\n  Time-based:  delete events older than 7 days (default)\n  Size-based:  delete oldest events when topic exceeds 50GB\n  Compacted:   keep only the LATEST event per key (for state tables)\n\nExample: user-profiles topic with compaction\n  Event 1: key=user123  value={name: Alice, email: a@b.com}\n  Event 2: key=user456  value={name: Bob, ...}\n  Event 3: key=user123  value={name: Alice, email: newemail@b.com}  <- update\n  After compaction: only event 3 for user123 (latest) is kept.\n  Event 1 is deleted (superseded by event 3).\n\nThis is why Kafka can serve as a source of truth for state:\n  New service joins -> reads compacted topic -> gets current state of all users.\n  Full database snapshot via Kafka!\n\nREPLAY USE CASE:\n  Analytics service crashes, restores from backup at offset 0.\n  Replays all events from day 1.\n  Gets back to current state without any data loss.\n```\n\n---\n\n## Kafka Architecture \u2014 Cluster and Replication\n\n```\nCLUSTER SETUP (3 brokers minimum for HA):\n\n  Broker 1          Broker 2          Broker 3\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510      \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510      \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502 P0 Leader\u2502      \u2502 P1 Leader\u2502      \u2502 P2 Leader\u2502\n  \u2502 P1 Replica      \u2502 P2 Replica      \u2502 P0 Replica\n  \u2502 P2 Replica      \u2502 P0 Replica      \u2502 P1 Replica\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518      \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518      \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\nEach partition has ONE leader and N replicas.\nAll reads/writes go to the leader.\nReplicas stay in sync (In-Sync Replicas = ISR).\n\nREPLICATION FACTOR:\n  replication.factor=3: partition copied to 3 brokers.\n  Broker 1 dies: Broker 2 or 3 has a complete replica. Automatic leader election.\n  No data loss. Consumers/producers reconnect to new leader automatically.\n\nZOOKEEPER (OLD) vs KRaft (NEW):\n  Old: Kafka required ZooKeeper for cluster coordination (separate process).\n  New (Kafka 3.x+): KRaft mode \u2014 Kafka manages its own metadata.\n  KRaft simplifies operations significantly. New clusters: use KRaft.\n```\n\n---\n\n## Producer Configuration \u2014 Delivery Guarantees\n\n```\nacks SETTING (how many brokers must acknowledge before \"success\"):\n\n  acks=0:  Fire and forget. No confirmation. Fastest. May lose messages.\n  acks=1:  Leader must confirm. Default. Leader crash before replica sync = message lost.\n  acks=all: All in-sync replicas must confirm. Slowest. No data loss.\n           Combine with min.insync.replicas=2 for true durability.\n\nIDEMPOTENT PRODUCER:\n  enable.idempotence=true\n  If network error causes retry, Kafka deduplicates on the broker side.\n  Prevents duplicate messages from producer retries.\n  Required for exactly-once semantics.\n\nEXACTLY-ONCE SEMANTICS (EOS):\n  Combine: idempotent producer + Kafka transactions.\n  atomically: produce to topic A AND commit consumer offset together.\n  Use for: financial events where duplicates cause business problems.\n\nCOMPRESSION:\n  lz4 or snappy compression on producer reduces network I/O 3-5x.\n  Critical for high-volume topics. Near-zero CPU overhead.\n```\n\n---\n\n## Consumer Configuration\n\n```\nAUTO OFFSET COMMIT (dangerous default):\n  enable.auto.commit=true  <- commits offset every 5 seconds automatically\n  Problem: commit happens BEFORE processing completes.\n  If consumer crashes after commit but before processing: event is LOST.\n\n  SAFE PATTERN: disable auto-commit, manually commit AFTER processing:\n    consumer.poll() -> process records -> consumer.commitSync()\n\nCONSUMER LAG:\n  consumer lag = latest_offset - consumer_current_offset\n  If lag is growing: consumers are falling behind production rate.\n  Alert on lag > threshold (depend on your SLA).\n  Fix: add more consumers (up to partition count), or increase throughput.\n\nREBALANCING:\n  When consumer joins or leaves a group, Kafka reassigns partitions.\n  During rebalance: ALL consumers stop processing (\"stop the world\").\n  Minimize rebalances: tune session.timeout.ms and heartbeat.interval.ms.\n  Kafka 3.x: cooperative incremental rebalancing (less disruptive).\n```\n\n---\n\n## Real-World Kafka Patterns\n\n```\nEVENT SOURCING:\n  Every change is an event. Events stored in Kafka forever.\n  State = replay of all events from beginning.\n  Database becomes a cache/view of the event log.\n\nCQRS + KAFKA:\n  Command side: write events to Kafka.\n  Query side: service consumes events, builds optimised read model.\n  Read and write models independently scalable.\n\nKAFKA STREAMS / KSQLDB:\n  Stream processing ON Kafka without external system.\n  count orders per minute, join streams, aggregate.\n  Example: real-time fraud detection on transaction stream.\n\nCHANGE DATA CAPTURE (CDC):\n  Debezium connector reads MySQL/PostgreSQL WAL.\n  Every database INSERT/UPDATE/DELETE -> Kafka event.\n  Other services react to DB changes without polling.\n  \"Database as source of truth, Kafka as event bus\" pattern.\n```\n\n---\n\n## Mind Map\n\n```\nKAFKA\n|\n+-- CORE CONCEPTS\n|   +-- Topic (named event channel)\n|   +-- Partition (ordered log, parallelism unit)\n|   +-- Offset (position in partition, enables replay)\n|   +-- Consumer Group (parallel consumption)\n|   +-- Broker (server, stores partitions)\n|\n+-- KEY FEATURE: RETENTION + REPLAY\n|   +-- Events stay on disk (days/weeks)\n|   +-- Multiple groups read same topic independently\n|   +-- New service: replay from offset 0\n|\n+-- DELIVERY GUARANTEES\n|   +-- acks=0 (fire-forget), acks=1 (leader), acks=all (durable)\n|   +-- Idempotent producer (dedup retries)\n|   +-- Exactly-once (transactions)\n|\n+-- OPERATIONS\n|   +-- Consumer lag monitoring\n|   +-- Replication factor (3 recommended)\n|   +-- Compaction (keep latest per key)\n|\n+-- PATTERNS\n    +-- Fan-out (multiple consumer groups)\n    +-- Event sourcing\n    +-- CDC (Debezium)\n    +-- CQRS\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Apache Kafka in 6 Minutes** by ByteByteGo:\n  https://www.youtube.com/watch?v=Ch5VhJzaoaI\n  - Fast, visual Kafka concepts overview.\n- **Kafka Tutorial for Beginners** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=SqVfCyfCJqw\n  - 1 hour. Complete Kafka walkthrough with Docker demo.\n\n### Free Books and Articles\n- **Kafka official documentation**: https://kafka.apache.org/documentation/\n- **Kafka: The Definitive Guide** (free PDF from Confluent): https://www.confluent.io/resources/kafka-the-definitive-guide/\n\n### Practice\n- **Confluent Cloud free tier**: https://confluent.io \u2014 managed Kafka, free tier\n- **Kafka with Docker Compose**: many tutorials showing full local cluster setup\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Comparison** \u2014 Kafka vs RabbitMQ: Kafka is a distributed log (consumer retains position, replay possible); RabbitMQ is a message broker (message deleted after ack).\n\n**Integration** \u2014 Kafka Connect integrates with databases (CDC with Debezium), S3, Elasticsearch, and JDBC without writing custom consumers.\n\n**Partitioning** \u2014 Kafka partitions are the unit of parallelism; each partition is an ordered, immutable log; more partitions = more consumer parallelism but more overhead.",
+  "guide": "# Apache Kafka\n\n## What Is Kafka? The Problem It Solves\n\nImagine an e-commerce platform. When a user places an order, ten things need to happen:\nsend confirmation email, update inventory, notify the warehouse, charge the card,\nupdate loyalty points, trigger analytics, start fraud check, update the user dashboard,\nnotify the shipping service, and update the recommendation engine.\n\n**Option A — Direct calls (synchronous):**\n```\nOrder Service calls all 10 services one by one.\nProblems:\n  - Slow: must wait for each to finish (sequential or complex parallel code)\n  - Brittle: if Email Service is down, the ENTIRE ORDER FAILS\n  - Tight coupling: Order Service must know about all 10 services\n  - Scaling: each service must scale with Order Service traffic\n```\n\n**Option B — Kafka (event streaming):**\n```\nOrder Service publishes ONE event: OrderPlaced -> Kafka topic\nDone. Returns to user instantly.\n\nAll 10 services independently subscribe to the topic.\nEach reads at its own pace. Email Service is down? It catches up when it recovers.\nNew 11th service (analytics v2)? Just subscribe — no changes to Order Service.\n```\n\nKafka is a **distributed event streaming platform**. Think of it as a\nmassively scalable, durable, replayable message log that services can publish\nto and consume from independently.\n\n---\n\n## Core Concepts\n\n```\nTOPIC:\n  A named category/feed of events.\n  \"orders\", \"user-signups\", \"payments\", \"page-views\"\n  Events are published TO topics.\n  Consumers subscribe to topics.\n\nPARTITION:\n  Topics are split into partitions for parallelism.\n  Topic \"orders\" might have 12 partitions.\n  Events in one partition are ORDERED (older events first).\n  Across partitions: no ordering guarantee.\n\n  Topic: orders\n  ┌─────────────────────────────────────┐\n  │ Partition 0: [e1] [e5] [e9]  [e13] │ ← events appended, never deleted early\n  │ Partition 1: [e2] [e6] [e10] [e14] │\n  │ Partition 2: [e3] [e7] [e11] [e15] │\n  │ Partition 3: [e4] [e8] [e12] [e16] │\n  └─────────────────────────────────────┘\n\nOFFSET:\n  A sequential integer ID for each event within a partition.\n  Partition 0: offset 0 = first event, offset 1 = second, etc.\n  Consumers track their offset: \"I've processed up to offset 47 in partition 0\".\n  This enables: replay (go back to offset 0), pause/resume, exactly-once delivery.\n\nBROKER:\n  A Kafka server that stores partitions and serves producers/consumers.\n  A Kafka cluster has 3-9+ brokers for HA and throughput.\n\nPRODUCER:\n  Client that publishes events to a topic.\n  Decides which partition to write to: round-robin, by key hash, or custom.\n\nCONSUMER:\n  Client that reads events from a topic.\n\nCONSUMER GROUP:\n  Multiple consumers coordinated to read a topic together.\n  Each partition is assigned to exactly one consumer in the group.\n  Adding consumers = parallel processing (up to one per partition).\n```\n\n---\n\n## The Key Insight: Consumer Groups Enable Fan-Out\n\n```\nMultiple consumer groups can independently read the SAME topic.\nEach group gets ALL messages, independently of other groups.\n\nTopic: orders (4 partitions, 1000 msg/sec)\n                    │\n          ┌─────────┼─────────┐\n          ▼         ▼         ▼\nConsumer Group A  Group B   Group C\n(Email Service)  (Analytics) (Inventory)\n  [C1][C2]         [C1]       [C1][C2][C3]\n    Reads all       Reads all    Reads all\n    messages        messages     messages\n  Offset: 500     Offset: 800  Offset: 300\n  (email is fast) (analytics  (inventory\n                   is fast)    needs catch-up)\n\nEach group tracks its own offset.\nSlow group (Inventory at offset 300) doesn't affect other groups.\nIf Inventory crashes: it restarts at offset 300 and resumes.\n```\n\nThis is what makes Kafka fundamentally different from SQS:\n- SQS: message consumed = deleted forever, one consumer group\n- Kafka: message retained (configurable days/weeks), multiple groups read independently\n\n---\n\n## Kafka vs SQS vs RabbitMQ\n\n```\n+------------------+-------------------+------------------+--------------------+\n| Feature          | Kafka             | SQS              | RabbitMQ           |\n+------------------+-------------------+------------------+--------------------+\n| Model            | Event log (stream)| Work queue       | Message broker     |\n| Message retention| Days/weeks/forever| Max 14 days      | Until consumed     |\n| Replay           | Yes (any offset)  | No               | No                 |\n| Consumer groups  | Multiple independent| One group       | Multiple queues   |\n| Throughput       | Millions msg/sec  | Unlimited API    | ~50K msg/sec       |\n| Ordering         | Per partition     | FIFO only in $.fifo| Per queue       |\n| Ops complexity   | High (cluster)    | Zero (managed)   | Medium             |\n| Use case         | Event streaming   | Task queues      | Complex routing    |\n+------------------+-------------------+------------------+--------------------+\n\nUSE KAFKA WHEN:\n  Multiple services need to react to the same events (fan-out)\n  You need event replay (audit, reprocessing, new service catch-up)\n  High-throughput streaming (millions of events/second)\n  Event sourcing architecture\n  Real-time analytics pipelines (Kafka -> Spark/Flink -> dashboard)\n\nUSE SQS WHEN:\n  Simple task queue (send email, process payment)\n  Don't need replay\n  Don't want to manage infrastructure (SQS is fully managed)\n\nUSE RABBITMQ WHEN:\n  Complex message routing (exchanges with patterns)\n  Traditional message broker patterns (request-reply, pub-sub)\n  Existing AMQP ecosystem\n```\n\n---\n\n## Kafka Retention — Events Stay Around\n\n```\nKafka KEEPS events by default. They are not deleted when consumed.\n\nRetention policy options:\n  Time-based:  delete events older than 7 days (default)\n  Size-based:  delete oldest events when topic exceeds 50GB\n  Compacted:   keep only the LATEST event per key (for state tables)\n\nExample: user-profiles topic with compaction\n  Event 1: key=user123  value={name: Alice, email: a@b.com}\n  Event 2: key=user456  value={name: Bob, ...}\n  Event 3: key=user123  value={name: Alice, email: newemail@b.com}  <- update\n  After compaction: only event 3 for user123 (latest) is kept.\n  Event 1 is deleted (superseded by event 3).\n\nThis is why Kafka can serve as a source of truth for state:\n  New service joins -> reads compacted topic -> gets current state of all users.\n  Full database snapshot via Kafka!\n\nREPLAY USE CASE:\n  Analytics service crashes, restores from backup at offset 0.\n  Replays all events from day 1.\n  Gets back to current state without any data loss.\n```\n\n---\n\n## Kafka Architecture — Cluster and Replication\n\n```\nCLUSTER SETUP (3 brokers minimum for HA):\n\n  Broker 1          Broker 2          Broker 3\n  ┌──────────┐      ┌──────────┐      ┌──────────┐\n  │ P0 Leader│      │ P1 Leader│      │ P2 Leader│\n  │ P1 Replica      │ P2 Replica      │ P0 Replica\n  │ P2 Replica      │ P0 Replica      │ P1 Replica\n  └──────────┘      └──────────┘      └──────────┘\n\nEach partition has ONE leader and N replicas.\nAll reads/writes go to the leader.\nReplicas stay in sync (In-Sync Replicas = ISR).\n\nREPLICATION FACTOR:\n  replication.factor=3: partition copied to 3 brokers.\n  Broker 1 dies: Broker 2 or 3 has a complete replica. Automatic leader election.\n  No data loss. Consumers/producers reconnect to new leader automatically.\n\nZOOKEEPER (OLD) vs KRaft (NEW):\n  Old: Kafka required ZooKeeper for cluster coordination (separate process).\n  New (Kafka 3.x+): KRaft mode — Kafka manages its own metadata.\n  KRaft simplifies operations significantly. New clusters: use KRaft.\n```\n\n---\n\n## Producer Configuration — Delivery Guarantees\n\n```\nacks SETTING (how many brokers must acknowledge before \"success\"):\n\n  acks=0:  Fire and forget. No confirmation. Fastest. May lose messages.\n  acks=1:  Leader must confirm. Default. Leader crash before replica sync = message lost.\n  acks=all: All in-sync replicas must confirm. Slowest. No data loss.\n           Combine with min.insync.replicas=2 for true durability.\n\nIDEMPOTENT PRODUCER:\n  enable.idempotence=true\n  If network error causes retry, Kafka deduplicates on the broker side.\n  Prevents duplicate messages from producer retries.\n  Required for exactly-once semantics.\n\nEXACTLY-ONCE SEMANTICS (EOS):\n  Combine: idempotent producer + Kafka transactions.\n  atomically: produce to topic A AND commit consumer offset together.\n  Use for: financial events where duplicates cause business problems.\n\nCOMPRESSION:\n  lz4 or snappy compression on producer reduces network I/O 3-5x.\n  Critical for high-volume topics. Near-zero CPU overhead.\n```\n\n---\n\n## Consumer Configuration\n\n```\nAUTO OFFSET COMMIT (dangerous default):\n  enable.auto.commit=true  <- commits offset every 5 seconds automatically\n  Problem: commit happens BEFORE processing completes.\n  If consumer crashes after commit but before processing: event is LOST.\n\n  SAFE PATTERN: disable auto-commit, manually commit AFTER processing:\n    consumer.poll() -> process records -> consumer.commitSync()\n\nCONSUMER LAG:\n  consumer lag = latest_offset - consumer_current_offset\n  If lag is growing: consumers are falling behind production rate.\n  Alert on lag > threshold (depend on your SLA).\n  Fix: add more consumers (up to partition count), or increase throughput.\n\nREBALANCING:\n  When consumer joins or leaves a group, Kafka reassigns partitions.\n  During rebalance: ALL consumers stop processing (\"stop the world\").\n  Minimize rebalances: tune session.timeout.ms and heartbeat.interval.ms.\n  Kafka 3.x: cooperative incremental rebalancing (less disruptive).\n```\n\n---\n\n## Real-World Kafka Patterns\n\n```\nEVENT SOURCING:\n  Every change is an event. Events stored in Kafka forever.\n  State = replay of all events from beginning.\n  Database becomes a cache/view of the event log.\n\nCQRS + KAFKA:\n  Command side: write events to Kafka.\n  Query side: service consumes events, builds optimised read model.\n  Read and write models independently scalable.\n\nKAFKA STREAMS / KSQLDB:\n  Stream processing ON Kafka without external system.\n  count orders per minute, join streams, aggregate.\n  Example: real-time fraud detection on transaction stream.\n\nCHANGE DATA CAPTURE (CDC):\n  Debezium connector reads MySQL/PostgreSQL WAL.\n  Every database INSERT/UPDATE/DELETE -> Kafka event.\n  Other services react to DB changes without polling.\n  \"Database as source of truth, Kafka as event bus\" pattern.\n```\n\n---\n\n## Mind Map\n\n```\nKAFKA\n|\n+-- CORE CONCEPTS\n|   +-- Topic (named event channel)\n|   +-- Partition (ordered log, parallelism unit)\n|   +-- Offset (position in partition, enables replay)\n|   +-- Consumer Group (parallel consumption)\n|   +-- Broker (server, stores partitions)\n|\n+-- KEY FEATURE: RETENTION + REPLAY\n|   +-- Events stay on disk (days/weeks)\n|   +-- Multiple groups read same topic independently\n|   +-- New service: replay from offset 0\n|\n+-- DELIVERY GUARANTEES\n|   +-- acks=0 (fire-forget), acks=1 (leader), acks=all (durable)\n|   +-- Idempotent producer (dedup retries)\n|   +-- Exactly-once (transactions)\n|\n+-- OPERATIONS\n|   +-- Consumer lag monitoring\n|   +-- Replication factor (3 recommended)\n|   +-- Compaction (keep latest per key)\n|\n+-- PATTERNS\n    +-- Fan-out (multiple consumer groups)\n    +-- Event sourcing\n    +-- CDC (Debezium)\n    +-- CQRS\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Apache Kafka in 6 Minutes** by ByteByteGo:\n  https://www.youtube.com/watch?v=Ch5VhJzaoaI\n  - Fast, visual Kafka concepts overview.\n- **Kafka Tutorial for Beginners** by TechWorld with Nana:\n  https://www.youtube.com/watch?v=SqVfCyfCJqw\n  - 1 hour. Complete Kafka walkthrough with Docker demo.\n\n### Free Books and Articles\n- **Kafka official documentation**: https://kafka.apache.org/documentation/\n- **Kafka: The Definitive Guide** (free PDF from Confluent): https://www.confluent.io/resources/kafka-the-definitive-guide/\n\n### Practice\n- **Confluent Cloud free tier**: https://confluent.io — managed Kafka, free tier\n- **Kafka with Docker Compose**: many tutorials showing full local cluster setup\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Comparison** — Kafka vs RabbitMQ: Kafka is a distributed log (consumer retains position, replay possible); RabbitMQ is a message broker (message deleted after ack).\n\n**Integration** — Kafka Connect integrates with databases (CDC with Debezium), S3, Elasticsearch, and JDBC without writing custom consumers.\n\n**Partitioning** — Kafka partitions are the unit of parallelism; each partition is an ordered, immutable log; more partitions = more consumer parallelism but more overhead.",
   "questions": [
     {
       "id": "kfk-q1",
@@ -15,7 +15,7 @@
       "prompt": "How does Kafka handle multiple consumer groups reading the same topic?",
       "choices": [
         "Only one group can read at a time",
-        "Each consumer group has its own offset pointer \u2014 they read independently. Adding a new consumer group doesn't affect existing groups' positions. All groups see all events",
+        "Each consumer group has its own offset pointer — they read independently. Adding a new consumer group doesn't affect existing groups' positions. All groups see all events",
         "Second group gets remaining messages",
         "Groups share an offset"
       ],
@@ -32,12 +32,12 @@
       "prompt": "Why should events for the same user always use the same Kafka partition key?",
       "choices": [
         "For encryption",
-        "Kafka only guarantees ordering WITHIN a partition. Assigning the same key (e.g., userId) to all of a user's events ensures they land in the same partition \u2014 maintaining order for that user",
+        "Kafka only guarantees ordering WITHIN a partition. Assigning the same key (e.g., userId) to all of a user's events ensures they land in the same partition — maintaining order for that user",
         "Keys are for auth",
         "Random distribution is better"
       ],
       "answerIndex": 1,
-      "explanation": "Key-based partitioning: hash(key) % numPartitions determines the partition. Same key = same partition = guaranteed ordering. Different users (different keys) may go to different partitions \u2014 parallelism without sacrificing per-user order.",
+      "explanation": "Key-based partitioning: hash(key) % numPartitions determines the partition. Same key = same partition = guaranteed ordering. Different users (different keys) may go to different partitions — parallelism without sacrificing per-user order.",
       "tags": [
         "kafka",
         "partitioning",
@@ -50,7 +50,7 @@
       "prompt": "Kafka advantage over RabbitMQ for event replay?",
       "choices": [
         "Kafka is faster",
-        "Kafka retains messages for configurable duration (days/weeks) regardless of consumption. A new service can read historical events from the beginning of the topic. RabbitMQ deletes messages after consumption \u2014 no replay possible",
+        "Kafka retains messages for configurable duration (days/weeks) regardless of consumption. A new service can read historical events from the beginning of the topic. RabbitMQ deletes messages after consumption — no replay possible",
         "Replay is a disadvantage",
         "RabbitMQ also supports replay"
       ],
@@ -67,7 +67,7 @@
       "prompt": "What does a Kafka partition provide?",
       "choices": [
         "Encryption of messages",
-        "Ordered, append-only event log enabling parallelism \u2014 a topic's messages are split across partitions, each processed by one consumer in a group",
+        "Ordered, append-only event log enabling parallelism — a topic's messages are split across partitions, each processed by one consumer in a group",
         "Authentication for consumers",
         "Compression of messages"
       ],
@@ -84,7 +84,7 @@
       "prompt": "What is a Kafka offset?",
       "choices": [
         "The delay before a message is delivered",
-        "A sequential integer ID for each message within a partition \u2014 consumers track their current offset to know what they've processed and to enable replay",
+        "A sequential integer ID for each message within a partition — consumers track their current offset to know what they've processed and to enable replay",
         "The number of partitions",
         "Message priority level"
       ],
@@ -120,7 +120,7 @@
       "prompt": "What happens when consumer lag grows on a Kafka consumer group?",
       "choices": [
         "Messages are deleted faster",
-        "The consumer group is falling behind production rate \u2014 add more consumers (up to partition count) or optimize processing speed",
+        "The consumer group is falling behind production rate — add more consumers (up to partition count) or optimize processing speed",
         "Kafka automatically slows producers",
         "Offsets are reset"
       ],
@@ -138,7 +138,7 @@
       "prompt": "What does Kafka's `acks=all` producer setting guarantee?",
       "choices": [
         "Message delivered to consumer",
-        "All in-sync replicas (ISR) have acknowledged the message \u2014 no data loss even if the leader broker crashes immediately after",
+        "All in-sync replicas (ISR) have acknowledged the message — no data loss even if the leader broker crashes immediately after",
         "Consumer has processed the message",
         "Message is compressed"
       ],
@@ -156,7 +156,7 @@
       "prompt": "What is log compaction in Kafka?",
       "choices": [
         "Gzip compression of the log",
-        "Kafka retains only the most recent message per key \u2014 older messages with the same key are deleted, creating a current-state snapshot from the event log",
+        "Kafka retains only the most recent message per key — older messages with the same key are deleted, creating a current-state snapshot from the event log",
         "Deleting all old messages",
         "Merging multiple partitions"
       ],
@@ -174,7 +174,7 @@
       "prompt": "Why is `enable.auto.commit=true` dangerous in Kafka consumers?",
       "choices": [
         "It is always safe",
-        "Auto-commit fires every 5 seconds regardless of processing state \u2014 if consumer commits offset BEFORE finishing processing, a crash causes that message to be skipped permanently",
+        "Auto-commit fires every 5 seconds regardless of processing state — if consumer commits offset BEFORE finishing processing, a crash causes that message to be skipped permanently",
         "It commits too slowly",
         "It prevents consumer groups"
       ],
@@ -192,7 +192,7 @@
       "prompt": "What is Change Data Capture (CDC) with Kafka and Debezium?",
       "choices": [
         "A Kafka security feature",
-        "Debezium reads the database WAL (write-ahead log), converts every INSERT/UPDATE/DELETE into a Kafka event \u2014 services react to DB changes without polling",
+        "Debezium reads the database WAL (write-ahead log), converts every INSERT/UPDATE/DELETE into a Kafka event — services react to DB changes without polling",
         "A Kafka backup mechanism",
         "Kafka database storage"
       ],
@@ -228,7 +228,7 @@
       "prompt": "What is the maximum number of consumers that can read a Kafka topic in parallel within one consumer group?",
       "choices": [
         "Unlimited",
-        "Equal to the number of partitions \u2014 each partition assigned to exactly one consumer; consumers > partitions means idle consumers",
+        "Equal to the number of partitions — each partition assigned to exactly one consumer; consumers > partitions means idle consumers",
         "Always 1",
         "10 consumers maximum"
       ],
@@ -264,7 +264,7 @@
       "prompt": "What is Kafka's replication factor and why use 3?",
       "choices": [
         "Number of topics",
-        "Number of copies of each partition across brokers \u2014 factor=3 means partition on 3 brokers, can lose 2 brokers and not lose data",
+        "Number of copies of each partition across brokers — factor=3 means partition on 3 brokers, can lose 2 brokers and not lose data",
         "Number of consumer groups",
         "Consumer thread count"
       ],
@@ -292,7 +292,7 @@
         3,
         0
       ],
-      "explanation": "Producer\u2192broker appends to partition\u2192replicated to followers\u2192consumer reads from its committed offset.",
+      "explanation": "Producer→broker appends to partition→replicated to followers→consumer reads from its committed offset.",
       "tags": [
         "partitioning",
         "comparison"
@@ -393,13 +393,67 @@
         "comparison",
         "integration"
       ]
+    },
+    {
+      "id": "kafka-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain Kafka in your own words. What problem does it solve, what trade-off does it introduce, and when would you use it?",
+      "sampleAnswer": "Kafka matters because Master Kafka: trade-offs, failure modes, and production patterns. A strong answer names the problem it solves, the constraints it responds to, and the trade-off it creates. In practice, use it when the system or learner goal needs kafka, master, trade-offs, failure; avoid applying it mechanically when a simpler approach already satisfies the constraints.",
+      "criteria": [
+        {
+          "id": "kafka-sa1-c1",
+          "concept": "Names the core Kafka idea",
+          "keywords": [
+            "kafka",
+            "master",
+            "trade-offs",
+            "failure",
+            "kafka"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "kafka-sa1-c2",
+          "concept": "Explains the problem or constraint it solves",
+          "keywords": [
+            "problem",
+            "constraint",
+            "use",
+            "solve",
+            "need"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "kafka-sa1-c3",
+          "concept": "Mentions a trade-off or practical consequence",
+          "keywords": [
+            "tradeoff",
+            "trade-off",
+            "cost",
+            "risk",
+            "complexity",
+            "performance"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Kafka should be explained through the problem, the constraint, and the trade-off rather than as a memorized definition.",
+      "tags": [
+        "kafka",
+        "systems",
+        "kafka",
+        "master",
+        "trade-offs"
+      ]
     }
   ],
   "flashcards": [
     {
       "id": "kfk-fc1",
       "front": "Kafka topic partitions",
-      "back": "Each partition is an ordered append-only log. Ordering guaranteed within partition only. Same key \u2192 same partition (ensures ordering per entity). More partitions = more parallelism.",
+      "back": "Each partition is an ordered append-only log. Ordering guaranteed within partition only. Same key → same partition (ensures ordering per entity). More partitions = more parallelism.",
       "tags": [
         "kafka"
       ]
@@ -512,7 +566,7 @@
     "labs": [
       {
         "id": "broker-config",
-        "title": "\ud83d\udef0 Lab 1 \u00b7 Broker config",
+        "title": "🛰 Lab 1 · Broker config",
         "description": "## Goal\nGrep partitions, replication, retention.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/kafka-lab",
@@ -561,7 +615,7 @@
       },
       {
         "id": "producer",
-        "title": "\ud83d\udce4 Lab 2 \u00b7 Producer",
+        "title": "📤 Lab 2 · Producer",
         "description": "## Goal\nGrep acks, idempotence, key.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/kafka-lab",
@@ -602,7 +656,7 @@
       },
       {
         "id": "consumer",
-        "title": "\ud83d\udce5 Lab 3 \u00b7 Consumer group",
+        "title": "📥 Lab 3 · Consumer group",
         "description": "## Goal\nGrep group_id, manual commit, offset reset.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/kafka-lab",
@@ -643,7 +697,7 @@
       },
       {
         "id": "topics",
-        "title": "\ud83d\udcdc Lab 4 \u00b7 Topic catalogue",
+        "title": "📜 Lab 4 · Topic catalogue",
         "description": "## Goal\nGrep partition counts + cleanup policies.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/kafka-lab",
@@ -675,6 +729,122 @@
             "prompt": "Find every `retention.ms=` value.",
             "expectCommand": "grep\\s+.*retention\\.ms=.*topics\\.txt"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze how Kafka changes a real production architecture.",
+    "items": [
+      {
+        "id": "kafka-cc1",
+        "prompt": "Compare a naive approach with a Kafka-aware approach for a production architecture.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Naive approach",
+          "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+        },
+        "dimensions": [
+          "scalability",
+          "latency",
+          "operational complexity",
+          "failure isolation"
+        ],
+        "expectedFindings": [
+          "The Kafka-aware approach is stronger when its constraints match the problem.",
+          "The naive approach may be simpler, but it hides risk once scale, correctness, or collaboration pressure increases.",
+          "A strong analysis should name the trade-off, not just declare one option better."
+        ],
+        "explanation": "Kafka is an Analyze-tier topic when you compare when it helps, when it adds cost, and which constraints justify it.",
+        "tags": [
+          "kafka",
+          "systems",
+          "kafka",
+          "master",
+          "trade-offs"
+        ],
+        "optionB": {
+          "label": "Kafka-aware approach",
+          "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate candidate decisions that use Kafka.",
+    "items": [
+      {
+        "id": "kafka-sj1",
+        "prompt": "Which option is the better use of Kafka for a realistic production architecture?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Naive option",
+            "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+          },
+          {
+            "id": "b",
+            "label": "Kafka-aware option",
+            "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+          }
+        ],
+        "criteria": [
+          "scalability",
+          "reliability",
+          "operability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "kafka-sj1-j1",
+            "concept": "Connects the choice to Kafka",
+            "keywords": [
+              "kafka",
+              "master",
+              "trade-offs",
+              "failure",
+              "scale",
+              "latency",
+              "failure",
+              "observability",
+              "tradeoff"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "kafka-sj1-j2",
+            "concept": "Explains constraint or risk reduction",
+            "keywords": [
+              "constraint",
+              "risk",
+              "scale",
+              "failure",
+              "cost",
+              "correct"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "kafka-sj1-j3",
+            "concept": "Acknowledges trade-offs",
+            "keywords": [
+              "tradeoff",
+              "trade-off",
+              "complexity",
+              "cost",
+              "overhead"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "The better choice applies Kafka because it reasons from constraints and trade-offs instead of relying on a toy-case implementation.",
+        "tags": [
+          "kafka",
+          "systems",
+          "kafka",
+          "master",
+          "trade-offs"
         ]
       }
     ]

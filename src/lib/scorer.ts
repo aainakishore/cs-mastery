@@ -14,6 +14,29 @@ export interface QuizScoreResult {
   results: ScoreResult[]
 }
 
+/** Grade a shortAnswer question with partial credit via keyword matching. */
+function scoreShortAnswer(
+  question: Extract<Question, { type: 'shortAnswer' }>,
+  answer: string,
+): ScoreResult {
+  const text = (answer || '').toLowerCase()
+  const wordCount = text.trim().split(/\s+/).filter(Boolean).length
+  const minWords = question.minWords ?? 15
+
+  if (wordCount < minWords) {
+    return { correct: false, partialCredit: 0, failedTags: question.tags }
+  }
+
+  const earned = question.criteria.reduce((sum, c) => {
+    const hit = c.keywords.some((kw) => text.includes(kw.toLowerCase()))
+    return sum + (hit ? c.weight : 0)
+  }, 0)
+
+  return earned >= 70
+    ? { correct: true, failedTags: [] }
+    : { correct: false, partialCredit: earned / 100, failedTags: question.tags }
+}
+
 export function scoreQuestion(question: Question, answer: unknown): ScoreResult {
   const fail = (partial?: number): ScoreResult => ({
     correct: false,
@@ -44,6 +67,9 @@ export function scoreQuestion(question: Question, answer: unknown): ScoreResult 
 
     case 'fillBlank':
       return answersMatch(answer as string, question.accepted) ? pass : fail()
+
+    case 'shortAnswer':
+      return scoreShortAnswer(question, answer as string)
 
     default:
       return fail()

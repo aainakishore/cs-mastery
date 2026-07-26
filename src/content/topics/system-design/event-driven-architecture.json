@@ -7,7 +7,7 @@
   "prereqs": [
     "system-design-fundamentals"
   ],
-  "guide": "# Event-Driven Architecture \u2014 React to What Happened\n\n## Mental Model\nIn a traditional request/response system, Service A *calls* Service B and waits. In event-driven architecture, Service A *publishes* that something happened. Service B (and C and D) *subscribe* and react \u2014 without A knowing or caring.\n\n```\nTraditional (tight coupling):\n  OrderService \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba InventoryService (sync call, waits)\n  OrderService \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba PaymentService (another sync call)\n  OrderService \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba EmailService   (another sync call)\n  Total latency = sum of all calls. If Email is down, order fails.\n\nEvent-Driven (loose coupling):\n  OrderService \u2500\u2500\u25ba OrderPlaced event \u2500\u2500\u25ba Message Bus\n                                              \u2502\n                                     \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n                                     \u25bc        \u25bc        \u25bc\n                              Inventory  Payment   Email\n                              (async)    (async)   (async)\n  Total latency = time to publish. If Email is down, order still succeeds.\n```\n\n## Core Concepts\n\n### Events vs Commands vs Queries\n```\nCommand: \"PlaceOrder\" \u2014 an intent, directed at one service, may be rejected\nEvent:   \"OrderPlaced\" \u2014 a fact, broadcast, cannot be rejected (already happened)\nQuery:   \"GetOrder\"   \u2014 asks for state, no side effects\n\nRule: Events are FACTS. Name them in past tense: OrderPlaced, PaymentFailed.\n```\n\n### Event Sourcing\nInstead of storing the current state, store the entire *sequence of events* that produced it:\n```\nTraditional DB:           Event Store:\n  Order table:              events table:\n  id: 123                   OrderCreated   {orderId:123, items:[...]}\n  status: \"shipped\"         PaymentCharged {orderId:123, amount:50}\n  total: 50                 OrderShipped   {orderId:123, trackingId:\"X\"}\n\n  \u2190 single row, current state     \u2190 append-only log, full history\n```\n\n**Benefits:** full audit trail, time-travel queries, replay events to rebuild state, debug by replaying.\n**Tradeoff:** queries require replaying all events (use snapshots to optimise).\n\n### CQRS \u2014 Command Query Responsibility Segregation\n```\nWrite side (Commands):          Read side (Queries):\n  \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510               \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  \u2502 Command Model\u2502               \u2502 Read Model   \u2502\n  \u2502 (normalised  \u2502\u2500\u2500events\u2500\u2500\u2500\u2500\u2500\u2500\u25ba\u2502 (denormalised\u2502\n  \u2502  domain)     \u2502               \u2502  for queries)\u2502\n  \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518               \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n  Complex aggregates             Flat, fast views\n  Strong consistency             Eventual consistency (milliseconds behind)\n```\n\nUse CQRS when read and write patterns differ radically \u2014 e.g., millions of reads of simple data, rare complex writes.\n\n### Saga Pattern \u2014 Distributed Transactions\nWithout a distributed transaction coordinator (2PC), use sagas:\n```\nChoreography Saga (event-driven):\n  OrderService    \u2500\u2500\u25ba OrderCreated\n  PaymentService  \u25c4\u2500\u2500 OrderCreated \u2192 charges card \u2192 PaymentSucceeded\n  InventoryService\u25c4\u2500\u2500 PaymentSucceeded \u2192 reserves items \u2192 ItemsReserved\n  ShipService     \u25c4\u2500\u2500 ItemsReserved \u2192 creates shipment \u2192 OrderShipped\n\n  If PaymentService fails \u2192 publishes PaymentFailed\n  OrderService \u25c4\u2500\u2500 PaymentFailed \u2192 cancels order \u2192 OrderCancelled\n\n  Pro: no central coordinator. Con: hard to follow the flow.\n\nOrchestration Saga (command-driven):\n  SagaOrchestrator \u2500\u2500\u25ba ChargePayment command \u2500\u2500\u25ba PaymentService\n  SagaOrchestrator \u25c4\u2500\u2500 PaymentSucceeded       \u25c4\u2500\u2500 PaymentService\n  SagaOrchestrator \u2500\u2500\u25ba ReserveItems command   \u2500\u2500\u25ba InventoryService\n  ...\n\n  Pro: clear flow, easy to observe. Con: orchestrator can become a bottleneck.\n```\n\n### Outbox Pattern \u2014 Reliable Event Publishing\n```\nThe problem: write to DB AND publish event \u2014 what if crash between them?\n\nTransaction DB:                Message Bus:\n  INSERT order \u2500\u2500\u2500\u2500\u2500\u2500\u2510\n  INSERT outbox \u2500\u2500\u2500\u2500\u2500\u2518 (same TX)    \u2190 atomic\n                            \u2191\n                     Outbox Relay reads\n                     new rows, publishes\n                     to Message Bus \u2500\u2500\u2500\u2500\u2500\u2500\u25ba published!\n                     marks as sent\n\nGuarantees: at-least-once delivery. Make consumers idempotent.\n```\n\n## Common Pitfalls\n- **Eventual consistency surprise**: after publishing OrderPlaced, if you immediately query the read model it might not reflect the order yet. Communicate this to users (optimistic UI).\n- **Event schema evolution**: once events are published and consumed, you can't just change their structure. Use versioning or additive changes only.\n- **Lost events**: use durable message brokers (Kafka, RabbitMQ with persistence). Don't use in-memory queues for critical events.\n- **Event storms**: a cascade where one event triggers many events which trigger more. Design with circuit breakers and dead letter queues.\n- **Not making consumers idempotent**: at-least-once delivery means duplicates. Always handle duplicate events gracefully.\n\n## ASCII Flow: Order Processing\n```\nUser \u2500\u2500\u25ba POST /orders\n              \u2502\n         OrderService\n              \u2502 (1) Write to DB\n              \u2502 (2) Write to outbox table (same TX)\n              \u25bc\n         Outbox Relay \u2500\u2500\u25ba Kafka topic: \"order.created\"\n                                \u2502\n              \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u253c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n              \u25bc                 \u25bc                 \u25bc\n        PaymentWorker    InventoryWorker    Analytics\n        processes event  reserves stock    updates dashboards\n        publishes:       publishes:\n        payment.charged  items.reserved\n```\n\n## Connections\n- `kafka` \u2014 the backbone of most event-driven systems\n- `distributed-systems` \u2014 CAP theorem applies; choose AP for event systems\n- `caching-advanced` \u2014 read models in CQRS are often cached\n- `observability` \u2014 tracing events across services requires distributed tracing\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Decoupling** \u2014 Event-driven decoupling: producers publish events without knowing consumers; consumers subscribe to event types independently\u2014both sides evolve without coordination.\n\n**Dlq** \u2014 Dead Letter Queue (DLQ): messages that fail processing N times are moved to the DLQ for inspection; prevents poison pills from blocking the main queue forever.\n\n**Fundamentals** \u2014 Event-driven architecture uses events (immutable records of things that happened) as the primary integration mechanism between services.\n\n**Idempotency** \u2014 Event consumers must be idempotent: receiving the same event twice produces the same result; use an event-ID deduplication store to detect replays.\n\n**Reliability** \u2014 At-least-once delivery (Kafka, SQS) guarantees every event is delivered but may duplicate; exactly-once requires distributed transactions or idempotent consumers.",
+  "guide": "# Event-Driven Architecture — React to What Happened\n\n## Mental Model\nIn a traditional request/response system, Service A *calls* Service B and waits. In event-driven architecture, Service A *publishes* that something happened. Service B (and C and D) *subscribe* and react — without A knowing or caring.\n\n```\nTraditional (tight coupling):\n  OrderService ─────────────────► InventoryService (sync call, waits)\n  OrderService ─────────────────► PaymentService (another sync call)\n  OrderService ─────────────────► EmailService   (another sync call)\n  Total latency = sum of all calls. If Email is down, order fails.\n\nEvent-Driven (loose coupling):\n  OrderService ──► OrderPlaced event ──► Message Bus\n                                              │\n                                     ┌────────┼────────┐\n                                     ▼        ▼        ▼\n                              Inventory  Payment   Email\n                              (async)    (async)   (async)\n  Total latency = time to publish. If Email is down, order still succeeds.\n```\n\n## Core Concepts\n\n### Events vs Commands vs Queries\n```\nCommand: \"PlaceOrder\" — an intent, directed at one service, may be rejected\nEvent:   \"OrderPlaced\" — a fact, broadcast, cannot be rejected (already happened)\nQuery:   \"GetOrder\"   — asks for state, no side effects\n\nRule: Events are FACTS. Name them in past tense: OrderPlaced, PaymentFailed.\n```\n\n### Event Sourcing\nInstead of storing the current state, store the entire *sequence of events* that produced it:\n```\nTraditional DB:           Event Store:\n  Order table:              events table:\n  id: 123                   OrderCreated   {orderId:123, items:[...]}\n  status: \"shipped\"         PaymentCharged {orderId:123, amount:50}\n  total: 50                 OrderShipped   {orderId:123, trackingId:\"X\"}\n\n  ← single row, current state     ← append-only log, full history\n```\n\n**Benefits:** full audit trail, time-travel queries, replay events to rebuild state, debug by replaying.\n**Tradeoff:** queries require replaying all events (use snapshots to optimise).\n\n### CQRS — Command Query Responsibility Segregation\n```\nWrite side (Commands):          Read side (Queries):\n  ┌──────────────┐               ┌──────────────┐\n  │ Command Model│               │ Read Model   │\n  │ (normalised  │──events──────►│ (denormalised│\n  │  domain)     │               │  for queries)│\n  └──────────────┘               └──────────────┘\n  Complex aggregates             Flat, fast views\n  Strong consistency             Eventual consistency (milliseconds behind)\n```\n\nUse CQRS when read and write patterns differ radically — e.g., millions of reads of simple data, rare complex writes.\n\n### Saga Pattern — Distributed Transactions\nWithout a distributed transaction coordinator (2PC), use sagas:\n```\nChoreography Saga (event-driven):\n  OrderService    ──► OrderCreated\n  PaymentService  ◄── OrderCreated → charges card → PaymentSucceeded\n  InventoryService◄── PaymentSucceeded → reserves items → ItemsReserved\n  ShipService     ◄── ItemsReserved → creates shipment → OrderShipped\n\n  If PaymentService fails → publishes PaymentFailed\n  OrderService ◄── PaymentFailed → cancels order → OrderCancelled\n\n  Pro: no central coordinator. Con: hard to follow the flow.\n\nOrchestration Saga (command-driven):\n  SagaOrchestrator ──► ChargePayment command ──► PaymentService\n  SagaOrchestrator ◄── PaymentSucceeded       ◄── PaymentService\n  SagaOrchestrator ──► ReserveItems command   ──► InventoryService\n  ...\n\n  Pro: clear flow, easy to observe. Con: orchestrator can become a bottleneck.\n```\n\n### Outbox Pattern — Reliable Event Publishing\n```\nThe problem: write to DB AND publish event — what if crash between them?\n\nTransaction DB:                Message Bus:\n  INSERT order ──────┐\n  INSERT outbox ─────┘ (same TX)    ← atomic\n                            ↑\n                     Outbox Relay reads\n                     new rows, publishes\n                     to Message Bus ──────► published!\n                     marks as sent\n\nGuarantees: at-least-once delivery. Make consumers idempotent.\n```\n\n## Common Pitfalls\n- **Eventual consistency surprise**: after publishing OrderPlaced, if you immediately query the read model it might not reflect the order yet. Communicate this to users (optimistic UI).\n- **Event schema evolution**: once events are published and consumed, you can't just change their structure. Use versioning or additive changes only.\n- **Lost events**: use durable message brokers (Kafka, RabbitMQ with persistence). Don't use in-memory queues for critical events.\n- **Event storms**: a cascade where one event triggers many events which trigger more. Design with circuit breakers and dead letter queues.\n- **Not making consumers idempotent**: at-least-once delivery means duplicates. Always handle duplicate events gracefully.\n\n## ASCII Flow: Order Processing\n```\nUser ──► POST /orders\n              │\n         OrderService\n              │ (1) Write to DB\n              │ (2) Write to outbox table (same TX)\n              ▼\n         Outbox Relay ──► Kafka topic: \"order.created\"\n                                │\n              ┌─────────────────┼─────────────────┐\n              ▼                 ▼                 ▼\n        PaymentWorker    InventoryWorker    Analytics\n        processes event  reserves stock    updates dashboards\n        publishes:       publishes:\n        payment.charged  items.reserved\n```\n\n## Connections\n- `kafka` — the backbone of most event-driven systems\n- `distributed-systems` — CAP theorem applies; choose AP for event systems\n- `caching-advanced` — read models in CQRS are often cached\n- `observability` — tracing events across services requires distributed tracing\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Decoupling** — Event-driven decoupling: producers publish events without knowing consumers; consumers subscribe to event types independently—both sides evolve without coordination.\n\n**Dlq** — Dead Letter Queue (DLQ): messages that fail processing N times are moved to the DLQ for inspection; prevents poison pills from blocking the main queue forever.\n\n**Fundamentals** — Event-driven architecture uses events (immutable records of things that happened) as the primary integration mechanism between services.\n\n**Idempotency** — Event consumers must be idempotent: receiving the same event twice produces the same result; use an event-ID deduplication store to detect replays.\n\n**Reliability** — At-least-once delivery (Kafka, SQS) guarantees every event is delivered but may duplicate; exactly-once requires distributed transactions or idempotent consumers.",
   "questions": [
     {
       "id": "eda-q1",
@@ -20,7 +20,7 @@
         "Commands are stored, events are not"
       ],
       "answerIndex": 1,
-      "explanation": "Events record what happened \u2014 they can't be rejected because they already occurred. Commands express intent and can fail/be rejected. Name events in past tense: OrderPlaced, not PlaceOrder.",
+      "explanation": "Events record what happened — they can't be rejected because they already occurred. Commands express intent and can fail/be rejected. Name events in past tense: OrderPlaced, not PlaceOrder.",
       "tags": [
         "events",
         "fundamentals"
@@ -37,7 +37,7 @@
         "SQL transactions"
       ],
       "answerIndex": 2,
-      "explanation": "Event Sourcing keeps an immutable append-only log of all events. Current state is derived by replaying events. Full audit trail, time-travel, and replay are free \u2014 at the cost of query complexity.",
+      "explanation": "Event Sourcing keeps an immutable append-only log of all events. Current state is derived by replaying events. Full audit trail, time-travel, and replay are free — at the cost of query complexity.",
       "tags": [
         "event-sourcing"
       ]
@@ -64,7 +64,7 @@
       "prompt": "In a Choreography Saga, who coordinates the flow?",
       "choices": [
         "A central orchestrator service",
-        "No central coordinator \u2014 each service reacts to events and publishes its own",
+        "No central coordinator — each service reacts to events and publishes its own",
         "The database",
         "An API gateway"
       ],
@@ -98,7 +98,7 @@
       "prompt": "Why must event consumers be idempotent?",
       "choices": [
         "For performance",
-        "At-least-once delivery means the same event can arrive multiple times \u2014 processing it twice must not cause double side effects",
+        "At-least-once delivery means the same event can arrive multiple times — processing it twice must not cause double side effects",
         "Events are always exactly-once",
         "For security"
       ],
@@ -115,7 +115,7 @@
       "prompt": "Eventual consistency in event-driven systems means:",
       "choices": [
         "Data is never consistent",
-        "After all events are processed, all services will have consistent state \u2014 but there may be a short lag",
+        "After all events are processed, all services will have consistent state — but there may be a short lag",
         "Only the write model is consistent",
         "Transactions are used everywhere"
       ],
@@ -133,7 +133,7 @@
       "choices": [
         "Delete fields freely",
         "Rename events anytime",
-        "Make only additive changes (new optional fields) \u2014 never remove or rename fields in existing events",
+        "Make only additive changes (new optional fields) — never remove or rename fields in existing events",
         "Versioning is not needed"
       ],
       "answerIndex": 2,
@@ -170,7 +170,7 @@
       "prompt": "What is a Dead Letter Queue (DLQ)?",
       "choices": [
         "A queue for deleted messages",
-        "A queue where messages go after repeated processing failures \u2014 for debugging and manual reprocessing",
+        "A queue where messages go after repeated processing failures — for debugging and manual reprocessing",
         "A high priority queue",
         "A backup database"
       ],
@@ -238,9 +238,9 @@
       "prompt": "Why is CQRS read model 'eventually consistent'?",
       "choices": [
         "Because it uses NoSQL",
-        "Because it's updated asynchronously from events \u2014 there's a lag between write and read model update",
+        "Because it's updated asynchronously from events — there's a lag between write and read model update",
         "Because developers chose weak consistency",
-        "It's not \u2014 read models are always current"
+        "It's not — read models are always current"
       ],
       "answerIndex": 1,
       "explanation": "The read model is updated by consuming events from the write side. Events have propagation delay (usually milliseconds). During this window, reads may return slightly stale data. This is the fundamental tradeoff of CQRS.",
@@ -255,7 +255,7 @@
       "prompt": "Which is the main benefit of event-driven architecture over synchronous microservices?",
       "choices": [
         "Lower latency",
-        "Decoupling \u2014 publishers don't know or depend on consumers; consumers can be added/changed without changing publishers",
+        "Decoupling — publishers don't know or depend on consumers; consumers can be added/changed without changing publishers",
         "Simpler debugging",
         "Fewer services"
       ],
@@ -272,7 +272,7 @@
       "prompt": "What does 'at-least-once' delivery mean for Kafka consumers?",
       "choices": [
         "Messages are delivered exactly once",
-        "Messages may be delivered more than once \u2014 consumers MUST be idempotent",
+        "Messages may be delivered more than once — consumers MUST be idempotent",
         "Messages may be lost",
         "Messages arrive in strict order"
       ],
@@ -289,7 +289,7 @@
       "prompt": "An event schema registry is used to:",
       "choices": [
         "Store events permanently",
-        "Enforce schema contracts between producers and consumers \u2014 prevent breaking schema changes",
+        "Enforce schema contracts between producers and consumers — prevent breaking schema changes",
         "Route events to correct consumers",
         "Monitor event throughput"
       ],
@@ -323,7 +323,7 @@
       "prompt": "Which pattern should you use when you need a full audit trail and time-travel queries?",
       "choices": [
         "CRUD with updated_at timestamps",
-        "Event Sourcing \u2014 store all events, derive state by replay",
+        "Event Sourcing — store all events, derive state by replay",
         "CQRS without event sourcing",
         "Append-only logging"
       ],
@@ -355,6 +355,60 @@
         "outbox",
         "reliability"
       ]
+    },
+    {
+      "id": "event-driven-architecture-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain Event-Driven Architecture in your own words. What problem does it solve, what trade-off does it introduce, and when would you use it?",
+      "sampleAnswer": "Event-Driven Architecture matters because Design systems around events: CQRS, event sourcing, saga patterns, and how to handle distributed transactions without 2PC. A strong answer names the problem it solves, the constraints it responds to, and the trade-off it creates. In practice, use it when the system or learner goal needs event-driven, architecture, around, events; avoid applying it mechanically when a simpler approach already satisfies the constraints.",
+      "criteria": [
+        {
+          "id": "event-driven-architecture-sa1-c1",
+          "concept": "Names the core Event-Driven Architecture idea",
+          "keywords": [
+            "event-driven",
+            "architecture",
+            "around",
+            "events",
+            "event-driven architecture"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "event-driven-architecture-sa1-c2",
+          "concept": "Explains the problem or constraint it solves",
+          "keywords": [
+            "problem",
+            "constraint",
+            "use",
+            "solve",
+            "need"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "event-driven-architecture-sa1-c3",
+          "concept": "Mentions a trade-off or practical consequence",
+          "keywords": [
+            "tradeoff",
+            "trade-off",
+            "cost",
+            "risk",
+            "complexity",
+            "performance"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Event-Driven Architecture should be explained through the problem, the constraint, and the trade-off rather than as a memorized definition.",
+      "tags": [
+        "event-driven-architecture",
+        "systems",
+        "event-driven",
+        "architecture",
+        "around"
+      ]
     }
   ],
   "flashcards": [
@@ -377,7 +431,7 @@
     {
       "id": "eda-fc3",
       "front": "CQRS read model consistency",
-      "back": "Eventually consistent \u2014 updated asynchronously from events. May lag milliseconds. Design UIs for optimistic updates. Never block reads on write completion.",
+      "back": "Eventually consistent — updated asynchronously from events. May lag milliseconds. Design UIs for optimistic updates. Never block reads on write completion.",
       "tags": [
         "cqrs"
       ]
@@ -456,7 +510,7 @@
     ],
     "hints": [
       "Events: OrderCreated, PaymentCharged, PaymentFailed, InventoryReserved, InventoryReleased, OrderShipped, OrderCancelled.",
-      "Compensation order: if OrderShipped fails after InventoryReserved + PaymentCharged \u2192 first release inventory, then refund payment (reverse order).",
+      "Compensation order: if OrderShipped fails after InventoryReserved + PaymentCharged → first release inventory, then refund payment (reverse order).",
       "Outbox goes in OrderService: INSERT order + INSERT outbox_event in single DB transaction. Relay publishes to Kafka.",
       "Idempotency: InventoryConsumer stores processed event IDs in a ProcessedEvents table. On receive, check if ID exists before processing."
     ]
@@ -466,7 +520,7 @@
     "labs": [
       {
         "id": "event-log",
-        "title": "\ud83d\udcdc Lab 1 \u00b7 Event log",
+        "title": "📜 Lab 1 · Event log",
         "description": "## Goal\nGrep event types + versions.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/eda-lab",
@@ -509,7 +563,7 @@
       },
       {
         "id": "patterns",
-        "title": "\ud83e\udde9 Lab 2 \u00b7 EDA patterns",
+        "title": "🧩 Lab 2 · EDA patterns",
         "description": "## Goal\nGrep notification/state-transfer/sourcing/CQRS.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/eda-lab",
@@ -544,7 +598,7 @@
       },
       {
         "id": "consumer",
-        "title": "\ud83d\udc42 Lab 3 \u00b7 Event consumer",
+        "title": "👂 Lab 3 · Event consumer",
         "description": "## Goal\nGrep handler dispatch.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/eda-lab",
@@ -575,6 +629,122 @@
             "prompt": "Find the KafkaConsumer.",
             "expectCommand": "grep\\s+.*KafkaConsumer.*consumer\\.py"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze how Event-Driven Architecture changes a real production architecture.",
+    "items": [
+      {
+        "id": "event-driven-architecture-cc1",
+        "prompt": "Compare a naive approach with a Event-Driven Architecture-aware approach for a production architecture.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Naive approach",
+          "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+        },
+        "dimensions": [
+          "scalability",
+          "latency",
+          "operational complexity",
+          "failure isolation"
+        ],
+        "expectedFindings": [
+          "The Event-Driven Architecture-aware approach is stronger when its constraints match the problem.",
+          "The naive approach may be simpler, but it hides risk once scale, correctness, or collaboration pressure increases.",
+          "A strong analysis should name the trade-off, not just declare one option better."
+        ],
+        "explanation": "Event-Driven Architecture is an Analyze-tier topic when you compare when it helps, when it adds cost, and which constraints justify it.",
+        "tags": [
+          "event-driven-architecture",
+          "systems",
+          "event-driven",
+          "architecture",
+          "around"
+        ],
+        "optionB": {
+          "label": "Event-Driven Architecture-aware approach",
+          "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate candidate decisions that use Event-Driven Architecture.",
+    "items": [
+      {
+        "id": "event-driven-architecture-sj1",
+        "prompt": "Which option is the better use of Event-Driven Architecture for a realistic production architecture?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Naive option",
+            "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+          },
+          {
+            "id": "b",
+            "label": "Event-Driven Architecture-aware option",
+            "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+          }
+        ],
+        "criteria": [
+          "scalability",
+          "reliability",
+          "operability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "event-driven-architecture-sj1-j1",
+            "concept": "Connects the choice to Event-Driven Architecture",
+            "keywords": [
+              "event-driven",
+              "architecture",
+              "around",
+              "events",
+              "scale",
+              "latency",
+              "failure",
+              "observability",
+              "tradeoff"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "event-driven-architecture-sj1-j2",
+            "concept": "Explains constraint or risk reduction",
+            "keywords": [
+              "constraint",
+              "risk",
+              "scale",
+              "failure",
+              "cost",
+              "correct"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "event-driven-architecture-sj1-j3",
+            "concept": "Acknowledges trade-offs",
+            "keywords": [
+              "tradeoff",
+              "trade-off",
+              "complexity",
+              "cost",
+              "overhead"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "The better choice applies Event-Driven Architecture because it reasons from constraints and trade-offs instead of relying on a toy-case implementation.",
+        "tags": [
+          "event-driven-architecture",
+          "systems",
+          "event-driven",
+          "architecture",
+          "around"
         ]
       }
     ]

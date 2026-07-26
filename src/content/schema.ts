@@ -3,7 +3,18 @@
 export type TopicId = string
 export type Unit = 1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18
 
-export type QuestionType = 'mcq' | 'multi' | 'order' | 'match' | 'fillBlank' | 'codeOutput'
+export type QuestionType = 'mcq' | 'multi' | 'order' | 'match' | 'fillBlank' | 'codeOutput' | 'shortAnswer'
+
+// ---- Understand-tier: short free-response with concept-based grading ----
+export interface ShortAnswerCriterion {
+  id: string
+  /** Human-readable description of this concept, shown in post-submit feedback. */
+  concept: string
+  /** Any keyword match (case-insensitive) marks this criterion as present. */
+  keywords: string[]
+  /** Points out of 100; all criteria weights should sum to 100. */
+  weight: number
+}
 
 export type Question =
   | { id: string; type: 'mcq'; prompt: string; choices: string[]; answerIndex: number; explanation: string; tags: string[] }
@@ -12,6 +23,18 @@ export type Question =
   | { id: string; type: 'match'; prompt: string; left: string[]; right: string[]; pairs: [number, number][]; explanation: string; tags: string[] }
   | { id: string; type: 'fillBlank'; prompt: string; accepted: string[]; explanation: string; tags: string[] }
   | { id: string; type: 'codeOutput'; prompt: string; code: string; choices: string[]; answerIndex: number; explanation: string; tags: string[] }
+  | {
+      id: string
+      type: 'shortAnswer'
+      prompt: string
+      /** Model answer shown to the student after they submit. */
+      sampleAnswer: string
+      criteria: ShortAnswerCriterion[]
+      /** Minimum word count — guards against one-keyword gaming. Default: 15. */
+      minWords?: number
+      explanation: string
+      tags: string[]
+    }
 
 export interface Flashcard {
   id: string
@@ -86,6 +109,54 @@ export interface PracticeJson {
   labs: PracticeLabJson[]
 }
 
+// ---- Analyze-tier: compare two approaches, or critique a single artifact ----
+export interface CompareCritiqueItem {
+  id: string
+  prompt: string
+  mode: 'compare' | 'critique'
+  optionA: { label: string; content: string }
+  /** Omitted when mode === 'critique' (single-artifact dissection). */
+  optionB?: { label: string; content: string }
+  /** Axes to evaluate, e.g. ["time complexity", "space complexity", "readability"]. */
+  dimensions: string[]
+  /** Key points a strong answer should surface — shown after the student submits. */
+  expectedFindings: string[]
+  explanation: string
+  tags: string[]
+}
+
+export interface CompareCritiqueJson {
+  intro: string
+  items: CompareCritiqueItem[]
+}
+
+// ---- Evaluate-tier: judge and rank candidate solutions against criteria ----
+export interface SolutionCandidate {
+  id: string
+  label: string   // "Solution A"
+  content: string
+}
+
+export interface SolutionJudgeItem {
+  id: string
+  prompt: string
+  candidates: SolutionCandidate[]
+  /** Axes the student should reason about when choosing, e.g. "performance". */
+  criteria: string[]
+  /** The id of the defensible best candidate — used for auto-grading the choice. */
+  correctChoiceId: string
+  requiresJustification: boolean
+  /** When present, the justification is keyword-graded using the same primitive as shortAnswer. */
+  justificationCriteria?: ShortAnswerCriterion[]
+  explanation: string
+  tags: string[]
+}
+
+export interface SolutionJudgeJson {
+  intro: string
+  items: SolutionJudgeItem[]
+}
+
 export interface Topic {
   id: TopicId
   unit: Unit
@@ -101,6 +172,10 @@ export interface Topic {
    *  runtime falls back to defaultPracticeFor(...) which auto-themes the FS
    *  scratch dir for the topic. */
   practice?: PracticeJson
+  /** Analyze-tier: compare/critique activities (one or more items). */
+  analyze?: CompareCritiqueJson
+  /** Evaluate-tier: solution-judge activities (one or more items). */
+  evaluate?: SolutionJudgeJson
 }
 
 // ---- State / progress types ----

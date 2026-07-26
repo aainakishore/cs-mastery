@@ -7,7 +7,7 @@
   "prereqs": [
     "relational-databases"
   ],
-  "guide": "# Database Sharding\n\n## What Is Sharding? (Start From Zero)\n\nImagine a library with a million books. One librarian handles all requests.\nWhen the library gets popular, one librarian can't keep up \u2014 too many visitors.\n\nOne solution: hire more librarians and split the books. Librarian A handles\nauthors A-G, Librarian B handles H-N, Librarian C handles O-Z.\nNow three librarians work in parallel, each handling a third of the load.\n\nThat is sharding. You split your database into multiple smaller databases\n(shards), each responsible for a subset of the data, running on separate\nmachines. All shards together hold the complete dataset.\n\n```\nWithout sharding (one DB, vertical scaling):\n  DB Server: 128GB RAM, 32 cores, 10TB storage\n  Can't scale further \u2014 hardware limit reached\n  Single point of failure\n\nWith sharding (horizontal scaling):\n  Shard 1: users 0-33M      (DB server 1)\n  Shard 2: users 33M-66M    (DB server 2)\n  Shard 3: users 66M-100M   (DB server 3)\n\n  Add more shards when needed. Near-linear scale.\n  3x the capacity, 3x the throughput.\n```\n\n---\n\n## Sharding vs Replication \u2014 Different Problems\n\n```\nREPLICATION:\n  Same data on multiple servers.\n  Purpose: high availability + read scaling.\n  Master writes -> replicas receive copies.\n\n  Master: [A B C D E F G]\n  Replica 1: [A B C D E F G]  <- exact copy\n  Replica 2: [A B C D E F G]  <- exact copy\n\n  Reads distributed across replicas.\n  If Master fails: promote a replica (no data loss).\n\nSHARDING:\n  Different data on each server.\n  Purpose: write scaling + storage scaling beyond one machine.\n  Each shard has different rows.\n\n  Shard 1: [A B C]\n  Shard 2: [D E F]\n  Shard 3: [G H I]\n\n  Writes distributed across shards (parallel write capacity).\n  If Shard 1 fails: those records are UNAVAILABLE (or lost without shard replica).\n\nCOMBINED (production pattern):\n  Each shard also has replication:\n  Shard 1 Master + Shard 1 Replica\n  Shard 2 Master + Shard 2 Replica\n  Shard 3 Master + Shard 3 Replica\n  Best of both: horizontal scale + high availability\n```\n\n---\n\n## Sharding Strategies\n\n### Range-Based Sharding\n```\nDivide data by value ranges of the shard key.\n\nuser_id < 33M   -> Shard 1\nuser_id 33M-66M -> Shard 2\nuser_id > 66M   -> Shard 3\n\nPros:\n  Simple to understand and implement\n  Range queries are efficient (all users 1-1000 on one shard)\nCons:\n  HOTSPOT RISK: new users always go to the last shard (highest IDs)\n  Uneven distribution if data is skewed\n  Rebalancing needed when a shard fills up\n```\n\n### Hash-Based Sharding\n```\nApply hash function to shard key, modulo by shard count.\n\nshard = hash(user_id) % 3\n\nuser_id=1:   hash(1) % 3 = 1  -> Shard 2\nuser_id=5:   hash(5) % 3 = 2  -> Shard 3\nuser_id=9:   hash(9) % 3 = 0  -> Shard 1\n\nPros:\n  Even distribution (no hotspots for sequential IDs)\n  Predictable routing\nCons:\n  Range queries are EXPENSIVE (must scan all shards)\n  Adding/removing shards requires resharding (almost all data moves)\n  % N strategy breaks when N changes\n```\n\n### Consistent Hashing\n```\nAlternative to hash(key) % N that solves the resharding problem.\n\nVirtual hash ring (0 to 2^32):\n  Shard 1 owns tokens 0-1B\n  Shard 2 owns tokens 1B-2B\n  Shard 3 owns tokens 2B-3B\n  ...\n  (ring wraps around)\n\nhash(user_id) -> position on ring -> find shard responsible for that range\n\nAdding Shard 4:\n  Shard 4 takes a portion of Shard 1's range\n  Only ~25% of data moves (vs 100% with simple hash % N)\n\nUsed by: Cassandra, DynamoDB, Redis Cluster, Riak\n```\n\n### Directory-Based Sharding\n```\nLookup table maps every record to its shard.\n\nShard Directory (stored in a highly available cache):\n  user_id=1 -> Shard 2\n  user_id=5 -> Shard 1\n  user_id=9 -> Shard 3\n\nPros:\n  Maximum flexibility: move any record to any shard easily\n  No re-hashing needed\nCons:\n  Directory is a SINGLE POINT OF FAILURE (must be highly available)\n  Directory lookup adds latency to every query\n  Directory can become very large\n```\n\n---\n\n## The Sharding Key \u2014 Most Critical Decision\n\nThe shard key determines how data is distributed. A bad shard key creates\nhotspots that negate all benefits of sharding.\n\n```\nBAD SHARD KEY: created_at (timestamp)\n  All new records go to the \"latest\" shard\n  That shard gets ALL writes while others are idle\n  Hotspot!\n\nBAD SHARD KEY: status (only 3 values: active/inactive/deleted)\n  Only 3 shards possible\n  Doesn't scale beyond 3 nodes\n\nGOOD SHARD KEY: user_id\n  Evenly distributed across all users\n  Most queries filter by user_id\n\nGOOD SHARD KEY: hash(email)\n  Uniform distribution\n  Single-user queries are fast\n\nMULTI-TENANT: tenant_id\n  All data for one tenant on one shard (good for isolation)\n  Risk: large tenants create hotspots\n\nRULES FOR CHOOSING SHARD KEY:\n  1. High cardinality (many unique values \u2014 not just a few)\n  2. Uniform distribution (no value dominates)\n  3. Your most common query filter (queries without shard key = scatter-gather)\n  4. Immutable (changing the key means moving the record)\n```\n\n---\n\n## The Downsides of Sharding\n\n```\n1. CROSS-SHARD JOINS:\n   SELECT users.name, orders.amount\n   FROM users JOIN orders ON users.id = orders.user_id\n   WHERE users.country = 'US'\n\n   If users on Shard 1-3 and orders on Shard 4-6:\n   Must query all shards and join in application code.\n   Expensive, complex.\n\n2. CROSS-SHARD TRANSACTIONS:\n   Transfer money from user_id=1 (Shard 1) to user_id=100 (Shard 3)\n   No native distributed transactions in most DBs.\n   Must use 2-phase commit (slow) or sagas (complex).\n\n3. REBALANCING:\n   When shard data grows unevenly or you add new shards,\n   data must be moved. During rebalancing: traffic must continue,\n   data must not be lost. Very complex operation.\n\n4. OPERATIONAL COMPLEXITY:\n   3x the DB instances to monitor, backup, patch, failover.\n   Schema changes must be applied to every shard.\n   Debugging: which shard has the bad data?\n\n5. SCATTER-GATHER QUERIES:\n   \"How many total users?\" -> query ALL shards, sum results\n   \"Top 10 users by activity?\" -> query all shards, merge, sort\n   Slow and expensive.\n```\n\n---\n\n## When to Shard vs Alternatives\n\n```\nDO THESE FIRST (in order):\n  1. Optimise queries (missing indexes, N+1, slow queries)\n  2. Add read replicas (for read-heavy workloads)\n  3. Add caching (Redis in front of DB)\n  4. Vertical scaling (bigger DB server: more RAM, faster SSD)\n  5. Partition tables (within one DB \u2014 simpler than sharding)\n  THEN: Shard when nothing else works\n\nSHARD WHEN:\n  Single DB server maxes out on writes (not reads \u2014 use replicas for that)\n  Data size exceeds single server capacity (>5-10TB)\n  Write throughput exceeds single master capacity\n  Google/Facebook scale: billions of records\n\nDON'T SHARD WHEN:\n  You just need more read capacity (use read replicas)\n  You need to run complex joins often (sharding makes this hell)\n  Your data fits on one server (most apps never need sharding)\n  Startup / early stage (premature optimisation)\n```\n\n---\n\n## Mind Map\n\n```\nSHARDING\n|\n+-- CONCEPT\n|   +-- Split data across multiple DB instances\n|   +-- Each shard = subset of data\n|   +-- All shards = complete dataset\n|\n+-- STRATEGIES\n|   +-- Range-based  (simple but hotspot risk)\n|   +-- Hash-based   (even dist, bad for range queries)\n|   +-- Consistent hashing (good for adding shards)\n|   +-- Directory-based (most flexible, needs lookup table)\n|\n+-- SHARD KEY RULES\n|   +-- High cardinality\n|   +-- Even distribution\n|   +-- Matches common query patterns\n|   +-- Immutable\n|\n+-- PROBLEMS\n|   +-- Cross-shard joins (do in app layer)\n|   +-- Cross-shard transactions (2PC or Sagas)\n|   +-- Rebalancing (hard)\n|   +-- Scatter-gather queries (slow)\n|\n+-- ALTERNATIVES FIRST\n    +-- Indexes -> replicas -> caching -> vertical scale -> partition -> THEN shard\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Database Sharding Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=5faMjKuB9bc\n  - Visual walkthrough of sharding strategies.\n- **Consistent Hashing Explained** by Tech Dummies Narendra L:\n  https://www.youtube.com/watch?v=UF9Iqmg94tk\n  - Deep dive into consistent hashing with visual ring diagrams.\n\n### Free Books and Articles\n- **System Design Primer \u2014 Sharding**: https://github.com/donnemartin/system-design-primer#sharding\n- **AWS DynamoDB Sharding**: https://aws.amazon.com/blogs/database/choosing-the-right-dynamodb-partition-key/\n\n### Practice\n- **Design a URL shortener with sharding**: classic system design exercise.\n  How do you shard the mapping table? What is the shard key?\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Basics** \u2014 Database sharding distributes rows across multiple DB instances by a shard key; each shard handles a subset of the data, scaling write throughput.\n\n**Comparison** \u2014 Sharding vs partitioning: both split data; partitioning is within one DB instance, sharding is across multiple instances (different hosts/clusters).\n\n**Mysql** \u2014 MySQL sharding: use ProxySQL or Vitess to route queries to the correct shard; Vitess adds automatic re-sharding and connection pooling.\n\n**Operations** \u2014 Sharding complications: cross-shard joins require scatter-gather, distributed transactions need 2PC, and re-sharding requires data migration.\n\n**Postgresql** \u2014 PostgreSQL sharding: use Citus extension (columnar + distributed tables) or declarative partitioning with postgres_fdw for cross-server queries.\n\n**Vitess** \u2014 Vitess is a database clustering system for MySQL that adds horizontal sharding, connection pooling, and query routing without application changes.\n\n**Vnodes** \u2014 Virtual nodes (vnodes): consistent hashing divides the ring into many small virtual tokens; each physical node owns several vnodes, making rebalancing smoother.",
+  "guide": "# Database Sharding\n\n## What Is Sharding? (Start From Zero)\n\nImagine a library with a million books. One librarian handles all requests.\nWhen the library gets popular, one librarian can't keep up — too many visitors.\n\nOne solution: hire more librarians and split the books. Librarian A handles\nauthors A-G, Librarian B handles H-N, Librarian C handles O-Z.\nNow three librarians work in parallel, each handling a third of the load.\n\nThat is sharding. You split your database into multiple smaller databases\n(shards), each responsible for a subset of the data, running on separate\nmachines. All shards together hold the complete dataset.\n\n```\nWithout sharding (one DB, vertical scaling):\n  DB Server: 128GB RAM, 32 cores, 10TB storage\n  Can't scale further — hardware limit reached\n  Single point of failure\n\nWith sharding (horizontal scaling):\n  Shard 1: users 0-33M      (DB server 1)\n  Shard 2: users 33M-66M    (DB server 2)\n  Shard 3: users 66M-100M   (DB server 3)\n\n  Add more shards when needed. Near-linear scale.\n  3x the capacity, 3x the throughput.\n```\n\n---\n\n## Sharding vs Replication — Different Problems\n\n```\nREPLICATION:\n  Same data on multiple servers.\n  Purpose: high availability + read scaling.\n  Master writes -> replicas receive copies.\n\n  Master: [A B C D E F G]\n  Replica 1: [A B C D E F G]  <- exact copy\n  Replica 2: [A B C D E F G]  <- exact copy\n\n  Reads distributed across replicas.\n  If Master fails: promote a replica (no data loss).\n\nSHARDING:\n  Different data on each server.\n  Purpose: write scaling + storage scaling beyond one machine.\n  Each shard has different rows.\n\n  Shard 1: [A B C]\n  Shard 2: [D E F]\n  Shard 3: [G H I]\n\n  Writes distributed across shards (parallel write capacity).\n  If Shard 1 fails: those records are UNAVAILABLE (or lost without shard replica).\n\nCOMBINED (production pattern):\n  Each shard also has replication:\n  Shard 1 Master + Shard 1 Replica\n  Shard 2 Master + Shard 2 Replica\n  Shard 3 Master + Shard 3 Replica\n  Best of both: horizontal scale + high availability\n```\n\n---\n\n## Sharding Strategies\n\n### Range-Based Sharding\n```\nDivide data by value ranges of the shard key.\n\nuser_id < 33M   -> Shard 1\nuser_id 33M-66M -> Shard 2\nuser_id > 66M   -> Shard 3\n\nPros:\n  Simple to understand and implement\n  Range queries are efficient (all users 1-1000 on one shard)\nCons:\n  HOTSPOT RISK: new users always go to the last shard (highest IDs)\n  Uneven distribution if data is skewed\n  Rebalancing needed when a shard fills up\n```\n\n### Hash-Based Sharding\n```\nApply hash function to shard key, modulo by shard count.\n\nshard = hash(user_id) % 3\n\nuser_id=1:   hash(1) % 3 = 1  -> Shard 2\nuser_id=5:   hash(5) % 3 = 2  -> Shard 3\nuser_id=9:   hash(9) % 3 = 0  -> Shard 1\n\nPros:\n  Even distribution (no hotspots for sequential IDs)\n  Predictable routing\nCons:\n  Range queries are EXPENSIVE (must scan all shards)\n  Adding/removing shards requires resharding (almost all data moves)\n  % N strategy breaks when N changes\n```\n\n### Consistent Hashing\n```\nAlternative to hash(key) % N that solves the resharding problem.\n\nVirtual hash ring (0 to 2^32):\n  Shard 1 owns tokens 0-1B\n  Shard 2 owns tokens 1B-2B\n  Shard 3 owns tokens 2B-3B\n  ...\n  (ring wraps around)\n\nhash(user_id) -> position on ring -> find shard responsible for that range\n\nAdding Shard 4:\n  Shard 4 takes a portion of Shard 1's range\n  Only ~25% of data moves (vs 100% with simple hash % N)\n\nUsed by: Cassandra, DynamoDB, Redis Cluster, Riak\n```\n\n### Directory-Based Sharding\n```\nLookup table maps every record to its shard.\n\nShard Directory (stored in a highly available cache):\n  user_id=1 -> Shard 2\n  user_id=5 -> Shard 1\n  user_id=9 -> Shard 3\n\nPros:\n  Maximum flexibility: move any record to any shard easily\n  No re-hashing needed\nCons:\n  Directory is a SINGLE POINT OF FAILURE (must be highly available)\n  Directory lookup adds latency to every query\n  Directory can become very large\n```\n\n---\n\n## The Sharding Key — Most Critical Decision\n\nThe shard key determines how data is distributed. A bad shard key creates\nhotspots that negate all benefits of sharding.\n\n```\nBAD SHARD KEY: created_at (timestamp)\n  All new records go to the \"latest\" shard\n  That shard gets ALL writes while others are idle\n  Hotspot!\n\nBAD SHARD KEY: status (only 3 values: active/inactive/deleted)\n  Only 3 shards possible\n  Doesn't scale beyond 3 nodes\n\nGOOD SHARD KEY: user_id\n  Evenly distributed across all users\n  Most queries filter by user_id\n\nGOOD SHARD KEY: hash(email)\n  Uniform distribution\n  Single-user queries are fast\n\nMULTI-TENANT: tenant_id\n  All data for one tenant on one shard (good for isolation)\n  Risk: large tenants create hotspots\n\nRULES FOR CHOOSING SHARD KEY:\n  1. High cardinality (many unique values — not just a few)\n  2. Uniform distribution (no value dominates)\n  3. Your most common query filter (queries without shard key = scatter-gather)\n  4. Immutable (changing the key means moving the record)\n```\n\n---\n\n## The Downsides of Sharding\n\n```\n1. CROSS-SHARD JOINS:\n   SELECT users.name, orders.amount\n   FROM users JOIN orders ON users.id = orders.user_id\n   WHERE users.country = 'US'\n\n   If users on Shard 1-3 and orders on Shard 4-6:\n   Must query all shards and join in application code.\n   Expensive, complex.\n\n2. CROSS-SHARD TRANSACTIONS:\n   Transfer money from user_id=1 (Shard 1) to user_id=100 (Shard 3)\n   No native distributed transactions in most DBs.\n   Must use 2-phase commit (slow) or sagas (complex).\n\n3. REBALANCING:\n   When shard data grows unevenly or you add new shards,\n   data must be moved. During rebalancing: traffic must continue,\n   data must not be lost. Very complex operation.\n\n4. OPERATIONAL COMPLEXITY:\n   3x the DB instances to monitor, backup, patch, failover.\n   Schema changes must be applied to every shard.\n   Debugging: which shard has the bad data?\n\n5. SCATTER-GATHER QUERIES:\n   \"How many total users?\" -> query ALL shards, sum results\n   \"Top 10 users by activity?\" -> query all shards, merge, sort\n   Slow and expensive.\n```\n\n---\n\n## When to Shard vs Alternatives\n\n```\nDO THESE FIRST (in order):\n  1. Optimise queries (missing indexes, N+1, slow queries)\n  2. Add read replicas (for read-heavy workloads)\n  3. Add caching (Redis in front of DB)\n  4. Vertical scaling (bigger DB server: more RAM, faster SSD)\n  5. Partition tables (within one DB — simpler than sharding)\n  THEN: Shard when nothing else works\n\nSHARD WHEN:\n  Single DB server maxes out on writes (not reads — use replicas for that)\n  Data size exceeds single server capacity (>5-10TB)\n  Write throughput exceeds single master capacity\n  Google/Facebook scale: billions of records\n\nDON'T SHARD WHEN:\n  You just need more read capacity (use read replicas)\n  You need to run complex joins often (sharding makes this hell)\n  Your data fits on one server (most apps never need sharding)\n  Startup / early stage (premature optimisation)\n```\n\n---\n\n## Mind Map\n\n```\nSHARDING\n|\n+-- CONCEPT\n|   +-- Split data across multiple DB instances\n|   +-- Each shard = subset of data\n|   +-- All shards = complete dataset\n|\n+-- STRATEGIES\n|   +-- Range-based  (simple but hotspot risk)\n|   +-- Hash-based   (even dist, bad for range queries)\n|   +-- Consistent hashing (good for adding shards)\n|   +-- Directory-based (most flexible, needs lookup table)\n|\n+-- SHARD KEY RULES\n|   +-- High cardinality\n|   +-- Even distribution\n|   +-- Matches common query patterns\n|   +-- Immutable\n|\n+-- PROBLEMS\n|   +-- Cross-shard joins (do in app layer)\n|   +-- Cross-shard transactions (2PC or Sagas)\n|   +-- Rebalancing (hard)\n|   +-- Scatter-gather queries (slow)\n|\n+-- ALTERNATIVES FIRST\n    +-- Indexes -> replicas -> caching -> vertical scale -> partition -> THEN shard\n```\n\n---\n\n## References and Further Learning\n\n### Videos (Watch These!)\n- **Database Sharding Explained** by ByteByteGo:\n  https://www.youtube.com/watch?v=5faMjKuB9bc\n  - Visual walkthrough of sharding strategies.\n- **Consistent Hashing Explained** by Tech Dummies Narendra L:\n  https://www.youtube.com/watch?v=UF9Iqmg94tk\n  - Deep dive into consistent hashing with visual ring diagrams.\n\n### Free Books and Articles\n- **System Design Primer — Sharding**: https://github.com/donnemartin/system-design-primer#sharding\n- **AWS DynamoDB Sharding**: https://aws.amazon.com/blogs/database/choosing-the-right-dynamodb-partition-key/\n\n### Practice\n- **Design a URL shortener with sharding**: classic system design exercise.\n  How do you shard the mapping table? What is the shard key?\n\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Basics** — Database sharding distributes rows across multiple DB instances by a shard key; each shard handles a subset of the data, scaling write throughput.\n\n**Comparison** — Sharding vs partitioning: both split data; partitioning is within one DB instance, sharding is across multiple instances (different hosts/clusters).\n\n**Mysql** — MySQL sharding: use ProxySQL or Vitess to route queries to the correct shard; Vitess adds automatic re-sharding and connection pooling.\n\n**Operations** — Sharding complications: cross-shard joins require scatter-gather, distributed transactions need 2PC, and re-sharding requires data migration.\n\n**Postgresql** — PostgreSQL sharding: use Citus extension (columnar + distributed tables) or declarative partitioning with postgres_fdw for cross-server queries.\n\n**Vitess** — Vitess is a database clustering system for MySQL that adds horizontal sharding, connection pooling, and query routing without application changes.\n\n**Vnodes** — Virtual nodes (vnodes): consistent hashing divides the ring into many small virtual tokens; each physical node owns several vnodes, making rebalancing smoother.",
   "questions": [
     {
       "id": "shard-q1",
@@ -15,7 +15,7 @@
       "prompt": "What is the primary purpose of database sharding?",
       "choices": [
         "Improve read performance with copies",
-        "Horizontal partitioning \u2014 split data across multiple DB instances to scale writes and storage beyond what a single machine can handle",
+        "Horizontal partitioning — split data across multiple DB instances to scale writes and storage beyond what a single machine can handle",
         "Encrypt database data",
         "Backup and disaster recovery"
       ],
@@ -51,12 +51,12 @@
       "prompt": "What is the problem with using `status` (active/inactive/deleted) as a shard key?",
       "choices": [
         "Status is a reserved word",
-        "Low cardinality \u2014 only 3 possible values means only 3 possible shards, and active users create a hotspot on the 'active' shard",
+        "Low cardinality — only 3 possible values means only 3 possible shards, and active users create a hotspot on the 'active' shard",
         "Status changes too frequently",
         "Status is not indexed"
       ],
       "answerIndex": 1,
-      "explanation": "A good shard key needs HIGH cardinality (many unique values) and EVEN distribution. Status has 3 values \u2014 almost all records are 'active', creating a massive hotspot. Never use boolean or low-enum fields as shard keys.",
+      "explanation": "A good shard key needs HIGH cardinality (many unique values) and EVEN distribution. Status has 3 values — almost all records are 'active', creating a massive hotspot. Never use boolean or low-enum fields as shard keys.",
       "tags": [
         "sharding",
         "shard-key",
@@ -69,12 +69,12 @@
       "prompt": "What is consistent hashing and why is it better than hash(key) % N for sharding?",
       "choices": [
         "It gives the same hash every time",
-        "It maps keys to positions on a virtual ring \u2014 adding/removing a shard only requires moving ~1/N of data instead of rehashing everything",
+        "It maps keys to positions on a virtual ring — adding/removing a shard only requires moving ~1/N of data instead of rehashing everything",
         "It is faster than modulo hashing",
         "It prevents hash collisions"
       ],
       "answerIndex": 1,
-      "explanation": "hash(key) % 3: add a 4th shard and hash(key) % 4 changes mappings for ~75% of data \u2014 massive data movement. Consistent hashing: adding a node only affects the adjacent range on the ring, ~25% data movement.",
+      "explanation": "hash(key) % 3: add a 4th shard and hash(key) % 4 changes mappings for ~75% of data — massive data movement. Consistent hashing: adding a node only affects the adjacent range on the ring, ~25% data movement.",
       "tags": [
         "sharding",
         "consistent-hashing"
@@ -86,12 +86,12 @@
       "prompt": "What is a scatter-gather query in a sharded database?",
       "choices": [
         "A write that goes to multiple shards",
-        "A query that must be sent to ALL shards because it cannot be routed to a single shard \u2014 results are merged in the application layer",
+        "A query that must be sent to ALL shards because it cannot be routed to a single shard — results are merged in the application layer",
         "A query that uses wildcards",
         "A distributed join"
       ],
       "answerIndex": 1,
-      "explanation": "'Select top 10 users by total spend' \u2014 total spend is spread across all shards. Must query all N shards, merge all results, sort globally. Expensive: N network round trips, N query executions. Avoid by designing queries to be shard-local.",
+      "explanation": "'Select top 10 users by total spend' — total spend is spread across all shards. Must query all N shards, merge all results, sort globally. Expensive: N network round trips, N query executions. Avoid by designing queries to be shard-local.",
       "tags": [
         "sharding",
         "scatter-gather",
@@ -121,7 +121,7 @@
       "prompt": "Why are cross-shard transactions difficult?",
       "choices": [
         "They are not difficult at all",
-        "Standard DB transactions (ACID) require all operations on the same DB server. Cross-shard = operations on different servers \u2014 requires 2-phase commit (slow) or sagas (complex application logic)",
+        "Standard DB transactions (ACID) require all operations on the same DB server. Cross-shard = operations on different servers — requires 2-phase commit (slow) or sagas (complex application logic)",
         "Cross-shard transactions are blocked by firewalls",
         "You must use NoSQL for cross-shard"
       ],
@@ -139,7 +139,7 @@
       "prompt": "What should you do BEFORE sharding your database?",
       "choices": [
         "Shard immediately at startup",
-        "Optimise queries with indexes, add read replicas for read load, add caching (Redis), try vertical scaling \u2014 shard only when these are exhausted",
+        "Optimise queries with indexes, add read replicas for read load, add caching (Redis), try vertical scaling — shard only when these are exhausted",
         "Always start with sharding",
         "Sharding has no prerequisites"
       ],
@@ -175,7 +175,7 @@
       "prompt": "How does directory-based sharding work?",
       "choices": [
         "Uses a hash function",
-        "Uses a lookup table (directory) mapping each record or key range to its shard \u2014 maximum flexibility, any record can be on any shard",
+        "Uses a lookup table (directory) mapping each record or key range to its shard — maximum flexibility, any record can be on any shard",
         "Shards based on alphabetical order",
         "Uses consistent hashing ring"
       ],
@@ -193,11 +193,11 @@
       "choices": [
         "Use a foreign key constraint",
         "Both accounts are on the same shard always",
-        "Use 2-phase commit (distributed transaction protocol) or Saga pattern (compensating transactions) \u2014 no native ACID across shards",
+        "Use 2-phase commit (distributed transaction protocol) or Saga pattern (compensating transactions) — no native ACID across shards",
         "Use database replication"
       ],
       "answerIndex": 2,
-      "explanation": "Cross-shard atomicity requires: 2PC (coordinator asks both shards to prepare, then commit \u2014 slow, coordinator is bottleneck) or Saga (each step has a compensating rollback action \u2014 eventual consistency, complex orchestration). Design to avoid cross-shard transactions when possible.",
+      "explanation": "Cross-shard atomicity requires: 2PC (coordinator asks both shards to prepare, then commit — slow, coordinator is bottleneck) or Saga (each step has a compensating rollback action — eventual consistency, complex orchestration). Design to avoid cross-shard transactions when possible.",
       "tags": [
         "sharding",
         "transactions",
@@ -211,7 +211,7 @@
       "choices": [
         "System shuts down completely",
         "Traffic is paused until data moves",
-        "Data is migrated between shards while the system continues operating \u2014 requires careful coordination to avoid serving from both old and new locations simultaneously",
+        "Data is migrated between shards while the system continues operating — requires careful coordination to avoid serving from both old and new locations simultaneously",
         "Rebalancing is instant"
       ],
       "answerIndex": 2,
@@ -233,7 +233,7 @@
         "DynamoDB"
       ],
       "answerIndex": 2,
-      "explanation": "MongoDB, Cassandra, DynamoDB \u2014 built-in distributed sharding. PostgreSQL is single-node by default. Sharding options: Citus (extension for horizontal scale), Vitess (middleware by YouTube), or manual application-level sharding. This is why NoSQL DBs are often chosen for massive scale.",
+      "explanation": "MongoDB, Cassandra, DynamoDB — built-in distributed sharding. PostgreSQL is single-node by default. Sharding options: Citus (extension for horizontal scale), Vitess (middleware by YouTube), or manual application-level sharding. This is why NoSQL DBs are often chosen for massive scale.",
       "tags": [
         "sharding",
         "databases",
@@ -247,7 +247,7 @@
       "choices": [
         "A shard with no data",
         "A shard in read-only mode",
-        "Multiple positions on the hash ring assigned to one physical shard \u2014 ensures even distribution even with few shards and handles node weight differences",
+        "Multiple positions on the hash ring assigned to one physical shard — ensures even distribution even with few shards and handles node weight differences",
         "A backup shard"
       ],
       "answerIndex": 2,
@@ -264,7 +264,7 @@
       "prompt": "What is the fan-out problem in sharded writes?",
       "choices": [
         "Fan-out is a network issue",
-        "When one user action must write to multiple shards simultaneously (e.g., updating a timeline for 1M followers spread across all shards) \u2014 creates write amplification",
+        "When one user action must write to multiple shards simultaneously (e.g., updating a timeline for 1M followers spread across all shards) — creates write amplification",
         "Fan-out only affects reads",
         "Fan-out is specific to Redis"
       ],
@@ -292,7 +292,7 @@
         1,
         2
       ],
-      "explanation": "Provision instance \u2192 update shard map \u2192 migrate data \u2192 verify integrity before redirecting traffic.",
+      "explanation": "Provision instance → update shard map → migrate data → verify integrity before redirecting traffic.",
       "tags": [
         "operations",
         "basics"
@@ -389,11 +389,65 @@
         "Shard 3"
       ],
       "answerIndex": 1,
-      "explanation": "1001 % 4 = 1 \u2192 Shard 1. Modulo hashing is simple but requires all data re-hashing on shard count changes; consistent hashing avoids this.",
+      "explanation": "1001 % 4 = 1 → Shard 1. Modulo hashing is simple but requires all data re-hashing on shard count changes; consistent hashing avoids this.",
       "tags": [
         "basics",
         "mysql",
         "comparison"
+      ]
+    },
+    {
+      "id": "sharding-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain Sharding in your own words. What problem does it solve, what trade-off does it introduce, and when would you use it?",
+      "sampleAnswer": "Sharding matters because Master Sharding: trade-offs, failure modes, and production patterns. A strong answer names the problem it solves, the constraints it responds to, and the trade-off it creates. In practice, use it when the system or learner goal needs sharding, master, trade-offs, failure; avoid applying it mechanically when a simpler approach already satisfies the constraints.",
+      "criteria": [
+        {
+          "id": "sharding-sa1-c1",
+          "concept": "Names the core Sharding idea",
+          "keywords": [
+            "sharding",
+            "master",
+            "trade-offs",
+            "failure",
+            "sharding"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "sharding-sa1-c2",
+          "concept": "Explains the problem or constraint it solves",
+          "keywords": [
+            "problem",
+            "constraint",
+            "use",
+            "solve",
+            "need"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "sharding-sa1-c3",
+          "concept": "Mentions a trade-off or practical consequence",
+          "keywords": [
+            "tradeoff",
+            "trade-off",
+            "cost",
+            "risk",
+            "complexity",
+            "performance"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Sharding should be explained through the problem, the constraint, and the trade-off rather than as a memorized definition.",
+      "tags": [
+        "sharding",
+        "systems",
+        "sharding",
+        "master",
+        "trade-offs"
       ]
     }
   ],
@@ -512,7 +566,7 @@
     "labs": [
       {
         "id": "shard-map",
-        "title": "\ud83d\uddfa Lab 1 \u00b7 Shard map",
+        "title": "🗺 Lab 1 · Shard map",
         "description": "## Goal\nGrep shard ids, hosts, ranges.\n\n**Commands:** `cat`, `grep`, `grep -c`",
         "setup": {
           "scratchDir": "/home/student/shard-lab",
@@ -560,7 +614,7 @@
       },
       {
         "id": "router",
-        "title": "\ud83d\ude8f Lab 2 \u00b7 Shard router",
+        "title": "🚏 Lab 2 · Shard router",
         "description": "## Goal\nGrep hash + mod routing.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/shard-lab",
@@ -595,7 +649,7 @@
       },
       {
         "id": "rebalance",
-        "title": "\u267b\ufe0f Lab 3 \u00b7 Re-sharding strategies",
+        "title": "♻️ Lab 3 · Re-sharding strategies",
         "description": "## Goal\nGrep strategies + add note.\n\n**Commands:** `cat`, `grep`, `echo >>`",
         "setup": {
           "scratchDir": "/home/student/shard-lab",
@@ -635,6 +689,122 @@
               "matches": "saga.*compensat"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze how Sharding changes a real production architecture.",
+    "items": [
+      {
+        "id": "sharding-cc1",
+        "prompt": "Compare a naive approach with a Sharding-aware approach for a production architecture.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Naive approach",
+          "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+        },
+        "dimensions": [
+          "scalability",
+          "latency",
+          "operational complexity",
+          "failure isolation"
+        ],
+        "expectedFindings": [
+          "The Sharding-aware approach is stronger when its constraints match the problem.",
+          "The naive approach may be simpler, but it hides risk once scale, correctness, or collaboration pressure increases.",
+          "A strong analysis should name the trade-off, not just declare one option better."
+        ],
+        "explanation": "Sharding is an Analyze-tier topic when you compare when it helps, when it adds cost, and which constraints justify it.",
+        "tags": [
+          "sharding",
+          "systems",
+          "sharding",
+          "master",
+          "trade-offs"
+        ],
+        "optionB": {
+          "label": "Sharding-aware approach",
+          "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate candidate decisions that use Sharding.",
+    "items": [
+      {
+        "id": "sharding-sj1",
+        "prompt": "Which option is the better use of Sharding for a realistic production architecture?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Naive option",
+            "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+          },
+          {
+            "id": "b",
+            "label": "Sharding-aware option",
+            "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+          }
+        ],
+        "criteria": [
+          "scalability",
+          "reliability",
+          "operability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "sharding-sj1-j1",
+            "concept": "Connects the choice to Sharding",
+            "keywords": [
+              "sharding",
+              "master",
+              "trade-offs",
+              "failure",
+              "scale",
+              "latency",
+              "failure",
+              "observability",
+              "tradeoff"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "sharding-sj1-j2",
+            "concept": "Explains constraint or risk reduction",
+            "keywords": [
+              "constraint",
+              "risk",
+              "scale",
+              "failure",
+              "cost",
+              "correct"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "sharding-sj1-j3",
+            "concept": "Acknowledges trade-offs",
+            "keywords": [
+              "tradeoff",
+              "trade-off",
+              "complexity",
+              "cost",
+              "overhead"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "The better choice applies Sharding because it reasons from constraints and trade-offs instead of relying on a toy-case implementation.",
+        "tags": [
+          "sharding",
+          "systems",
+          "sharding",
+          "master",
+          "trade-offs"
         ]
       }
     ]

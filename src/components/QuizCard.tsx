@@ -44,11 +44,23 @@ export function QuizCard({ question, index, total, onAnswer }: Props) {
       if (a.length !== b.length) return false
       return b.every(([l, r]) => a.some(([al, ar]) => al === l && ar === r))
     }
+    if (question.type === 'shortAnswer') {
+      // Mirror scoreShortAnswer logic: ≥70% keyword coverage = correct
+      const text = ((ans as string) || '').toLowerCase()
+      const wordCount = text.trim().split(/\s+/).filter(Boolean).length
+      const minWords = question.minWords ?? 15
+      if (wordCount < minWords) return false
+      const earned = question.criteria.reduce((sum, c) => {
+        const hit = c.keywords.some((kw) => text.includes(kw.toLowerCase()))
+        return sum + (hit ? c.weight : 0)
+      }, 0)
+      return earned >= 70
+    }
     return false
   }
 
   const handleSubmit = () => {
-    if (selected === null && question.type !== 'fillBlank') return
+    if (selected === null && question.type !== 'fillBlank' && question.type !== 'shortAnswer') return
     if (submitted) return
     const correct = checkCorrect(selected)
     setIsCorrect(correct)
@@ -133,9 +145,18 @@ export function QuizCard({ question, index, total, onAnswer }: Props) {
           />
         )}
 
+        {question.type === 'shortAnswer' && (
+          <ShortAnswerInput
+            value={(selected as string) ?? ''}
+            onChange={(v) => !submitted && setSelected(v)}
+            disabled={submitted}
+            minWords={question.minWords ?? 15}
+          />
+        )}
+
         <button
           onClick={handleSubmit}
-          disabled={submitted || (selected === null && question.type !== 'fillBlank')}
+          disabled={submitted || (selected === null && question.type !== 'fillBlank' && question.type !== 'shortAnswer')}
           className={`mt-6 w-full font-bold py-3 rounded-xl transition-all
             ${submitted
               ? isCorrect
@@ -146,6 +167,17 @@ export function QuizCard({ question, index, total, onAnswer }: Props) {
         >
           {submitted ? (isCorrect ? '✓ Correct!' : '✗ Wrong') : 'Submit Answer'}
         </button>
+
+        {submitted && question.type === 'shortAnswer' && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mt-4 rounded-xl p-4 text-sm bg-indigo-900/40 border border-indigo-700 text-indigo-200"
+          >
+            <div className="font-bold mb-2">Model answer:</div>
+            <p className="text-sm leading-relaxed">{question.sampleAnswer}</p>
+          </motion.div>
+        )}
 
         {submitted && (
           <motion.div
@@ -317,6 +349,32 @@ function MatchInput({
           </select>
         </div>
       ))}
+    </div>
+  )
+}
+
+function ShortAnswerInput({
+  value, onChange, disabled, minWords,
+}: {
+  value: string; onChange: (v: string) => void; disabled: boolean; minWords: number
+}) {
+  const wordCount = value.trim().split(/\s+/).filter(Boolean).length
+  return (
+    <div className="space-y-1">
+      <p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
+        Write your answer in your own words (min {minWords} words)
+      </p>
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        placeholder="Type your explanation here…"
+        className="w-full rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none disabled:opacity-70"
+        style={{ background: 'var(--bg-input)', border: '1.5px solid var(--border)', color: 'var(--text-primary)', minHeight: 120 }}
+      />
+      <div className="text-xs text-right" style={{ color: wordCount >= minWords ? '#10b981' : 'var(--text-muted)' }}>
+        {wordCount} / {minWords} words
+      </div>
     </div>
   )
 }

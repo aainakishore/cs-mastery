@@ -7,7 +7,7 @@
   "prereqs": [
     "system-design-fundamentals"
   ],
-  "guide": "# Distributed Systems\n\n## What Is a Distributed System?\n\nA distributed system is a collection of independent computers that appear to users\nas a single coherent system. Your laptop calling an API, that API calling a database\nreplica in another region \u2014 that's a distributed system.\n\n```\nSingle machine (simple):\n  App \u2500\u2500\u25ba DB\n  If DB crashes \u2192 app down. But: easy consistency, no network issues.\n\nDistributed (complex but scalable):\n  App servers (3) \u2500\u2500\u25ba DB primary\n                   \u2514\u2500\u25ba DB replica (Europe)\n                   \u2514\u2500\u25ba DB replica (Asia)\n  More capacity. But: what if primary \u2192 Europe replica is slow?\n  Is the replica stale? Did the write reach it?\n```\n\nDistributed systems introduce a new class of problems:\n- **Partial failures**: some nodes work, others don't\n- **Network partitions**: nodes can't communicate but both think they're right\n- **Clocks**: different machines have different times\n- **Consistency**: does everyone see the same data?\n\n---\n\n## CAP Theorem\n\n```\nCAP Theorem (Eric Brewer, 2000):\nA distributed data store can guarantee at most TWO of these three properties:\n\n  C \u2014 Consistency:          Every read returns the most recent write\n                            (or an error, never stale data)\n  A \u2014 Availability:         Every request receives a response\n                            (not an error, though might be stale)\n  P \u2014 Partition tolerance:  System continues operating during\n                            network partition (message loss)\n\n                    CAP Triangle:\n                       C\n                      / \\\n                     /   \\\n               CP   /     \\  CA\n                   /  AP   \\\n                  A\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500P\n\nIn practice: P is NOT optional. Network partitions happen.\nSo real choice is: CP or AP during a partition.\n\nCP (Consistency + Partition tolerance):\n  Example: HBase, Zookeeper, Etcd\n  During partition: refuse writes to avoid inconsistency\n  Use when: financial transactions, inventory (you can't oversell)\n\nAP (Availability + Partition tolerance):\n  Example: Cassandra, CouchDB, DynamoDB (default)\n  During partition: accept writes, risk inconsistency (stale reads)\n  Use when: social feeds, shopping cart, DNS\n\nMongoDB claim: 'CP' but configurable.\nCassandra: 'AP' by default, can tune toward CP with quorum reads/writes.\n```\n\n---\n\n## Consistency Models \u2014 A Spectrum\n\n```\nStrong \u25c4\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25ba Eventual\n(Slower, simpler reasoning)              (Faster, harder reasoning)\n\nLINEARISABILITY (strongest):\n  Every operation appears instantaneous. Reads always see latest write.\n  Like a single machine. Very expensive in distributed systems.\n  Use: coordination services (Zookeeper, etcd), leader election.\n\nSEQUENTIAL CONSISTENCY:\n  All operations appear in same global order to all nodes.\n  Not necessarily real-time order though.\n\nCAUSAL CONSISTENCY:\n  Causally related operations are seen in order.\n  If you see 'Reply to Post X', you must first see 'Post X'.\n  Facebook: posts and replies causally consistent.\n\nEVENTUAL CONSISTENCY (weakest):\n  Given no new updates, all replicas converge to same value eventually.\n  Reads may return stale data.\n  Cassandra default. DNS. Shopping cart.\n  'Eventually' could be milliseconds or minutes.\n```\n\n---\n\n## Consensus \u2014 How Nodes Agree\n\n```\nPROBLEM: Distributed database has 5 nodes. A client writes value X.\nHow do we ensure most nodes agree this write happened?\nWhat if the node that received the write crashes immediately?\n\nCONSENSUS ALGORITHM: makes nodes agree on a value even with failures.\n\nPAXOS (Leslie Lamport, 1989):\n  - Notoriously hard to understand and implement correctly\n  - Phases: Prepare \u2192 Promise \u2192 Accept \u2192 Accepted\n  - Used in: Google Spanner, Chubby\n\nRAFT (2013 \u2014 designed to be understandable):\n  Three roles: Leader, Follower, Candidate\n\n  Normal operation:\n    Leader receives write request\n    Leader appends to its log\n    Leader sends AppendEntries to all followers\n    Majority (quorum) acknowledge \u2192 commit\n    Leader responds OK to client\n\n  Leader election (on timeout with no heartbeat):\n    Follower \u2192 Candidate \u2192 sends RequestVote to all\n    If majority vote \u2192 becomes new Leader\n    Term number increments \u2192 old leader's messages rejected\n\n  Guarantee: if majority of nodes alive \u2192 system makes progress\n  5-node cluster tolerates 2 failures (majority = 3)\n  3-node cluster tolerates 1 failure\n\n  Used in: etcd (Kubernetes uses this!), CockroachDB, TiKV\n```\n\n---\n\n## Vector Clocks \u2014 Tracking Causality Without Clocks\n\n```\nPROBLEM: Two nodes both update the same key. Which update is newer?\nCan't use wall-clock time \u2014 distributed systems have clock skew.\n\nVECTOR CLOCK: each node tracks a counter for each other node.\n\n  Node A: [A:1, B:0, C:0]\n  Node B: [A:0, B:1, C:0]\n  Node C: [A:0, B:0, C:1]\n\n  A writes \u2192 A's clock: [A:2, B:0, C:0]\n  A sends to B \u2192 B updates: max each component \u2192 [A:2, B:1, C:0]\n  C writes independently \u2192 [A:0, B:0, C:2]\n\n  Compare [A:2, B:1, C:0] vs [A:0, B:0, C:2]:\n  Neither is \u2265 the other in all components \u2192 CONCURRENT (conflict!)\n  Must be reconciled by application\n\n  Used in: Amazon DynamoDB (with last-write-wins or vector clock merge)\n  Simpler alternative: Logical clocks (Lamport clocks) \u2014 just a counter\n```\n\n---\n\n## Two-Phase Commit (2PC) \u2014 Distributed Transactions\n\n```\nPROBLEM: Transfer $100 from DB1 (bank A) to DB2 (bank B).\nBoth must succeed or both must fail \u2014 atomically across two databases.\n\n2PC Protocol:\n  Phase 1 \u2014 PREPARE:\n    Coordinator asks all participants: 'Can you commit?'\n    Each participant:\n      Executes transaction up to commit point\n      Writes to transaction log (durably)\n      Replies YES or NO\n\n  Phase 2 \u2014 COMMIT or ABORT:\n    If all YES \u2192 Coordinator sends COMMIT to all\n    If any NO  \u2192 Coordinator sends ABORT to all\n\n  Problem: Coordinator can crash after Phase 1 but before Phase 2\n  \u2192 Participants locked in prepared state, waiting forever\n  \u2192 This is called the 'blocking' problem of 2PC\n\n  3PC (Three-Phase Commit) was invented to fix this but rarely used in practice.\n  Modern systems: SAGA pattern instead of 2PC.\n```\n\n---\n\n## SAGA Pattern \u2014 Distributed Transactions Without 2PC\n\n```\nSAGA: sequence of local transactions with compensating transactions for rollback.\n\nOrder placement saga:\n  1. Create order           \u2192 compensate: cancel order\n  2. Reserve inventory      \u2192 compensate: release inventory\n  3. Charge payment         \u2192 compensate: refund\n  4. Schedule shipping      \u2192 compensate: cancel shipping\n  5. Send confirmation      \u2192 compensate: send cancellation email\n\nIf step 3 (payment) fails:\n  Run compensating transactions backwards: release inventory, cancel order\n\nTwo saga coordination styles:\n  Choreography: each service emits events, next service listens\n    + Simple, no central coordinator\n    - Hard to track overall state\n\n  Orchestration: central SAGA orchestrator (like AWS Step Functions) controls flow\n    + Easy to monitor and debug\n    - Single orchestrator point\n\nUsed in: microservices, e-commerce order flows, financial workflows\n```\n\n---\n\n## Mind Map\n\n```\nDISTRIBUTED SYSTEMS\n|\n+-- CAP THEOREM\n|   +-- C: every read = latest write\n|   +-- A: every request gets response\n|   +-- P: survives network partition\n|   +-- Choose CP or AP (P is mandatory)\n|\n+-- CONSISTENCY MODELS\n|   +-- Linearisable (strongest) \u2192 etcd\n|   +-- Causal \u2192 social feeds\n|   +-- Eventual (weakest) \u2192 Cassandra, DNS\n|\n+-- CONSENSUS\n|   +-- Raft: Leader+Followers, quorum writes\n|   +-- Paxos: proven but complex\n|   +-- Quorum: majority of nodes must agree\n|\n+-- TRANSACTIONS\n|   +-- 2PC: coordinator + prepare + commit (blocking)\n|   +-- SAGA: local txns + compensations\n|\n+-- CLOCKS\n    +-- Vector clocks (causality tracking)\n    +-- Lamport clocks (simpler logical clock)\n    +-- NTP: sync wall clocks (not reliable for ordering)\n```\n\n---\n\n## References\n\n### Videos\n- **Distributed Systems in One Lesson** by Tim Berglund (Confluent):\n  https://www.youtube.com/watch?v=Y6Ev8GIlbxc\n- **Raft Consensus Algorithm explained** by Martin Kleppmann:\n  https://www.youtube.com/watch?v=uXEYuDwm7e4\n\n### Books\n- **Designing Data-Intensive Applications** by Martin Kleppmann \u2014 THE book on this topic\n- **The Raft Paper** (readable!): https://raft.github.io/raft.pdf\n- **CAP FAQ**: https://www.the-paper-trail.org/page/cap-faq/\n\n### Practice\n- **Fly.io distributed systems challenges**: https://fly.io/dist-sys/ \u2014 hands-on Raft/gossip\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Lww** \u2014 Last-Write-Wins (LWW) conflict resolution keeps the write with the highest timestamp; fast but risks data loss if clocks diverge\u2014use vector clocks for correctness.\n\n**Protocols** \u2014 Consensus protocols: Paxos (theoretical foundation), Raft (understandable + production-proven), PBFT (byzantine fault tolerant, used in blockchains).\n\n**Replication** \u2014 Replication strategies: single-leader (strong consistency, SPOF), multi-leader (lower latency, conflict risk), leaderless/quorum (Dynamo-style availability).\n\n**Safety** \u2014 Safety in distributed systems means the system never returns an incorrect result; liveness means it eventually returns a result\u2014CAP forces a trade-off under partition.\n\n**Sharding** \u2014 Consistent hashing distributes data across shards by mapping both keys and shards onto a ring; adding/removing a shard only rebalances a 1/n fraction of keys.\n\n**Split Brain** \u2014 Split-brain occurs when a network partition makes both sides believe they are the primary; prevent with quorum-based leader election (odd number of nodes).",
+  "guide": "# Distributed Systems\n\n## What Is a Distributed System?\n\nA distributed system is a collection of independent computers that appear to users\nas a single coherent system. Your laptop calling an API, that API calling a database\nreplica in another region — that's a distributed system.\n\n```\nSingle machine (simple):\n  App ──► DB\n  If DB crashes → app down. But: easy consistency, no network issues.\n\nDistributed (complex but scalable):\n  App servers (3) ──► DB primary\n                   └─► DB replica (Europe)\n                   └─► DB replica (Asia)\n  More capacity. But: what if primary → Europe replica is slow?\n  Is the replica stale? Did the write reach it?\n```\n\nDistributed systems introduce a new class of problems:\n- **Partial failures**: some nodes work, others don't\n- **Network partitions**: nodes can't communicate but both think they're right\n- **Clocks**: different machines have different times\n- **Consistency**: does everyone see the same data?\n\n---\n\n## CAP Theorem\n\n```\nCAP Theorem (Eric Brewer, 2000):\nA distributed data store can guarantee at most TWO of these three properties:\n\n  C — Consistency:          Every read returns the most recent write\n                            (or an error, never stale data)\n  A — Availability:         Every request receives a response\n                            (not an error, though might be stale)\n  P — Partition tolerance:  System continues operating during\n                            network partition (message loss)\n\n                    CAP Triangle:\n                       C\n                      / \\\n                     /   \\\n               CP   /     \\  CA\n                   /  AP   \\\n                  A─────────P\n\nIn practice: P is NOT optional. Network partitions happen.\nSo real choice is: CP or AP during a partition.\n\nCP (Consistency + Partition tolerance):\n  Example: HBase, Zookeeper, Etcd\n  During partition: refuse writes to avoid inconsistency\n  Use when: financial transactions, inventory (you can't oversell)\n\nAP (Availability + Partition tolerance):\n  Example: Cassandra, CouchDB, DynamoDB (default)\n  During partition: accept writes, risk inconsistency (stale reads)\n  Use when: social feeds, shopping cart, DNS\n\nMongoDB claim: 'CP' but configurable.\nCassandra: 'AP' by default, can tune toward CP with quorum reads/writes.\n```\n\n---\n\n## Consistency Models — A Spectrum\n\n```\nStrong ◄────────────────────────────────────────► Eventual\n(Slower, simpler reasoning)              (Faster, harder reasoning)\n\nLINEARISABILITY (strongest):\n  Every operation appears instantaneous. Reads always see latest write.\n  Like a single machine. Very expensive in distributed systems.\n  Use: coordination services (Zookeeper, etcd), leader election.\n\nSEQUENTIAL CONSISTENCY:\n  All operations appear in same global order to all nodes.\n  Not necessarily real-time order though.\n\nCAUSAL CONSISTENCY:\n  Causally related operations are seen in order.\n  If you see 'Reply to Post X', you must first see 'Post X'.\n  Facebook: posts and replies causally consistent.\n\nEVENTUAL CONSISTENCY (weakest):\n  Given no new updates, all replicas converge to same value eventually.\n  Reads may return stale data.\n  Cassandra default. DNS. Shopping cart.\n  'Eventually' could be milliseconds or minutes.\n```\n\n---\n\n## Consensus — How Nodes Agree\n\n```\nPROBLEM: Distributed database has 5 nodes. A client writes value X.\nHow do we ensure most nodes agree this write happened?\nWhat if the node that received the write crashes immediately?\n\nCONSENSUS ALGORITHM: makes nodes agree on a value even with failures.\n\nPAXOS (Leslie Lamport, 1989):\n  - Notoriously hard to understand and implement correctly\n  - Phases: Prepare → Promise → Accept → Accepted\n  - Used in: Google Spanner, Chubby\n\nRAFT (2013 — designed to be understandable):\n  Three roles: Leader, Follower, Candidate\n\n  Normal operation:\n    Leader receives write request\n    Leader appends to its log\n    Leader sends AppendEntries to all followers\n    Majority (quorum) acknowledge → commit\n    Leader responds OK to client\n\n  Leader election (on timeout with no heartbeat):\n    Follower → Candidate → sends RequestVote to all\n    If majority vote → becomes new Leader\n    Term number increments → old leader's messages rejected\n\n  Guarantee: if majority of nodes alive → system makes progress\n  5-node cluster tolerates 2 failures (majority = 3)\n  3-node cluster tolerates 1 failure\n\n  Used in: etcd (Kubernetes uses this!), CockroachDB, TiKV\n```\n\n---\n\n## Vector Clocks — Tracking Causality Without Clocks\n\n```\nPROBLEM: Two nodes both update the same key. Which update is newer?\nCan't use wall-clock time — distributed systems have clock skew.\n\nVECTOR CLOCK: each node tracks a counter for each other node.\n\n  Node A: [A:1, B:0, C:0]\n  Node B: [A:0, B:1, C:0]\n  Node C: [A:0, B:0, C:1]\n\n  A writes → A's clock: [A:2, B:0, C:0]\n  A sends to B → B updates: max each component → [A:2, B:1, C:0]\n  C writes independently → [A:0, B:0, C:2]\n\n  Compare [A:2, B:1, C:0] vs [A:0, B:0, C:2]:\n  Neither is ≥ the other in all components → CONCURRENT (conflict!)\n  Must be reconciled by application\n\n  Used in: Amazon DynamoDB (with last-write-wins or vector clock merge)\n  Simpler alternative: Logical clocks (Lamport clocks) — just a counter\n```\n\n---\n\n## Two-Phase Commit (2PC) — Distributed Transactions\n\n```\nPROBLEM: Transfer $100 from DB1 (bank A) to DB2 (bank B).\nBoth must succeed or both must fail — atomically across two databases.\n\n2PC Protocol:\n  Phase 1 — PREPARE:\n    Coordinator asks all participants: 'Can you commit?'\n    Each participant:\n      Executes transaction up to commit point\n      Writes to transaction log (durably)\n      Replies YES or NO\n\n  Phase 2 — COMMIT or ABORT:\n    If all YES → Coordinator sends COMMIT to all\n    If any NO  → Coordinator sends ABORT to all\n\n  Problem: Coordinator can crash after Phase 1 but before Phase 2\n  → Participants locked in prepared state, waiting forever\n  → This is called the 'blocking' problem of 2PC\n\n  3PC (Three-Phase Commit) was invented to fix this but rarely used in practice.\n  Modern systems: SAGA pattern instead of 2PC.\n```\n\n---\n\n## SAGA Pattern — Distributed Transactions Without 2PC\n\n```\nSAGA: sequence of local transactions with compensating transactions for rollback.\n\nOrder placement saga:\n  1. Create order           → compensate: cancel order\n  2. Reserve inventory      → compensate: release inventory\n  3. Charge payment         → compensate: refund\n  4. Schedule shipping      → compensate: cancel shipping\n  5. Send confirmation      → compensate: send cancellation email\n\nIf step 3 (payment) fails:\n  Run compensating transactions backwards: release inventory, cancel order\n\nTwo saga coordination styles:\n  Choreography: each service emits events, next service listens\n    + Simple, no central coordinator\n    - Hard to track overall state\n\n  Orchestration: central SAGA orchestrator (like AWS Step Functions) controls flow\n    + Easy to monitor and debug\n    - Single orchestrator point\n\nUsed in: microservices, e-commerce order flows, financial workflows\n```\n\n---\n\n## Mind Map\n\n```\nDISTRIBUTED SYSTEMS\n|\n+-- CAP THEOREM\n|   +-- C: every read = latest write\n|   +-- A: every request gets response\n|   +-- P: survives network partition\n|   +-- Choose CP or AP (P is mandatory)\n|\n+-- CONSISTENCY MODELS\n|   +-- Linearisable (strongest) → etcd\n|   +-- Causal → social feeds\n|   +-- Eventual (weakest) → Cassandra, DNS\n|\n+-- CONSENSUS\n|   +-- Raft: Leader+Followers, quorum writes\n|   +-- Paxos: proven but complex\n|   +-- Quorum: majority of nodes must agree\n|\n+-- TRANSACTIONS\n|   +-- 2PC: coordinator + prepare + commit (blocking)\n|   +-- SAGA: local txns + compensations\n|\n+-- CLOCKS\n    +-- Vector clocks (causality tracking)\n    +-- Lamport clocks (simpler logical clock)\n    +-- NTP: sync wall clocks (not reliable for ordering)\n```\n\n---\n\n## References\n\n### Videos\n- **Distributed Systems in One Lesson** by Tim Berglund (Confluent):\n  https://www.youtube.com/watch?v=Y6Ev8GIlbxc\n- **Raft Consensus Algorithm explained** by Martin Kleppmann:\n  https://www.youtube.com/watch?v=uXEYuDwm7e4\n\n### Books\n- **Designing Data-Intensive Applications** by Martin Kleppmann — THE book on this topic\n- **The Raft Paper** (readable!): https://raft.github.io/raft.pdf\n- **CAP FAQ**: https://www.the-paper-trail.org/page/cap-faq/\n\n### Practice\n- **Fly.io distributed systems challenges**: https://fly.io/dist-sys/ — hands-on Raft/gossip\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Lww** — Last-Write-Wins (LWW) conflict resolution keeps the write with the highest timestamp; fast but risks data loss if clocks diverge—use vector clocks for correctness.\n\n**Protocols** — Consensus protocols: Paxos (theoretical foundation), Raft (understandable + production-proven), PBFT (byzantine fault tolerant, used in blockchains).\n\n**Replication** — Replication strategies: single-leader (strong consistency, SPOF), multi-leader (lower latency, conflict risk), leaderless/quorum (Dynamo-style availability).\n\n**Safety** — Safety in distributed systems means the system never returns an incorrect result; liveness means it eventually returns a result—CAP forces a trade-off under partition.\n\n**Sharding** — Consistent hashing distributes data across shards by mapping both keys and shards onto a ring; adding/removing a shard only rebalances a 1/n fraction of keys.\n\n**Split Brain** — Split-brain occurs when a network partition makes both sides believe they are the primary; prevent with quorum-based leader election (odd number of nodes).",
   "questions": [
     {
       "id": "ds-q1",
@@ -15,12 +15,12 @@
       "prompt": "CAP theorem: during a network partition you must choose between:",
       "choices": [
         "Speed vs correctness",
-        "Consistency vs Availability \u2014 you can't have both. Nodes can't communicate; do you refuse requests (C) or serve potentially stale data (A)?",
+        "Consistency vs Availability — you can't have both. Nodes can't communicate; do you refuse requests (C) or serve potentially stale data (A)?",
         "SQL vs NoSQL",
         "Sync vs async"
       ],
       "answerIndex": 1,
-      "explanation": "Partition tolerance is mandatory (networks fail). The real choice: CP (consistency over availability \u2014 block writes during partition) or AP (availability \u2014 serve stale reads). Financial systems choose CP; social feeds often choose AP.",
+      "explanation": "Partition tolerance is mandatory (networks fail). The real choice: CP (consistency over availability — block writes during partition) or AP (availability — serve stale reads). Financial systems choose CP; social feeds often choose AP.",
       "tags": [
         "cap",
         "consistency",
@@ -56,7 +56,7 @@
         "Requires 100% uptime"
       ],
       "answerIndex": 1,
-      "explanation": "Eventual consistency is a liveness guarantee (not safety). It says: things will be OK eventually. DNS is eventually consistent \u2014 propagation takes up to 48 hours. Shopping carts: adding to cart is eventually consistent. Order placement requires stronger consistency.",
+      "explanation": "Eventual consistency is a liveness guarantee (not safety). It says: things will be OK eventually. DNS is eventually consistent — propagation takes up to 48 hours. Shopping carts: adding to cart is eventually consistent. Order placement requires stronger consistency.",
       "tags": [
         "eventual-consistency",
         "cap"
@@ -68,7 +68,7 @@
       "prompt": "Raft consensus: what is a 'quorum'?",
       "choices": [
         "Maximum number of nodes",
-        "Majority of nodes \u2014 for N nodes, quorum = floor(N/2)+1. A write is committed only when quorum nodes acknowledge. 5-node cluster: quorum=3, tolerates 2 failures.",
+        "Majority of nodes — for N nodes, quorum = floor(N/2)+1. A write is committed only when quorum nodes acknowledge. 5-node cluster: quorum=3, tolerates 2 failures.",
         "Minimum 2 nodes",
         "Quorum is specific to Raft"
       ],
@@ -86,12 +86,12 @@
       "prompt": "How does Raft elect a new leader when the current leader crashes?",
       "choices": [
         "Random node claims leadership",
-        "Followers detect timeout (no heartbeat), become Candidates, request votes from peers. Node with most up-to-date log wins majority vote \u2192 becomes new Leader. Term number increments to invalidate old leader.",
+        "Followers detect timeout (no heartbeat), become Candidates, request votes from peers. Node with most up-to-date log wins majority vote → becomes new Leader. Term number increments to invalidate old leader.",
         "Admin manually promotes leader",
         "Leader promotes a successor before crashing"
       ],
       "answerIndex": 1,
-      "explanation": "Raft leader sends heartbeats every ~150ms. No heartbeat within election timeout (150-300ms): follower \u2192 candidate. Requests votes. Each node votes for one candidate per term. Majority vote = new leader. Term number prevents split-brain: old leader's messages rejected (stale term).",
+      "explanation": "Raft leader sends heartbeats every ~150ms. No heartbeat within election timeout (150-300ms): follower → candidate. Requests votes. Each node votes for one candidate per term. Majority vote = new leader. Term number prevents split-brain: old leader's messages rejected (stale term).",
       "tags": [
         "raft",
         "leader-election"
@@ -103,7 +103,7 @@
       "prompt": "Two-Phase Commit (2PC) main weakness:",
       "choices": [
         "Too slow",
-        "If coordinator crashes between Phase 1 (prepare) and Phase 2 (commit/abort), all participants are blocked in prepared state indefinitely \u2014 can't commit or abort without coordinator. 'Blocking' protocol.",
+        "If coordinator crashes between Phase 1 (prepare) and Phase 2 (commit/abort), all participants are blocked in prepared state indefinitely — can't commit or abort without coordinator. 'Blocking' protocol.",
         "Too many messages",
         "Only works for 2 databases"
       ],
@@ -120,12 +120,12 @@
       "prompt": "SAGA pattern compensating transactions: what IS a compensating transaction?",
       "choices": [
         "A transaction that runs twice",
-        "A business-logic operation that semantically undoes the effect of a previous transaction \u2014 e.g., if 'Charge $100' succeeded but a later step failed, the compensating transaction is 'Refund $100'.",
+        "A business-logic operation that semantically undoes the effect of a previous transaction — e.g., if 'Charge $100' succeeded but a later step failed, the compensating transaction is 'Refund $100'.",
         "A timeout",
         "Database rollback"
       ],
       "answerIndex": 1,
-      "explanation": "SAGA can't do database rollback (each step is a LOCAL transaction already committed). Compensation is a new forward transaction that semantically negates the previous: cancel order, refund payment, release inventory. Must be idempotent \u2014 could be executed more than once.",
+      "explanation": "SAGA can't do database rollback (each step is a LOCAL transaction already committed). Compensation is a new forward transaction that semantically negates the previous: cancel order, refund payment, release inventory. Must be idempotent — could be executed more than once.",
       "tags": [
         "saga",
         "compensation"
@@ -137,12 +137,12 @@
       "prompt": "Vector clocks: when are two events [A:2,B:1] and [A:1,B:2] considered 'concurrent'?",
       "choices": [
         "When timestamps are different",
-        "When neither vector clock is component-wise \u2265 the other \u2014 neither happened-before the other. [A:2,B:1] is not \u2264 [A:1,B:2] and vice versa. They diverged independently = write conflict.",
+        "When neither vector clock is component-wise ≥ the other — neither happened-before the other. [A:2,B:1] is not ≤ [A:1,B:2] and vice versa. They diverged independently = write conflict.",
         "When they have same values",
         "When clocks differ by >1"
       ],
       "answerIndex": 1,
-      "explanation": "Vector clock A \u2264 B when every component of A \u2264 corresponding component of B. [A:2,B:1] vs [A:1,B:2]: A has higher A-component, B has higher B-component \u2014 neither dominates. CONCURRENT = possible write conflict. Application must resolve.",
+      "explanation": "Vector clock A ≤ B when every component of A ≤ corresponding component of B. [A:2,B:1] vs [A:1,B:2]: A has higher A-component, B has higher B-component — neither dominates. CONCURRENT = possible write conflict. Application must resolve.",
       "tags": [
         "vector-clocks",
         "causality"
@@ -151,7 +151,7 @@
     {
       "id": "ds-q9",
       "type": "mcq",
-      "prompt": "Linearisability vs Eventual Consistency \u2014 main trade-off?",
+      "prompt": "Linearisability vs Eventual Consistency — main trade-off?",
       "choices": [
         "No trade-off",
         "Linearisability: every read returns latest write globally (strong guarantees), requires coordination across nodes (slow, availability impact). Eventual: reads may be stale (weak guarantee), no coordination needed (fast, always available).",
@@ -159,7 +159,7 @@
         "Linearisability is only for relational databases"
       ],
       "answerIndex": 1,
-      "explanation": "Linearisability requires consensus on each operation \u2014 every read and write goes through a leader. Single-digit millisecond latency becomes tens of ms with global coordination. Eventual consistency: any replica answers immediately. Choose based on whether stale reads are acceptable in your domain.",
+      "explanation": "Linearisability requires consensus on each operation — every read and write goes through a leader. Single-digit millisecond latency becomes tens of ms with global coordination. Eventual consistency: any replica answers immediately. Choose based on whether stale reads are acceptable in your domain.",
       "tags": [
         "consistency-models",
         "linearisability",
@@ -172,7 +172,7 @@
       "prompt": "Etcd (used by Kubernetes) uses Raft. What does it store?",
       "choices": [
         "Container images",
-        "All Kubernetes cluster state: Pod specs, Service configs, ConfigMaps, node registrations, leader elections for controllers. It's the source of truth \u2014 if etcd is corrupted, K8s cluster state is lost.",
+        "All Kubernetes cluster state: Pod specs, Service configs, ConfigMaps, node registrations, leader elections for controllers. It's the source of truth — if etcd is corrupted, K8s cluster state is lost.",
         "Application logs",
         "Network routing tables only"
       ],
@@ -189,13 +189,13 @@
       "type": "mcq",
       "prompt": "In Raft, can a node with a stale log become leader?",
       "choices": [
-        "Yes \u2014 any node can become leader",
-        "No \u2014 Raft's election safety: a node only votes for a candidate if candidate's log is at least as up-to-date as its own. Most up-to-date node always wins election. Ensures new leader has all committed entries.",
+        "Yes — any node can become leader",
+        "No — Raft's election safety: a node only votes for a candidate if candidate's log is at least as up-to-date as its own. Most up-to-date node always wins election. Ensures new leader has all committed entries.",
         "Leaders are randomly assigned",
         "Log staleness doesn't matter"
       ],
       "answerIndex": 1,
-      "explanation": "Raft election restriction: candidates include their last log index and term in RequestVote. Voters reject candidates with less up-to-date logs. This guarantees: whoever wins election has all previously committed log entries \u2014 no data loss on failover.",
+      "explanation": "Raft election restriction: candidates include their last log index and term in RequestVote. Voters reject candidates with less up-to-date logs. This guarantees: whoever wins election has all previously committed log entries — no data loss on failover.",
       "tags": [
         "raft",
         "safety"
@@ -204,7 +204,7 @@
     {
       "id": "ds-q12",
       "type": "mcq",
-      "prompt": "SAGA choreography vs orchestration \u2014 key difference?",
+      "prompt": "SAGA choreography vs orchestration — key difference?",
       "choices": [
         "Orchestration is faster",
         "Choreography: each service publishes events and reacts to others' events (decentralised, no central coordinator). Orchestration: central SAGA orchestrator sends commands and tracks state (centralised, easier to monitor/debug).",
@@ -212,7 +212,7 @@
         "They are identical"
       ],
       "answerIndex": 1,
-      "explanation": "Choreography: OrderService publishes 'OrderCreated' \u2192 InventoryService listens \u2192 publishes 'InventoryReserved' \u2192 PaymentService listens. Decoupled but state tracking is implicit in event flow. Orchestration: SagaOrchestrator tells InventoryService 'reserve', waits, tells PaymentService 'charge'.",
+      "explanation": "Choreography: OrderService publishes 'OrderCreated' → InventoryService listens → publishes 'InventoryReserved' → PaymentService listens. Decoupled but state tracking is implicit in event flow. Orchestration: SagaOrchestrator tells InventoryService 'reserve', waits, tells PaymentService 'charge'.",
       "tags": [
         "saga",
         "choreography",
@@ -243,12 +243,12 @@
       "prompt": "What is the 'split-brain' problem in distributed systems?",
       "choices": [
         "Memory corruption",
-        "Network partition causes two groups of nodes to each elect their own leader and independently accept writes \u2014 data diverges. When partition heals, conflicting writes must be resolved.",
+        "Network partition causes two groups of nodes to each elect their own leader and independently accept writes — data diverges. When partition heals, conflicting writes must be resolved.",
         "Database fragmentation",
         "Slow network"
       ],
       "answerIndex": 1,
-      "explanation": "Split-brain: Cluster of 5 nodes. Network split: {A,B} can't see {C,D,E}. If consensus is broken, {A,B} might elect leader A and {C,D,E} elect leader C. Both accept writes. Conflicting data. Raft prevents this: group of 2 can't form quorum (needs 3) \u2014 no leader elected, no writes accepted.",
+      "explanation": "Split-brain: Cluster of 5 nodes. Network split: {A,B} can't see {C,D,E}. If consensus is broken, {A,B} might elect leader A and {C,D,E} elect leader C. Both accept writes. Conflicting data. Raft prevents this: group of 2 can't form quorum (needs 3) — no leader elected, no writes accepted.",
       "tags": [
         "split-brain",
         "consensus"
@@ -257,7 +257,7 @@
     {
       "id": "ds-q15",
       "type": "mcq",
-      "prompt": "Gossip protocol in distributed systems \u2014 what is it used for?",
+      "prompt": "Gossip protocol in distributed systems — what is it used for?",
       "choices": [
         "Security",
         "Decentralised information spreading: nodes randomly pick 2-3 peers and exchange state information. State spreads exponentially like a rumour. Used for: failure detection, memberlist maintenance, state propagation in Cassandra.",
@@ -274,7 +274,7 @@
     {
       "id": "ds-q16",
       "type": "mcq",
-      "prompt": "Read repair in Cassandra \u2014 what is it?",
+      "prompt": "Read repair in Cassandra — what is it?",
       "choices": [
         "Fixing corrupted data",
         "During a read with QUORUM consistency: Cassandra reads from multiple replicas. If they disagree, it returns the most recent value AND asynchronously updates stale replicas. Self-healing consistency without background jobs.",
@@ -282,7 +282,7 @@
         "Re-reading failed queries"
       ],
       "answerIndex": 1,
-      "explanation": "Read repair is one of Cassandra's anti-entropy mechanisms. QUORUM read: contact 3 of 5 replicas, compare values. Two agree on version 5, one has version 4 (stale) \u2192 return version 5 to client, asynchronously send version 5 to stale replica. Gradual convergence.",
+      "explanation": "Read repair is one of Cassandra's anti-entropy mechanisms. QUORUM read: contact 3 of 5 replicas, compare values. Two agree on version 5, one has version 4 (stale) → return version 5 to client, asynchronously send version 5 to stale replica. Gradual convergence.",
       "tags": [
         "cassandra",
         "eventual-consistency",
@@ -295,7 +295,7 @@
       "prompt": "What is the difference between replication and sharding?",
       "choices": [
         "No difference",
-        "Replication: same data on multiple nodes (redundancy + read scalability). Sharding: different data on different nodes (horizontal partitioning for write scalability). Production: usually both \u2014 each shard has multiple replicas.",
+        "Replication: same data on multiple nodes (redundancy + read scalability). Sharding: different data on different nodes (horizontal partitioning for write scalability). Production: usually both — each shard has multiple replicas.",
         "Sharding is for SQL only",
         "Replication is only for backup"
       ],
@@ -310,10 +310,10 @@
     {
       "id": "ds-q18",
       "type": "mcq",
-      "prompt": "Last-Write-Wins (LWW) conflict resolution \u2014 main problem?",
+      "prompt": "Last-Write-Wins (LWW) conflict resolution — main problem?",
       "choices": [
         "Too slow",
-        "Concurrent writes both have same timestamp due to clock skew \u2192 one arbitrarily wins, other silently lost. Or: write with earlier timestamp arrives late (network delay) but still wins vs earlier arrival. Data loss.",
+        "Concurrent writes both have same timestamp due to clock skew → one arbitrarily wins, other silently lost. Or: write with earlier timestamp arrives late (network delay) but still wins vs earlier arrival. Data loss.",
         "Requires consensus",
         "Only works for SQL"
       ],
@@ -363,13 +363,67 @@
         "fault-tolerance",
         "quorum"
       ]
+    },
+    {
+      "id": "distributed-systems-sa1",
+      "type": "shortAnswer",
+      "prompt": "Explain Distributed Systems in your own words. What problem does it solve, what trade-off does it introduce, and when would you use it?",
+      "sampleAnswer": "Distributed Systems matters because CAP theorem, Raft consensus, vector clocks, eventual consistency, and SAGA pattern for microservices. A strong answer names the problem it solves, the constraints it responds to, and the trade-off it creates. In practice, use it when the system or learner goal needs distributed, cap, theorem, raft; avoid applying it mechanically when a simpler approach already satisfies the constraints.",
+      "criteria": [
+        {
+          "id": "distributed-systems-sa1-c1",
+          "concept": "Names the core Distributed Systems idea",
+          "keywords": [
+            "distributed",
+            "cap",
+            "theorem",
+            "raft",
+            "distributed systems"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "distributed-systems-sa1-c2",
+          "concept": "Explains the problem or constraint it solves",
+          "keywords": [
+            "problem",
+            "constraint",
+            "use",
+            "solve",
+            "need"
+          ],
+          "weight": 30
+        },
+        {
+          "id": "distributed-systems-sa1-c3",
+          "concept": "Mentions a trade-off or practical consequence",
+          "keywords": [
+            "tradeoff",
+            "trade-off",
+            "cost",
+            "risk",
+            "complexity",
+            "performance"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Distributed Systems should be explained through the problem, the constraint, and the trade-off rather than as a memorized definition.",
+      "tags": [
+        "distributed-systems",
+        "systems",
+        "distributed",
+        "cap",
+        "theorem"
+      ]
     }
   ],
   "flashcards": [
     {
       "id": "ds-fc1",
       "front": "CAP theorem practical choice",
-      "back": "P (partition tolerance) is mandatory \u2014 networks fail. Real choice: CP (refuse writes when uncertain, stay consistent \u2014 banks) vs AP (serve stale reads, stay available \u2014 social feeds). Configure per use case (Cassandra: tune consistency level per query).",
+      "back": "P (partition tolerance) is mandatory — networks fail. Real choice: CP (refuse writes when uncertain, stay consistent — banks) vs AP (serve stale reads, stay available — social feeds). Configure per use case (Cassandra: tune consistency level per query).",
       "tags": [
         "cap"
       ]
@@ -377,7 +431,7 @@
     {
       "id": "ds-fc2",
       "front": "Raft quorum rule",
-      "back": "Quorum = floor(N/2)+1. 3 nodes \u2192 quorum=2, tolerates 1 failure. 5 nodes \u2192 quorum=3, tolerates 2 failures. Write committed only when quorum acknowledges. Leader sends heartbeats; no heartbeat within timeout \u2192 election.",
+      "back": "Quorum = floor(N/2)+1. 3 nodes → quorum=2, tolerates 1 failure. 5 nodes → quorum=3, tolerates 2 failures. Write committed only when quorum acknowledges. Leader sends heartbeats; no heartbeat within timeout → election.",
       "tags": [
         "raft",
         "quorum"
@@ -404,7 +458,7 @@
     {
       "id": "ds-fc5",
       "front": "Vector clock concurrent events",
-      "back": "VCs are concurrent when neither is component-wise \u2265 the other. A=[A:2,B:0] and B=[A:0,B:2] \u2192 concurrent (conflict). A=[A:2,B:0] and B=[A:1,B:1] \u2192 B happened after A (B.A >= A.A and B.B >= A.B).",
+      "back": "VCs are concurrent when neither is component-wise ≥ the other. A=[A:2,B:0] and B=[A:0,B:2] → concurrent (conflict). A=[A:2,B:0] and B=[A:1,B:1] → B happened after A (B.A >= A.A and B.B >= A.B).",
       "tags": [
         "vector-clocks"
       ]
@@ -412,7 +466,7 @@
     {
       "id": "ds-fc6",
       "front": "Split-brain prevention",
-      "back": "Raft/Paxos prevents split-brain: leader only accepts writes when quorum available. Minority partition (2 of 5 nodes) cannot form quorum \u2192 rejects writes \u2192 no diverging state. Partition heals \u2192 rejoin leader and catch up via log replication.",
+      "back": "Raft/Paxos prevents split-brain: leader only accepts writes when quorum available. Minority partition (2 of 5 nodes) cannot form quorum → rejects writes → no diverging state. Partition heals → rejoin leader and catch up via log replication.",
       "tags": [
         "split-brain",
         "raft"
@@ -447,7 +501,7 @@
       },
       {
         "id": "dist2",
-        "text": "Write flow: client \u2192 leader \u2192 log \u2192 replicate to quorum \u2192 commit \u2192 ACK client. Clients retry on leader change.",
+        "text": "Write flow: client → leader → log → replicate to quorum → commit → ACK client. Clients retry on leader change.",
         "weight": 20
       },
       {
@@ -467,7 +521,7 @@
       }
     ],
     "hints": [
-      "Raft term numbers prevent a recovered old leader from causing split-brain \u2014 its messages are rejected as stale term.",
+      "Raft term numbers prevent a recovered old leader from causing split-brain — its messages are rejected as stale term.",
       "Client library tracks last known leader. On connection refused: try other nodes, they respond with current leader address.",
       "Log compaction (snapshotting): long-running cluster's Raft log grows unbounded. Periodically snapshot state, truncate old log entries."
     ]
@@ -477,7 +531,7 @@
     "labs": [
       {
         "id": "cap",
-        "title": "\ud83c\udfaf Lab 1 \u00b7 CAP theorem",
+        "title": "🎯 Lab 1 · CAP theorem",
         "description": "## Goal\nGrep C/A/P + CP/AP examples.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/distsys-lab",
@@ -521,7 +575,7 @@
       },
       {
         "id": "consensus",
-        "title": "\ud83d\uddf3 Lab 2 \u00b7 Consensus",
+        "title": "🗳 Lab 2 · Consensus",
         "description": "## Goal\nGrep algos.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/distsys-lab",
@@ -562,7 +616,7 @@
       },
       {
         "id": "consistency",
-        "title": "\u2696\ufe0f Lab 3 \u00b7 Consistency models",
+        "title": "⚖️ Lab 3 · Consistency models",
         "description": "## Goal\nGrep + extend.\n\n**Commands:** `cat`, `grep`, `echo >>`",
         "setup": {
           "scratchDir": "/home/student/distsys-lab",
@@ -607,7 +661,7 @@
       },
       {
         "id": "patterns",
-        "title": "\ud83e\udde9 Lab 4 \u00b7 Patterns",
+        "title": "🧩 Lab 4 · Patterns",
         "description": "## Goal\nGrep saga/outbox/2PC/circuit breaker.\n\n**Commands:** `cat`, `grep`",
         "setup": {
           "scratchDir": "/home/student/distsys-lab",
@@ -644,6 +698,122 @@
             "prompt": "Find Circuit breaker.",
             "expectCommand": "grep\\s+.*Circuit\\s+breaker.*patterns\\.md"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Analyze how Distributed Systems changes a real production architecture.",
+    "items": [
+      {
+        "id": "distributed-systems-cc1",
+        "prompt": "Compare a naive approach with a Distributed Systems-aware approach for a production architecture.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Naive approach",
+          "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+        },
+        "dimensions": [
+          "scalability",
+          "latency",
+          "operational complexity",
+          "failure isolation"
+        ],
+        "expectedFindings": [
+          "The Distributed Systems-aware approach is stronger when its constraints match the problem.",
+          "The naive approach may be simpler, but it hides risk once scale, correctness, or collaboration pressure increases.",
+          "A strong analysis should name the trade-off, not just declare one option better."
+        ],
+        "explanation": "Distributed Systems is an Analyze-tier topic when you compare when it helps, when it adds cost, and which constraints justify it.",
+        "tags": [
+          "distributed-systems",
+          "systems",
+          "distributed",
+          "cap",
+          "theorem"
+        ],
+        "optionB": {
+          "label": "Distributed Systems-aware approach",
+          "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate candidate decisions that use Distributed Systems.",
+    "items": [
+      {
+        "id": "distributed-systems-sj1",
+        "prompt": "Which option is the better use of Distributed Systems for a realistic production architecture?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "Naive option",
+            "content": "Keeping all work in one synchronous service with one shared database and no explicit failure model."
+          },
+          {
+            "id": "b",
+            "label": "Distributed Systems-aware option",
+            "content": "Applying the topic deliberately with clear ownership, scalability boundaries, observability, and failure handling."
+          }
+        ],
+        "criteria": [
+          "scalability",
+          "reliability",
+          "operability"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "distributed-systems-sj1-j1",
+            "concept": "Connects the choice to Distributed Systems",
+            "keywords": [
+              "distributed",
+              "cap",
+              "theorem",
+              "raft",
+              "scale",
+              "latency",
+              "failure",
+              "observability",
+              "tradeoff"
+            ],
+            "weight": 45
+          },
+          {
+            "id": "distributed-systems-sj1-j2",
+            "concept": "Explains constraint or risk reduction",
+            "keywords": [
+              "constraint",
+              "risk",
+              "scale",
+              "failure",
+              "cost",
+              "correct"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "distributed-systems-sj1-j3",
+            "concept": "Acknowledges trade-offs",
+            "keywords": [
+              "tradeoff",
+              "trade-off",
+              "complexity",
+              "cost",
+              "overhead"
+            ],
+            "weight": 20
+          }
+        ],
+        "explanation": "The better choice applies Distributed Systems because it reasons from constraints and trade-offs instead of relying on a toy-case implementation.",
+        "tags": [
+          "distributed-systems",
+          "systems",
+          "distributed",
+          "cap",
+          "theorem"
         ]
       }
     ]

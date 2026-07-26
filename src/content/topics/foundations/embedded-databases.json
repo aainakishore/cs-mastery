@@ -352,6 +352,55 @@
         "lsm",
         "compaction"
       ]
+    },
+    {
+      "id": "embedded-databases-sa1",
+      "type": "shortAnswer",
+      "prompt": "What are the key trade-offs between SQLite (embedded) and a full client-server RDBMS like PostgreSQL?",
+      "sampleAnswer": "SQLite runs in-process with the application — no network overhead, no separate server, zero configuration. The entire database is a single file, making it ideal for mobile apps, desktop applications, and testing. However, SQLite uses file-level locking and does not scale to high-concurrency writes. A client-server RDBMS like PostgreSQL runs as a separate process, supports true concurrent writes with row-level locking, handles hundreds of concurrent connections, and offers advanced features (partitioning, full-text search, extensions) — at the cost of operational overhead.",
+      "criteria": [
+        {
+          "id": "embedded-databases-sa1-c1",
+          "concept": "SQLite is in-process, zero-config, single file — great for embedded use",
+          "keywords": [
+            "SQLite",
+            "in-process",
+            "single file",
+            "embedded",
+            "zero-config"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "embedded-databases-sa1-c2",
+          "concept": "SQLite uses file-level locking — poor for concurrent writes",
+          "keywords": [
+            "file-level locking",
+            "concurrent",
+            "writes",
+            "limited"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "embedded-databases-sa1-c3",
+          "concept": "client-server RDBMS supports high concurrency at the cost of operational overhead",
+          "keywords": [
+            "client-server",
+            "concurrent",
+            "PostgreSQL",
+            "operational overhead"
+          ],
+          "weight": 30
+        }
+      ],
+      "minWords": 15,
+      "explanation": "SQLite is unbeatable for simplicity in single-process scenarios; client-server wins for shared concurrent access.",
+      "tags": [
+        "embedded-databases",
+        "sqlite",
+        "postgresql"
+      ]
     }
   ],
   "flashcards": [
@@ -427,7 +476,7 @@
     }
   ],
   "project": {
-    "brief": "You're building a desktop note-taking app (like Obsidian). It needs to work fully offline, store thousands of notes with tags, support full-text search, and sync to cloud later. Choose your storage architecture: which embedded DB(s), what schema, how full-text search works, and how cloud sync would integrate.",
+    "brief": "You're building a desktop note-taking app (like Obsidian). It needs to work fully offline, store thousands of notes with tags, support full-text search, and sync to cloud later. Choose your storage architecture: which embedded DB(s), what schema, how full-text search works, and how cloud sync would integrate. Explain one design trade-off and justify why your approach fits the topic constraints.",
     "checklist": [
       {
         "id": "e1",
@@ -546,6 +595,114 @@
             "prompt": "Verify the migration order with `ls 0*_*.sql`.",
             "expectCommand": "ls\\s+.*0\\*_.*\\.sql"
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare in-process vs client-server database architecture.",
+    "items": [
+      {
+        "id": "embedded-databases-cc1",
+        "prompt": "Compare SQLite (in-process) vs PostgreSQL (client-server) for a web application with 100 concurrent users.",
+        "mode": "compare",
+        "optionA": {
+          "label": "SQLite (in-process)",
+          "content": "# All reads/writes go through single file lock\nimport sqlite3\nconn = sqlite3.connect('app.db')\n# Concurrent writes serialize — only one writer at a time\n# No network hop for queries\n# Suitable for: low-write, single-process apps"
+        },
+        "dimensions": [
+          "concurrency",
+          "operational complexity",
+          "performance at scale"
+        ],
+        "expectedFindings": [
+          "PostgreSQL MVCC handles 100 concurrent writers without blocking readers",
+          "SQLite serializes all writes — becomes bottleneck at moderate concurrency",
+          "SQLite is simpler to deploy (no server), ideal for development/testing",
+          "PostgreSQL requires connection pooling and server management"
+        ],
+        "explanation": "PostgreSQL is the right choice for multi-user web apps; SQLite for single-process or low-concurrency use.",
+        "tags": [
+          "embedded-databases",
+          "concurrency",
+          "sqlite",
+          "postgresql"
+        ],
+        "optionB": {
+          "label": "PostgreSQL (client-server)",
+          "content": "# Separate server process, TCP connection\nimport psycopg2\nconn = psycopg2.connect(host='db', dbname='app')\n# MVCC: many concurrent readers + writers\n# Row-level locking\n# Connection pooling (pgbouncer) needed for 100+ clients"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate SQLite vs Redis for session storage.",
+    "items": [
+      {
+        "id": "embedded-databases-sj1",
+        "prompt": "A web app needs to store session tokens with 30-minute TTL and sub-millisecond lookup. SQLite or Redis?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "SQLite",
+            "content": "# Disk-based; reads require I/O\n# No native TTL — requires manual cleanup cron\n# Sub-millisecond reads only if data fits in OS page cache\n# Good enough for single-server, low traffic"
+          },
+          {
+            "id": "b",
+            "label": "Redis",
+            "content": "# In-memory key-value store\nimport redis\nr = redis.Redis()\nr.setex('session:abc123', 1800, user_id) # TTL built-in\nr.get('session:abc123') # ~0.1ms\n# Native TTL auto-expires sessions\n# Sub-millisecond reads guaranteed\n# Persistent with AOF/RDB"
+          }
+        ],
+        "criteria": [
+          "TTL support",
+          "read latency",
+          "operational simplicity"
+        ],
+        "correctChoiceId": "b",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "embedded-databases-sj1-j1",
+            "concept": "Redis has native TTL (SETEX) for session expiry — no cron needed",
+            "keywords": [
+              "Redis",
+              "TTL",
+              "SETEX",
+              "native",
+              "expiry"
+            ],
+            "weight": 50
+          },
+          {
+            "id": "embedded-databases-sj1-j2",
+            "concept": "Redis sub-millisecond reads from in-memory store vs SQLite disk I/O",
+            "keywords": [
+              "in-memory",
+              "sub-millisecond",
+              "Redis",
+              "fast"
+            ],
+            "weight": 35
+          },
+          {
+            "id": "embedded-databases-sj1-j3",
+            "concept": "SQLite requires a manual cleanup job for TTL and is slower for session lookups",
+            "keywords": [
+              "SQLite",
+              "manual",
+              "cleanup",
+              "slower",
+              "disk"
+            ],
+            "weight": 15
+          }
+        ],
+        "explanation": "Redis is the standard for session storage: native TTL, in-memory speed, and purpose-built key-value API.",
+        "tags": [
+          "embedded-databases",
+          "redis",
+          "sessions",
+          "TTL"
         ]
       }
     ]

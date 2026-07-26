@@ -3,11 +3,11 @@
   "unit": 3,
   "order": 24,
   "title": "TypeScript Advanced Types",
-  "summary": "Conditional types, mapped types, template literal types, and the `infer` keyword \u2014 the type-level programming layer of TypeScript.",
+  "summary": "Conditional types, mapped types, template literal types, and the `infer` keyword — the type-level programming layer of TypeScript.",
   "prereqs": [
     "ts-utility-types"
   ],
-  "guide": "# TypeScript Advanced Types\n\nAdvanced types are where TypeScript becomes a **type-level programming language**. You can write logic \u2014 conditionals, loops (mapped types), string manipulation (template literals) \u2014 but all of it runs at compile time on types, producing zero JavaScript output.\n\n## Conditional Types\n\nThe mental model: a ternary expression for types.\n\n```\nT extends U ? TrueType : FalseType\n\n'Is T assignable to U?'\nYes \u2192 resolve to TrueType\nNo  \u2192 resolve to FalseType\n\nExample trace:\n  type IsString<T> = T extends string ? 'yes' : 'no';\n  IsString<string>   \u2192 'yes'\n  IsString<number>   \u2192 'no'\n  IsString<'hello'>  \u2192 'yes'  (string literal extends string)\n```\n\n```ts\n// Basic conditional type\ntype IsArray<T> = T extends any[] ? true : false;\ntype A = IsArray<number[]>;  // true\ntype B = IsArray<string>;    // false\n\n// Conditional + union distribution\n// When T is a union, conditional types DISTRIBUTE over each member:\ntype OnlyStrings<T> = T extends string ? T : never;\ntype C = OnlyStrings<string | number | boolean>;\n// = OnlyStrings<string> | OnlyStrings<number> | OnlyStrings<boolean>\n// = string             | never                | never\n// = string\n```\n\n```\nDistribution visual:\n\nOnlyStrings<string | number | boolean>\n  \u2193 distributes over each union member\n  string extends string  \u2192 string\n  number extends string  \u2192 never\n  boolean extends string \u2192 never\n  \u2193 union of results\n  string | never | never = string\n```\n\n## The `infer` Keyword \u2014 Pattern Matching on Types\n\n`infer` lets you **capture** a portion of a type and give it a name inside a conditional branch.\n\n```ts\n// Extract the element type from an array:\ntype ElementType<T> = T extends (infer U)[] ? U : never;\ntype N = ElementType<number[]>;   // number\ntype S = ElementType<string[]>;   // string\ntype X = ElementType<boolean>;    // never (not an array)\n\n// Extract return type of a function:\ntype ReturnOf<T> = T extends (...args: any[]) => infer R ? R : never;\ntype R1 = ReturnOf<() => string>;       // string\ntype R2 = ReturnOf<(x: number) => boolean>; // boolean\n\n// Infer a Promise's resolved value:\ntype UnwrapPromise<T> = T extends Promise<infer V> ? V : T;\ntype V1 = UnwrapPromise<Promise<number>>; // number\ntype V2 = UnwrapPromise<string>;          // string (not a promise, returns as-is)\n```\n\n```\ninfer mental model \u2014 pattern match at type level:\n\n  T extends (infer U)[]      \u2190 pattern: 'T must be an array of SOMETHING'\n                    \u25b2\n                'capture whatever SOMETHING is into U'\n\n  If T = number[]\n    T matches (infer U)[] with U = number  \u2192 resolves to number\n\n  If T = boolean\n    T does NOT match (infer U)[]            \u2192 resolves to never\n```\n\n## Mapped Types \u2014 Transform Every Property\n\nMapped types iterate over the keys of a type and produce a new type:\n\n```ts\n// Template: { [K in keyof T]: NewType }\n\n// Make all properties optional (Partial<T> is implemented this way):\ntype MyPartial<T> = { [K in keyof T]?: T[K] };\n\n// Make all properties readonly:\ntype MyReadonly<T> = { readonly [K in keyof T]: T[K] };\n\n// Transform values \u2014 wrap every property in a Promise:\ntype Async<T> = { [K in keyof T]: Promise<T[K]> };\ntype AsyncUser = Async<{ name: string; age: number }>;\n// { name: Promise<string>; age: Promise<number> }\n\n// Add a prefix to all keys using template literal types:\ntype Getters<T> = {\n  [K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]\n};\ntype UserGetters = Getters<{ name: string; age: number }>;\n// { getName: () => string; getAge: () => number }\n```\n\n```\nMapped type iteration:\n\n  { [K in keyof User]: ... }\n\n  K iterates over:  'name' | 'age' | 'email'\n  Each iteration:   K = 'name'  \u2192 process T['name'] = string\n                    K = 'age'   \u2192 process T['age']  = number\n                    K = 'email' \u2192 process T['email'] = string\n```\n\n## Template Literal Types \u2014 String Manipulation at Type Level\n\n```ts\ntype Greeting = `Hello, ${string}!`;  // any string matching that pattern\nconst g: Greeting = 'Hello, world!';  // \u2713\n\ntype EventName = 'click' | 'focus' | 'blur';\ntype HandlerName = `on${Capitalize<EventName>}`;  // 'onClick' | 'onFocus' | 'onBlur'\n\n// Combine with mapped types for dynamic property names:\ntype EventHandlers = {\n  [K in EventName as `on${Capitalize<K>}`]: (e: Event) => void;\n};\n// { onClick: (e: Event) => void; onFocus: (e: Event) => void; onBlur: ... }\n```\n\n## `never` \u2014 The Bottom Type\n\n`never` is the type with no possible values. It signals impossible states:\n\n```ts\n// Exhaustive checks \u2014 if TypeScript reaches this, all cases are handled:\nfunction exhaustive(x: never): never {\n  throw new Error(`Unhandled case: ${x}`);\n}\n\ntype Shape = { kind: 'circle' } | { kind: 'square' };\nfunction handle(s: Shape) {\n  switch (s.kind) {\n    case 'circle': return 'circle!';\n    case 'square': return 'square!';\n    default:       return exhaustive(s);  // \u2713 s is never here \u2014 all cases handled\n  }\n  // If you add { kind: 'triangle' } to Shape,\n  // the default branch becomes an error \u2014 triangle can't be passed as never\n}\n```\n\n## Recursive Types\n\n```ts\n// JSON value \u2014 a type that refers to itself:\ntype JSONValue =\n  | string\n  | number\n  | boolean\n  | null\n  | JSONValue[]           // array of JSONValues\n  | { [key: string]: JSONValue }; // object of JSONValues\n\n// Deep Partial \u2014 recursively makes all nested objects Partial too:\ntype DeepPartial<T> = T extends object\n  ? { [K in keyof T]?: DeepPartial<T[K]> }\n  : T;\n```\n\n## Advanced Type Cheatsheet\n\n| Pattern | Syntax | Use case |\n|---|---|---|\n| Conditional | `T extends U ? A : B` | Branch on type |\n| Distribution | conditional over union T | Filter union members |\n| Infer | `infer U` inside extends | Capture sub-types |\n| Mapped | `{ [K in keyof T]: ... }` | Transform all properties |\n| Key remapping | `as NewKey` in mapped | Rename keys |\n| Template literal | `` `prefix_${T}` `` | Construct string types |\n| never | bottom type | Exhaustive checks, impossible states |\n\n## Common Pitfalls\n- Forgetting that conditional types distribute over unions \u2014 `Flatten<A | B>` applies to each member separately\n- Using `infer` outside a conditional `extends` branch \u2014 invalid syntax\n- Infinite recursion in recursive types \u2014 TypeScript has depth limits; add a base case\n- `never[]` instead of typed array \u2014 calling a generic function with no args often infers `never`\n- Mapped type modifiers: `+?` (add optional), `-?` (remove optional), `+readonly`, `-readonly` \u2014 forgetting the minus (-) to remove modifiers\n\n## Connections\n- **ts-utility-types** \u2014 all built-in utilities (Partial, Pick, Omit) are implemented as mapped/conditional types\n- **ts-generics** \u2014 infer and conditional types heavily leverage generic type parameters\n- **ts-interfaces-types** \u2014 discriminated unions feed into conditional type narrowing\n- **ts-decorators** \u2014 metadata reflection uses conditional types for param/return extraction\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above \u2014 you do not need external material to answer questions about these topics.\n\n**Limitations** \u2014 Limitations of conditional types: they can be slow to evaluate for deeply nested conditions; `infer` only works inside `extends` clauses and infers from one position at a time.\n\n**Tuple** \u2014 Tuple types in TS: `[string, number]` is a fixed-length array with known element types; variadic tuples `[...T, ...U]` concatenate tuple types.",
+  "guide": "# TypeScript Advanced Types\n\nAdvanced types are where TypeScript becomes a **type-level programming language**. You can write logic — conditionals, loops (mapped types), string manipulation (template literals) — but all of it runs at compile time on types, producing zero JavaScript output.\n\n## Conditional Types\n\nThe mental model: a ternary expression for types.\n\n```\nT extends U ? TrueType : FalseType\n\n'Is T assignable to U?'\nYes → resolve to TrueType\nNo  → resolve to FalseType\n\nExample trace:\n  type IsString<T> = T extends string ? 'yes' : 'no';\n  IsString<string>   → 'yes'\n  IsString<number>   → 'no'\n  IsString<'hello'>  → 'yes'  (string literal extends string)\n```\n\n```ts\n// Basic conditional type\ntype IsArray<T> = T extends any[] ? true : false;\ntype A = IsArray<number[]>;  // true\ntype B = IsArray<string>;    // false\n\n// Conditional + union distribution\n// When T is a union, conditional types DISTRIBUTE over each member:\ntype OnlyStrings<T> = T extends string ? T : never;\ntype C = OnlyStrings<string | number | boolean>;\n// = OnlyStrings<string> | OnlyStrings<number> | OnlyStrings<boolean>\n// = string             | never                | never\n// = string\n```\n\n```\nDistribution visual:\n\nOnlyStrings<string | number | boolean>\n  ↓ distributes over each union member\n  string extends string  → string\n  number extends string  → never\n  boolean extends string → never\n  ↓ union of results\n  string | never | never = string\n```\n\n## The `infer` Keyword — Pattern Matching on Types\n\n`infer` lets you **capture** a portion of a type and give it a name inside a conditional branch.\n\n```ts\n// Extract the element type from an array:\ntype ElementType<T> = T extends (infer U)[] ? U : never;\ntype N = ElementType<number[]>;   // number\ntype S = ElementType<string[]>;   // string\ntype X = ElementType<boolean>;    // never (not an array)\n\n// Extract return type of a function:\ntype ReturnOf<T> = T extends (...args: any[]) => infer R ? R : never;\ntype R1 = ReturnOf<() => string>;       // string\ntype R2 = ReturnOf<(x: number) => boolean>; // boolean\n\n// Infer a Promise's resolved value:\ntype UnwrapPromise<T> = T extends Promise<infer V> ? V : T;\ntype V1 = UnwrapPromise<Promise<number>>; // number\ntype V2 = UnwrapPromise<string>;          // string (not a promise, returns as-is)\n```\n\n```\ninfer mental model — pattern match at type level:\n\n  T extends (infer U)[]      ← pattern: 'T must be an array of SOMETHING'\n                    ▲\n                'capture whatever SOMETHING is into U'\n\n  If T = number[]\n    T matches (infer U)[] with U = number  → resolves to number\n\n  If T = boolean\n    T does NOT match (infer U)[]            → resolves to never\n```\n\n## Mapped Types — Transform Every Property\n\nMapped types iterate over the keys of a type and produce a new type:\n\n```ts\n// Template: { [K in keyof T]: NewType }\n\n// Make all properties optional (Partial<T> is implemented this way):\ntype MyPartial<T> = { [K in keyof T]?: T[K] };\n\n// Make all properties readonly:\ntype MyReadonly<T> = { readonly [K in keyof T]: T[K] };\n\n// Transform values — wrap every property in a Promise:\ntype Async<T> = { [K in keyof T]: Promise<T[K]> };\ntype AsyncUser = Async<{ name: string; age: number }>;\n// { name: Promise<string>; age: Promise<number> }\n\n// Add a prefix to all keys using template literal types:\ntype Getters<T> = {\n  [K in keyof T as `get${Capitalize<string & K>}`]: () => T[K]\n};\ntype UserGetters = Getters<{ name: string; age: number }>;\n// { getName: () => string; getAge: () => number }\n```\n\n```\nMapped type iteration:\n\n  { [K in keyof User]: ... }\n\n  K iterates over:  'name' | 'age' | 'email'\n  Each iteration:   K = 'name'  → process T['name'] = string\n                    K = 'age'   → process T['age']  = number\n                    K = 'email' → process T['email'] = string\n```\n\n## Template Literal Types — String Manipulation at Type Level\n\n```ts\ntype Greeting = `Hello, ${string}!`;  // any string matching that pattern\nconst g: Greeting = 'Hello, world!';  // ✓\n\ntype EventName = 'click' | 'focus' | 'blur';\ntype HandlerName = `on${Capitalize<EventName>}`;  // 'onClick' | 'onFocus' | 'onBlur'\n\n// Combine with mapped types for dynamic property names:\ntype EventHandlers = {\n  [K in EventName as `on${Capitalize<K>}`]: (e: Event) => void;\n};\n// { onClick: (e: Event) => void; onFocus: (e: Event) => void; onBlur: ... }\n```\n\n## `never` — The Bottom Type\n\n`never` is the type with no possible values. It signals impossible states:\n\n```ts\n// Exhaustive checks — if TypeScript reaches this, all cases are handled:\nfunction exhaustive(x: never): never {\n  throw new Error(`Unhandled case: ${x}`);\n}\n\ntype Shape = { kind: 'circle' } | { kind: 'square' };\nfunction handle(s: Shape) {\n  switch (s.kind) {\n    case 'circle': return 'circle!';\n    case 'square': return 'square!';\n    default:       return exhaustive(s);  // ✓ s is never here — all cases handled\n  }\n  // If you add { kind: 'triangle' } to Shape,\n  // the default branch becomes an error — triangle can't be passed as never\n}\n```\n\n## Recursive Types\n\n```ts\n// JSON value — a type that refers to itself:\ntype JSONValue =\n  | string\n  | number\n  | boolean\n  | null\n  | JSONValue[]           // array of JSONValues\n  | { [key: string]: JSONValue }; // object of JSONValues\n\n// Deep Partial — recursively makes all nested objects Partial too:\ntype DeepPartial<T> = T extends object\n  ? { [K in keyof T]?: DeepPartial<T[K]> }\n  : T;\n```\n\n## Advanced Type Cheatsheet\n\n| Pattern | Syntax | Use case |\n|---|---|---|\n| Conditional | `T extends U ? A : B` | Branch on type |\n| Distribution | conditional over union T | Filter union members |\n| Infer | `infer U` inside extends | Capture sub-types |\n| Mapped | `{ [K in keyof T]: ... }` | Transform all properties |\n| Key remapping | `as NewKey` in mapped | Rename keys |\n| Template literal | `` `prefix_${T}` `` | Construct string types |\n| never | bottom type | Exhaustive checks, impossible states |\n\n## Common Pitfalls\n- Forgetting that conditional types distribute over unions — `Flatten<A | B>` applies to each member separately\n- Using `infer` outside a conditional `extends` branch — invalid syntax\n- Infinite recursion in recursive types — TypeScript has depth limits; add a base case\n- `never[]` instead of typed array — calling a generic function with no args often infers `never`\n- Mapped type modifiers: `+?` (add optional), `-?` (remove optional), `+readonly`, `-readonly` — forgetting the minus (-) to remove modifiers\n\n## Connections\n- **ts-utility-types** — all built-in utilities (Partial, Pick, Omit) are implemented as mapped/conditional types\n- **ts-generics** — infer and conditional types heavily leverage generic type parameters\n- **ts-interfaces-types** — discriminated unions feed into conditional type narrowing\n- **ts-decorators** — metadata reflection uses conditional types for param/return extraction\n\n---\n\n## Deeper Concepts & Quick-Reference\n\nThe following concepts appear in quizzes, labs, or projects. Everything below can be understood from the guide above — you do not need external material to answer questions about these topics.\n\n**Limitations** — Limitations of conditional types: they can be slow to evaluate for deeply nested conditions; `infer` only works inside `extends` clauses and infers from one position at a time.\n\n**Tuple** — Tuple types in TS: `[string, number]` is a fixed-length array with known element types; variadic tuples `[...T, ...U]` concatenate tuple types.",
   "questions": [
     {
       "id": "tsat-q1",
@@ -20,7 +20,7 @@
         "A compile error if T is not a class"
       ],
       "answerIndex": 1,
-      "explanation": "Conditional types are ternary expressions at the type level. `extends` here means 'is assignable to' \u2014 not class inheritance. The entire expression is resolved at compile time and produces either type A or type B.",
+      "explanation": "Conditional types are ternary expressions at the type level. `extends` here means 'is assignable to' — not class inheritance. The entire expression is resolved at compile time and produces either type A or type B.",
       "tags": [
         "conditional-types",
         "extends"
@@ -35,10 +35,10 @@
         "string | number | boolean",
         "string",
         "never",
-        "Error \u2014 conditional types can't use unions"
+        "Error — conditional types can't use unions"
       ],
       "answerIndex": 1,
-      "explanation": "When T is a union, conditional types distribute over each member. `string extends string \u2192 string`, `number extends string \u2192 never`, `boolean extends string \u2192 never`. Union: `string | never | never = string`.",
+      "explanation": "When T is a union, conditional types distribute over each member. `string extends string → string`, `number extends string → never`, `boolean extends string → never`. Union: `string | never | never = string`.",
       "tags": [
         "conditional-types",
         "distribution",
@@ -124,10 +124,10 @@
         "string",
         "'onClick' | 'onFocus'",
         "'on' | 'click' | 'focus'",
-        "Error \u2014 template literals can't use unions"
+        "Error — template literals can't use unions"
       ],
       "answerIndex": 1,
-      "explanation": "Template literal types distribute over union members. `Capitalize<'click'>` = `'Click'`, so `` `on${...}` `` gives `'onClick'`. Same for `'focus'` \u2192 `'onFocus'`. Result: `'onClick' | 'onFocus'`.",
+      "explanation": "Template literal types distribute over union members. `Capitalize<'click'>` = `'Click'`, so `` `on${...}` `` gives `'onClick'`. Same for `'focus'` → `'onFocus'`. Result: `'onClick' | 'onFocus'`.",
       "tags": [
         "template-literal-types",
         "mapped-types"
@@ -139,12 +139,12 @@
       "prompt": "What is `never` used for in an exhaustive switch default?",
       "choices": [
         "To throw a TypeError",
-        "As an assertion: if TypeScript allows reaching this branch, all switch cases are NOT exhaustive \u2014 a new union member was added but not handled",
+        "As an assertion: if TypeScript allows reaching this branch, all switch cases are NOT exhaustive — a new union member was added but not handled",
         "To mark a function as abstract",
         "To disable TypeScript checking in that branch"
       ],
       "answerIndex": 1,
-      "explanation": "Passing a value to `function exhaustive(x: never): never` only compiles if `x` IS never. If you add a new union member and don't handle it in the switch, the default branch receives a value of that type (not never) \u2014 TypeScript errors. It's a compile-time completeness check.",
+      "explanation": "Passing a value to `function exhaustive(x: never): never` only compiles if `x` IS never. If you add a new union member and don't handle it in the switch, the default branch receives a value of that type (not never) — TypeScript errors. It's a compile-time completeness check.",
       "tags": [
         "never",
         "exhaustive-check"
@@ -162,7 +162,7 @@
         "unknown"
       ],
       "answerIndex": 1,
-      "explanation": "`Promise<number[]>` matches `Promise<infer V>` with V = `number[]`. The conditional is true \u2014 result is V = `number[]`. Note: this unwraps ONE layer. For nested Promises use a recursive variant like `Awaited<T>`.",
+      "explanation": "`Promise<number[]>` matches `Promise<infer V>` with V = `number[]`. The conditional is true — result is V = `number[]`. Note: this unwraps ONE layer. For nested Promises use a recursive variant like `Awaited<T>`.",
       "tags": [
         "infer",
         "conditional-types",
@@ -180,7 +180,7 @@
         "Casting value types"
       ],
       "answerIndex": 1,
-      "explanation": "`[K in keyof T as NewKey]` remaps the key. The classic use: `` `get${Capitalize<string & K>}` `` turns `{ name: string }` into `{ getName: () => string }`. Zero runtime impact \u2014 purely a type-level rename.",
+      "explanation": "`[K in keyof T as NewKey]` remaps the key. The classic use: `` `get${Capitalize<string & K>}` `` turns `{ name: string }` into `{ getName: () => string }`. Zero runtime impact — purely a type-level rename.",
       "tags": [
         "mapped-types",
         "key-remapping"
@@ -201,7 +201,7 @@
         1,
         3
       ],
-      "explanation": "`Partial`, `Readonly`, and `Required` are all mapped types \u2014 they iterate over `keyof T` and transform each property. `ReturnType` is a conditional type with `infer`, not a mapped type.",
+      "explanation": "`Partial`, `Readonly`, and `Required` are all mapped types — they iterate over `keyof T` and transform each property. `ReturnType` is a conditional type with `infer`, not a mapped type.",
       "tags": [
         "mapped-types",
         "utility-types"
@@ -213,7 +213,7 @@
       "prompt": "The `-?` modifier in `{ [K in keyof T]-?: T[K] }` means:",
       "choices": [
         "Make all properties undefined",
-        "Remove the optional modifier \u2014 make all properties required",
+        "Remove the optional modifier — make all properties required",
         "Make properties negative",
         "Subtract K from T"
       ],
@@ -236,7 +236,7 @@
         "Error"
       ],
       "answerIndex": 0,
-      "explanation": "When T = `never` (the empty union), distributing over it produces `never` \u2014 there are no members to iterate over. `OnlyString<never> = never`. This is often surprising but mathematically consistent.",
+      "explanation": "When T = `never` (the empty union), distributing over it produces `never` — there are no members to iterate over. `OnlyString<never> = never`. This is often surprising but mathematically consistent.",
       "tags": [
         "conditional-types",
         "never",
@@ -249,12 +249,12 @@
       "prompt": "What does `string & K` do inside `Capitalize<string & K>` in a mapped type?",
       "choices": [
         "Multiplies string and K",
-        "Constrains K to be a string so Capitalize can accept it \u2014 K is keyof T which may be string | symbol | number",
+        "Constrains K to be a string so Capitalize can accept it — K is keyof T which may be string | symbol | number",
         "Creates a union of string and K",
         "Checks that K extends string at runtime"
       ],
       "answerIndex": 1,
-      "explanation": "`keyof T` produces `string | number | symbol`. `Capitalize` only accepts `string`. The intersection `string & K` narrows to only the string keys \u2014 filtering out number and symbol keys from the remapping.",
+      "explanation": "`keyof T` produces `string | number | symbol`. `Capitalize` only accepts `string`. The intersection `string & K` narrows to only the string keys — filtering out number and symbol keys from the remapping.",
       "tags": [
         "mapped-types",
         "template-literal-types",
@@ -267,7 +267,7 @@
       "prompt": "Why might a recursive type like `DeepPartial<T>` hit TypeScript's depth limit?",
       "choices": [
         "TypeScript doesn't support recursive types at all",
-        "Deeply nested objects cause TypeScript to evaluate the type recursively \u2014 very deep nesting can hit internal compiler limits",
+        "Deeply nested objects cause TypeScript to evaluate the type recursively — very deep nesting can hit internal compiler limits",
         "DeepPartial is not available until TypeScript 5.5",
         "Recursive types require explicit depth parameters"
       ],
@@ -301,10 +301,10 @@
       "type": "mcq",
       "prompt": "Conditional type distributivity can be prevented by wrapping T in a tuple:",
       "choices": [
-        "True \u2014 `[T] extends [U] ? A : B` does NOT distribute over union T",
-        "False \u2014 tuples always distribute",
-        "True \u2014 but only in TypeScript 5+",
-        "False \u2014 distributivity cannot be controlled"
+        "True — `[T] extends [U] ? A : B` does NOT distribute over union T",
+        "False — tuples always distribute",
+        "True — but only in TypeScript 5+",
+        "False — distributivity cannot be controlled"
       ],
       "answerIndex": 0,
       "explanation": "To prevent distribution: wrap in brackets. `[T] extends [string] ? T : never` with T = `string | number` gives `string | number` (the full union, not filtered). This is the escape hatch when distribution would give undesired results.",
@@ -319,17 +319,17 @@
       "type": "multi",
       "prompt": "Which are valid positions for `infer` in a conditional type?",
       "choices": [
-        "T extends (infer U)[]    \u2014 inside an array type pattern",
-        "T extends Promise<infer U>  \u2014 inside a generic type parameter",
-        "T extends infer U         \u2014 directly as extends target",
-        "type Alias = infer U      \u2014 standalone outside conditional"
+        "T extends (infer U)[]    — inside an array type pattern",
+        "T extends Promise<infer U>  — inside a generic type parameter",
+        "T extends infer U         — directly as extends target",
+        "type Alias = infer U      — standalone outside conditional"
       ],
       "answerIndexes": [
         0,
         1,
         2
       ],
-      "explanation": "Options A, B, and C are valid \u2014 `infer` can appear in the `extends` clause of a conditional at any point where a type could appear. Option D is invalid \u2014 `infer` only has meaning inside a `T extends ... ?` conditional and cannot be used standalone.",
+      "explanation": "Options A, B, and C are valid — `infer` can appear in the `extends` clause of a conditional at any point where a type could appear. Option D is invalid — `infer` only has meaning inside a `T extends ... ?` conditional and cannot be used standalone.",
       "tags": [
         "infer",
         "conditional-types",
@@ -358,15 +358,65 @@
       "prompt": "What is the practical value of writing `type JSONValue = string | number | boolean | null | JSONValue[] | { [k: string]: JSONValue }`?",
       "choices": [
         "It speeds up JSON.parse at runtime",
-        "It creates a self-referencing type that describes any valid JSON structure \u2014 TypeScript validates deeply nested JSON-compatible values without manual depth limits",
+        "It creates a self-referencing type that describes any valid JSON structure — TypeScript validates deeply nested JSON-compatible values without manual depth limits",
         "It generates a JSON schema",
         "It prevents null from appearing in JSON"
       ],
       "answerIndex": 1,
-      "explanation": "Recursive types let TypeScript validate arbitrarily nested structures. Any value typed as `JSONValue` must be one of those forms \u2014 including objects with `JSONValue` values and arrays of `JSONValue`. This catches values like `undefined` or `Date` objects that aren't valid JSON.",
+      "explanation": "Recursive types let TypeScript validate arbitrarily nested structures. Any value typed as `JSONValue` must be one of those forms — including objects with `JSONValue` values and arrays of `JSONValue`. This catches values like `undefined` or `Date` objects that aren't valid JSON.",
       "tags": [
         "recursive-types",
         "json"
+      ]
+    },
+    {
+      "id": "ts-advanced-types-sa1",
+      "type": "shortAnswer",
+      "prompt": "What is the difference between mapped types and utility types in TypeScript?",
+      "sampleAnswer": "A mapped type iterates over the keys of a type and transforms each property — e.g., {[K in keyof T]: T[K] | null} makes every property nullable. Utility types are pre-built generic types in the TypeScript standard library (Partial<T>, Readonly<T>, Pick<T,K>, etc.) that are implemented using mapped types internally. Utility types are the ready-made tools; mapped types are the underlying mechanism you use to build custom transformations that utility types don't cover.",
+      "criteria": [
+        {
+          "id": "ts-advanced-types-sa1-c1",
+          "concept": "mapped type iterates over keys of T and transforms each property",
+          "keywords": [
+            "mapped type",
+            "keyof",
+            "iterate",
+            "transform",
+            "property"
+          ],
+          "weight": 40
+        },
+        {
+          "id": "ts-advanced-types-sa1-c2",
+          "concept": "utility types (Partial, Readonly, Pick) are pre-built mapped types",
+          "keywords": [
+            "utility type",
+            "Partial",
+            "Readonly",
+            "Pick",
+            "pre-built"
+          ],
+          "weight": 35
+        },
+        {
+          "id": "ts-advanced-types-sa1-c3",
+          "concept": "mapped types are the mechanism; utility types are the ready-made abstractions",
+          "keywords": [
+            "mechanism",
+            "ready-made",
+            "custom",
+            "built on top"
+          ],
+          "weight": 25
+        }
+      ],
+      "minWords": 15,
+      "explanation": "Utility types = convenience wrappers; mapped types = the raw power to build them.",
+      "tags": [
+        "typescript",
+        "mapped-types",
+        "utility-types"
       ]
     }
   ],
@@ -374,7 +424,7 @@
     {
       "id": "tsat-fc1",
       "front": "Conditional type syntax",
-      "back": "`T extends U ? A : B` \u2014 if T is assignable to U, use type A; otherwise type B. Runs at compile time. Zero JavaScript output.",
+      "back": "`T extends U ? A : B` — if T is assignable to U, use type A; otherwise type B. Runs at compile time. Zero JavaScript output.",
       "tags": [
         "conditional-types"
       ]
@@ -382,7 +432,7 @@
     {
       "id": "tsat-fc2",
       "front": "Distribution over unions",
-      "back": "When T is a union, `T extends U ? A : B` applies to EACH member separately and unions the results. `string | number extends string ? T : never` \u2192 `string | never` = `string`.",
+      "back": "When T is a union, `T extends U ? A : B` applies to EACH member separately and unions the results. `string | number extends string ? T : never` → `string | never` = `string`.",
       "tags": [
         "conditional-types",
         "distribution"
@@ -399,7 +449,7 @@
     {
       "id": "tsat-fc4",
       "front": "Mapped type template",
-      "back": "`{ [K in keyof T]: NewType }` \u2014 iterate over all keys of T, produce a transformed type. Add `?` for optional, `readonly` for immutable, `as Rename` for key remapping.",
+      "back": "`{ [K in keyof T]: NewType }` — iterate over all keys of T, produce a transformed type. Add `?` for optional, `readonly` for immutable, `as Rename` for key remapping.",
       "tags": [
         "mapped-types"
       ]
@@ -423,7 +473,7 @@
     },
     {
       "id": "tsat-fc7",
-      "front": "Prevent distribution \u2014 tuple trick",
+      "front": "Prevent distribution — tuple trick",
       "back": "`[T] extends [U] ? A : B` wraps T in a tuple, preventing distributivity. Use when you want the conditional to test T as a whole union, not member by member.",
       "tags": [
         "conditional-types",
@@ -470,17 +520,17 @@
       }
     ],
     "hints": [
-      "The key insight: `emit<K extends keyof T>(event: K, payload: T[K])` \u2014 payload type is automatically inferred from the map.",
-      "Extract<T, U> keeps only the members of T that are assignable to U \u2014 use it to exclude symbols from string event names.",
+      "The key insight: `emit<K extends keyof T>(event: K, payload: T[K])` — payload type is automatically inferred from the map.",
+      "Extract<T, U> keeps only the members of T that are assignable to U — use it to exclude symbols from string event names.",
       "TypeScript will error at the call site if the payload doesn't match the declared type in EventMap."
     ]
   },
   "practice": {
-    "intro": "Advanced TypeScript types \u2014 conditional, mapped, template literal \u2014 drive type-level programming.  Inspect a tiny library and add a `Flatten<T[]>` conditional that extracts the element type.",
+    "intro": "Advanced TypeScript types — conditional, mapped, template literal — drive type-level programming.  Inspect a tiny library and add a `Flatten<T[]>` conditional that extracts the element type.",
     "labs": [
       {
         "id": "advanced-grep",
-        "title": "\ud83e\uddec Lab 1 \u00b7 Find advanced type forms",
+        "title": "🧬 Lab 1 · Find advanced type forms",
         "description": "## Goal\nGrep conditional/mapped/template-literal forms.\n\n**Commands:** `grep`, `grep -n`",
         "setup": {
           "scratchDir": "/home/student/ts-adv",
@@ -516,7 +566,7 @@
       },
       {
         "id": "add-flatten",
-        "title": "\ud83d\udce4 Lab 2 \u00b7 Add `Flatten<T[]>`",
+        "title": "📤 Lab 2 · Add `Flatten<T[]>`",
         "description": "## Goal\nWrite the conditional type that unwraps an array.\n\n**Commands:** `echo >>`",
         "setup": {
           "scratchDir": "/home/student/ts-adv",
@@ -534,6 +584,110 @@
               "matches": "type\\s+Flatten\\s*<\\s*T\\s*>\\s*=\\s*T\\s+extends\\s+Array<infer\\s+U>\\s*\\?\\s*U\\s*:\\s*T"
             }
           }
+        ]
+      }
+    ]
+  },
+  "analyze": {
+    "intro": "Compare conditional type vs function overloads for type-dependent return.",
+    "items": [
+      {
+        "id": "ts-advanced-types-cc1",
+        "prompt": "A function returns string when given 'name', number when given 'age'. Compare conditional type vs overloads.",
+        "mode": "compare",
+        "optionA": {
+          "label": "Function overloads",
+          "content": "function get(key: 'name'): string;\nfunction get(key: 'age'): number;\nfunction get(key: string): string | number {\n  return key === 'name' ? 'Alice' : 30;\n}\nconst n: string = get('name'); // typed correctly\n// Multiple signature declarations required\n// Implementation signature is private"
+        },
+        "dimensions": [
+          "verbosity",
+          "type inference quality",
+          "maintainability"
+        ],
+        "expectedFindings": [
+          "Overloads are more readable and the standard TypeScript approach for this pattern",
+          "Conditional types require casting (as) in the implementation — less type-safe",
+          "Overloads scale better when new keys are added — just add another overload signature",
+          "Conditional types are better for complex type transformations in type-level programming"
+        ],
+        "explanation": "Overloads are cleaner for key-to-type dispatch; conditional types are for complex type-level programming.",
+        "tags": [
+          "typescript",
+          "conditional-type",
+          "overloads"
+        ],
+        "optionB": {
+          "label": "Conditional type",
+          "content": "type GetResult<K extends 'name'|'age'> =\n  K extends 'name' ? string : number;\nfunction get<K extends 'name'|'age'>(key: K): GetResult<K> {\n  return (key === 'name' ? 'Alice' : 30) as GetResult<K>;\n}\nconst n = get('name'); // string\n// Single generic implementation\n// More complex to read"
+        }
+      }
+    ]
+  },
+  "evaluate": {
+    "intro": "Evaluate infer keyword vs mapped type for extracting function return type.",
+    "items": [
+      {
+        "id": "ts-advanced-types-sj1",
+        "prompt": "Extract the return type of a function type. Should you use infer in a conditional type or a mapped type?",
+        "candidates": [
+          {
+            "id": "a",
+            "label": "infer in conditional type",
+            "content": "type ReturnType<T> =\n  T extends (...args: any[]) => infer R ? R : never;\ntype R = ReturnType<() => string>; // string\n// TypeScript's built-in ReturnType uses exactly this\n// infer captures the 'unknown' type in a position"
+          },
+          {
+            "id": "b",
+            "label": "Mapped type (incorrect for this problem)",
+            "content": "// Mapped types iterate over keys — not function return types\n// type WrongApproach<T> = { [K in keyof T]: T[K] }\n// Cannot extract the return type of a callable\n// Wrong tool for this problem"
+          }
+        ],
+        "criteria": [
+          "correct tool for the job",
+          "TypeScript internals",
+          "expressiveness"
+        ],
+        "correctChoiceId": "a",
+        "requiresJustification": true,
+        "justificationCriteria": [
+          {
+            "id": "ts-advanced-types-sj1-j1",
+            "concept": "infer in conditional types captures types in covariant/contravariant positions",
+            "keywords": [
+              "infer",
+              "conditional",
+              "capture",
+              "position"
+            ],
+            "weight": 55
+          },
+          {
+            "id": "ts-advanced-types-sj1-j2",
+            "concept": "mapped types iterate over keys — not applicable for extracting return types",
+            "keywords": [
+              "mapped type",
+              "keys",
+              "not applicable",
+              "return type"
+            ],
+            "weight": 30
+          },
+          {
+            "id": "ts-advanced-types-sj1-j3",
+            "concept": "TypeScript's built-in ReturnType<T> uses infer — the correct pattern",
+            "keywords": [
+              "ReturnType",
+              "built-in",
+              "infer",
+              "pattern"
+            ],
+            "weight": 15
+          }
+        ],
+        "explanation": "infer is the correct tool for extracting types from function/tuple positions; mapped types are for key iteration.",
+        "tags": [
+          "typescript",
+          "infer",
+          "conditional-type"
         ]
       }
     ]
