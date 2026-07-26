@@ -423,9 +423,16 @@ Personal project. No license granted.
 
 
 ## Deployment
+The app is deployed automatically from `.github/workflows/deploy.yml` on every push to `main`.
+
+### Manual release checklist
+```bash
+cd /Users/eptr6dj/IdeaProjects/master-cs/cs-mastery
+npm install
+npm run build
 git add .
-git commit -m "feat: update unit and order for multiple topics, enhance light mode styles, and improve layout components"  
-git remote add origin https://github.com/aainakishore/cs-mastery.git  
-git branch -M main
-git push -u origin main  
-git push -u origin main 2>&1
+git commit -m "feat: ship CS Mastery update"
+git push origin main
+```
+
+GitHub Pages will publish the built `dist/` output after the workflow finishes.

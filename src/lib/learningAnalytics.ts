@@ -7,7 +7,7 @@ interface TagSessionStat {
 }
 
 interface LearningSession {
-  kind: 'quiz' | 'review' | 'practice'
+  kind: 'quiz' | 'review' | 'practice' | 'weakness'
   timeToFirstCorrectSec: number | null
   tags: TagSessionStat[]
   at: string

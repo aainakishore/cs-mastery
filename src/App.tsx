@@ -29,6 +29,7 @@ import { requestPermission, scheduleNudges, scheduleDailyStudyReminder, schedule
 import { getDailyQuestCompletion, setLastPath } from './lib/engagement'
 import { REWARD_EVENT_NAME, type RewardNotice } from './lib/rewards'
 
+const APP_BASE = import.meta.env.BASE_URL
 const BREAK_INTERVAL_MS = 20 * 60 * 1000 // 20 minutes of VISIBLE use
 
 // ---- Active-time tracker ----
@@ -127,7 +128,7 @@ function AppShell() {
       setTimeout(() => {
         new Notification('CS Mastery — Time to review! 🔁', {
           body: `${dueCount} item${dueCount > 1 ? 's' : ''} due for review today.`,
-          icon: '/icon-192.png',
+          icon: `${APP_BASE}icon-192.png`,
         })
       }, 5000)
     }

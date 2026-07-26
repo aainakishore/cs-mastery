@@ -5,6 +5,9 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
   base: '/cs-mastery/', // GitHub Pages repo name
+  define: {
+    __APP_BASE__: JSON.stringify('/cs-mastery/'),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -18,10 +21,10 @@ export default defineConfig({
         theme_color: '#4F46E5',
         background_color: '#0F172A',
         display: 'standalone',
-        start_url: '/',
+        start_url: '/cs-mastery/',
         icons: [
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+          { src: '/cs-mastery/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/cs-mastery/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
         ],
       },
       workbox: {

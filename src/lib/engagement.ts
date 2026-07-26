@@ -6,11 +6,13 @@ export type EngagementEventType =
   | 'flashcardsCompleted'
   | 'reviewCompleted'
   | 'practiceCompleted'
+  | 'bossChallengeCompleted'
 
 export interface EngagementEvent {
   type: EngagementEventType
   topicId?: string
   passed?: boolean
+  score?: number
   at: string
 }
 
@@ -63,6 +65,7 @@ function events(): EngagementEvent[] {
 }
 
 export function recordEngagementEvent(event: Omit<EngagementEvent, 'at'>): void {
+  if (event.type === 'bossChallengeCompleted' && hasCompletedBossChallengeThisWeek()) return
   set(EVENTS_KEY, [{ ...event, at: new Date().toISOString() }, ...events()].slice(0, 500))
 }
 
@@ -74,16 +77,34 @@ export function getLastPath(): string | null {
   return get<string>(LAST_PATH_KEY)
 }
 
+export function getHoursSinceLastStudy(now = Date.now()): number {
+  const lastStudied = get<string>('lastStudied')
+  if (!lastStudied) return 48
+  const elapsed = now - new Date(lastStudied).getTime()
+  return Math.max(0, elapsed / (1000 * 60 * 60))
+}
+
+export function hasCompletedBossChallengeThisWeek(): boolean {
+  const week = getCurrentWeekKey()
+  return events().some((event) =>
+    event.type === 'bossChallengeCompleted' &&
+    event.passed === true &&
+    getCurrentWeekKey(new Date(event.at)) === week,
+  )
+}
+
 export function getDailyQuestCompletion(): DailyQuestCompletion {
   const today = dayKey()
   const todayEvents = events().filter((event) => event.at.startsWith(today))
   const quizWins = todayEvents.filter((event) => event.type === 'quizCompleted' && event.passed).length
   const reviews = todayEvents.filter((event) => event.type === 'reviewCompleted').length
   const cards = todayEvents.filter((event) => event.type === 'flashcardsCompleted').length
+  const visitedTopic = (getLastPath() ?? '').startsWith('/topic/') ? 1 : 0
   const quests: Quest[] = [
     { id: 'quiz', title: 'Pass one quiz', description: 'Turn one topic into a win.', route: '/', count: quizWins, target: 1 },
     { id: 'review', title: 'Clear review', description: 'Keep spaced repetition warm.', route: '/review', count: reviews, target: 1 },
     { id: 'cards', title: 'Run flashcards', description: 'Rehearse recall before it fades.', route: '/review', count: cards, target: 1 },
+    { id: 'visit', title: 'Open one topic guide', description: 'Touch one concept to restart learning context.', route: '/', count: visitedTopic, target: 1 },
   ]
   const completed = quests.filter((quest) => quest.count >= quest.target).length
   return {
@@ -103,6 +124,7 @@ export function getWeeklyLeagueStatus(): WeeklyLeagueStatus {
     if (event.type === 'reviewCompleted') return sum + 20
     if (event.type === 'flashcardsCompleted') return sum + 12
     if (event.type === 'practiceCompleted') return sum + 18
+    if (event.type === 'bossChallengeCompleted') return sum + (event.passed ? 40 + Math.round((event.score ?? 0) * 60) : 0)
     return sum + 3
   }, 0)
   if (points >= 300) return { tier: 'Diamond', points, nextTierAt: null }
