@@ -3,6 +3,7 @@ import type {
   AppSettings,
 } from '../content/schema'
 import type { ReviewRecord } from './scheduler'
+import { topics } from '../content'
 
 const NS = 'csm:'
 
@@ -66,6 +67,27 @@ export function getProgress(): TopicProgress[] {
 }
 export function setProgress(p: TopicProgress[]): void {
   set('progress', p)
+}
+
+/**
+ * Unlock all topics by initializing them as 'available' in storage.
+ * This overwrites existing progress but preserves quiz history and project completion.
+ */
+export function unlockAllTopics(): void {
+  const current = getProgress()
+  const unlocked = topics.map((t) => {
+    const existing = current.find((p: TopicProgress) => p.topicId === t.id)
+    return {
+      topicId: t.id,
+      status: 'available' as const,
+      xpEarned: existing?.xpEarned ?? 0,
+      projectComplete: existing?.projectComplete ?? false,
+      quizHistory: existing?.quizHistory ?? [],
+    }
+  })
+  setProgress(unlocked)
+  // Signal external listeners to refresh (e.g., ProgressContext)
+  window.dispatchEvent(new CustomEvent('csm-import'))
 }
 
 export function getReviewSchedules(): Record<string, ReviewRecord> {
@@ -147,4 +169,3 @@ export function getLastFreezeConsumedOn(): string | null {
 export function setLastFreezeConsumedOn(dayKey: string): void {
   set('lastFreezeConsumedOn', dayKey)
 }
-

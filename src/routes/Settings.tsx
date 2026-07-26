@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, Upload, Trash2, Bell, Volume2, VolumeX, Sun, Moon, Shield } from 'lucide-react'
+import { Download, Upload, Trash2, Bell, Volume2, VolumeX, Sun, Moon, Shield, Unlock } from 'lucide-react'
 import { exportProgress, importProgress, resetProgress } from '../lib/sync'
 import { useProgress } from '../state/ProgressContext'
 import { Layout } from '../components/Layout'
-import { getSettings, setSettings } from '../lib/storage'
+import { getSettings, setSettings, unlockAllTopics } from '../lib/storage'
 import {
   requestPermission,
   scheduleDailyStudyReminder,
@@ -76,11 +76,18 @@ export function Settings() {
     }
   }
 
-  const handleReset = () => {
-    if (confirm('Reset ALL progress? This cannot be undone unless you exported first.')) {
-      resetProgress()
-    }
-  }
+   const handleReset = () => {
+     if (confirm('Reset ALL progress? This cannot be undone unless you exported first.')) {
+       resetProgress()
+     }
+   }
+
+   const handleUnlockAll = () => {
+     if (confirm('Unlock all topics? Your progress will be preserved.')) {
+       unlockAllTopics()
+       alert('All topics are now unlocked!')
+     }
+   }
 
   // ── Security panel state ──────────────────────────────────────────────
   const [auditLog, setAuditLog] = useState<AuditEvent[]>([])
@@ -312,13 +319,16 @@ export function Settings() {
           </div>
         </div>
 
-        {/* Danger zone */}
-        <div className="bg-red-950/40 border border-red-800 rounded-2xl p-5 space-y-3">
-          <h3 className="font-bold text-red-300">Danger zone</h3>
-          <button onClick={handleReset} className="w-full flex items-center justify-center gap-2 bg-red-700 hover:bg-red-600 text-white py-3 rounded-xl font-semibold">
-            <Trash2 size={16} /> Reset all progress
-          </button>
-        </div>
+         {/* Danger zone */}
+         <div className="bg-red-950/40 border border-red-800 rounded-2xl p-5 space-y-3">
+           <h3 className="font-bold text-red-300">Danger zone</h3>
+           <button onClick={handleUnlockAll} className="w-full flex items-center justify-center gap-2 bg-amber-700 hover:bg-amber-600 text-white py-3 rounded-xl font-semibold">
+             <Unlock size={16} /> Unlock all topics
+           </button>
+           <button onClick={handleReset} className="w-full flex items-center justify-center gap-2 bg-red-700 hover:bg-red-600 text-white py-3 rounded-xl font-semibold">
+             <Trash2 size={16} /> Reset all progress
+           </button>
+         </div>
 
         <div className="text-center text-xs" style={{ color: 'var(--text-subtle)' }}>CS Mastery v1.0 — No network. No accounts. 100% local.</div>
 
