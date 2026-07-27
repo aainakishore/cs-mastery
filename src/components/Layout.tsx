@@ -51,7 +51,7 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
   return (
     <div className="min-h-screen flex flex-col" style={{ background: 'var(--bg-app)', color: 'var(--text-primary)' }}>
       {/* ── Top bar ── */}
-      <div className="sticky top-0 z-20 backdrop-blur" style={{ background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)' }}>
+      <div className="sticky top-0 z-20 backdrop-blur" style={{ background: 'var(--bg-nav)', borderBottom: '1px solid var(--border)', paddingTop: 'env(safe-area-inset-top)' }}>
         <div className="w-full px-3 sm:px-4 py-3 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-shrink">
             {back && (

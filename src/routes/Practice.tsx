@@ -120,7 +120,6 @@ export function Practice() {
           <button
             type="button"
             onClick={() => navigate(`/topic/${id}`)}
-            onTouchEnd={(e) => { e.preventDefault(); navigate(`/topic/${id}`) }}
             className="w-full py-3 rounded-xl font-bold text-sm touch-manipulation"
             style={{ background: 'var(--bg-card, #1f2937)', border: '1px solid var(--border, #374151)', color: 'var(--text-primary, #ffffff)', minHeight: 44 }}
           >
@@ -301,7 +300,6 @@ function LinuxTerminalAdapter({ topicId }: { topicId: string }) {
         <button
           type="button"
           onClick={() => navigate(`/topic/${topicId}`)}
-          onTouchEnd={(e) => { e.preventDefault(); navigate(`/topic/${topicId}`) }}
           className="text-sm px-3 py-2 rounded-lg font-semibold touch-manipulation"
           style={{ background: 'var(--bg-card, #1f2937)', border: '1px solid var(--border, #374151)', color: 'var(--text-primary, #ffffff)', minHeight: 44 }}
         >

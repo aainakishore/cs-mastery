@@ -22,7 +22,7 @@ import { DailyMission } from './routes/DailyMission'
 import { Comeback } from './routes/Comeback'
 import { MistakeNotebook } from './routes/MistakeNotebook'
 import { WeaknessDrill } from './routes/WeaknessDrill'
-import { getSettings } from './lib/storage'
+import { getSettings, clearAll } from './lib/storage'
 import { getDueTopicIds } from './lib/scheduler'
 import type { Achievement } from './lib/achievements'
 import { requestPermission, scheduleNudges, scheduleDailyStudyReminder, scheduleWeeklyVideoReminder } from './lib/notificationService'
@@ -55,10 +55,23 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: string |
         <div style={{ background: '#020617', color: '#f87171', padding: 32, fontFamily: 'monospace', minHeight: '100vh' }}>
           <h2>App crashed 💥</h2>
           <pre style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{this.state.error}</pre>
-          <button onClick={() => { localStorage.clear(); window.location.reload() }}
-            style={{ marginTop: 16, background: '#4f46e5', color: '#fff', padding: '8px 16px', border: 'none', borderRadius: 8, cursor: 'pointer' }}>
-            Clear storage &amp; reload
-          </button>
+          <div style={{ display: 'flex', gap: 12, marginTop: 16, flexWrap: 'wrap' }}>
+            <button
+              onClick={() => { this.setState({ error: null }); window.location.href = '/cs-mastery/' }}
+              style={{ background: '#4f46e5', color: '#fff', padding: '8px 16px', border: 'none', borderRadius: 8, cursor: 'pointer' }}
+            >
+              ← Go home (keep progress)
+            </button>
+            <button
+              onClick={() => { clearAll(); window.location.reload() }}
+              style={{ background: '#7f1d1d', color: '#fca5a5', padding: '8px 16px', border: '1px solid #991b1b', borderRadius: 8, cursor: 'pointer' }}
+            >
+              Reset app data &amp; reload
+            </button>
+          </div>
+          <p style={{ marginTop: 12, color: '#94a3b8', fontSize: 12 }}>
+            "Go home" preserves all your progress. Only use reset as a last resort.
+          </p>
         </div>
       )
     }
