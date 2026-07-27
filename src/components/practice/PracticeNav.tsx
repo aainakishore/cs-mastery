@@ -82,7 +82,6 @@ export function PracticeNav({ activeIdx, total, doneIds, challengeIds, onPick }:
       <button
         type="button"
         onClick={() => navigate(`/topic/${id ?? ''}`)}
-        onTouchEnd={(e) => { e.preventDefault(); navigate(`/topic/${id ?? ''}`) }}
         className="w-full py-3 rounded-lg text-sm font-bold touch-manipulation"
         style={{ background: 'var(--bg-card2, #111827)', color: 'var(--text-muted, #9ca3af)', border: '1px solid var(--border, #374151)', minHeight: 44 }}
       >
