@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useProgress } from '../state/ProgressContext'
 import { getDueTopicIds } from '../lib/scheduler'
@@ -44,6 +44,9 @@ export function Review() {
   const [answers, setAnswers] = useState<unknown[]>([])
   const [questionIdx, setQuestionIdx] = useState(0)
   const [pendingReview, setPendingReview] = useState<{ topicId: string; score: number } | null>(null)
+
+  const activeTopic=queue[queueIdx]?getTopicById(queue[queueIdx].topicId):undefined
+  const questions:Question[]=useMemo(()=>activeTopic?[...activeTopic.questions].sort(()=>Math.random()-0.5).slice(0,5):[],[activeTopic,queueIdx])
 
   if (queue.length === 0) {
     return (
@@ -112,10 +115,6 @@ export function Review() {
       </Layout>
     )
   }
-
-  const questions: Question[] = topic.questions.length > 0
-    ? [...topic.questions].sort(() => Math.random() - 0.5).slice(0, 5)
-    : []
 
   if (questions.length === 0) {
     advance()
