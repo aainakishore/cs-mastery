@@ -1,3 +1,4 @@
+import {CodeEditor} from '../CodeEditor'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { ArrayChallenge, OnComplete, PracticePlan } from './types'
@@ -76,7 +77,7 @@ export function ArrayLabPractice({ plan, initialDone }: Props) {
           <span className="ml-1 text-xs text-slate-500">code · use `arr` and `print(...)`</span>
           <span className="ml-auto text-xs text-slate-400">Draft only</span>
         </div>
-        <textarea value={code} onChange={(e) => setCode(e.target.value)} spellCheck={false}
+        <CodeEditor value={code} onValueChange={setCode} spellCheck={false}
           className="w-full p-3 bg-transparent border-none outline-none font-mono text-sm resize-none"
           style={{ color: '#e6edf3', minHeight: 160 }} />
       </div>

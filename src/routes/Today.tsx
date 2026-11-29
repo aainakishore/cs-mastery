@@ -5,6 +5,7 @@ import { PROBLEMS, EMPTY, FOCUS_MS, localDay, selectProblem, completedToday, sta
 import { revisionSnapshot,syncRevision } from '../lib/revisionStore'
 import { retentionSummary,DAILY_LIMIT } from '../lib/adaptiveRevision'
 import { DailyAccountability } from '../components/DailyAccountability'
+import { CodeEditor } from '../components/CodeEditor'
 import { JavaJudge } from '../components/JavaJudge'
 import { labForProblem } from '../lib/visualLabs'
 import { isJudgeResult } from '../lib/javaJudge'
@@ -27,6 +28,7 @@ export function Today() {
   const [state, setState] = useState(readState)
   const [now, setNow] = useState(Date.now)
   const [error, setError] = useState('')
+  const [selectedProblem,setSelectedProblem]=useState<number|null>(null)
   const [outcome, setOutcome] = useState<Outcome>('partial')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [revision,setRevision]=useState(()=>revisionSnapshot())
@@ -49,10 +51,12 @@ export function Today() {
     }
   }
   const draft = state.draft
-  const problem = PROBLEMS.find(p => p.id === draft?.problemId) ?? selectProblem(state.attempts)
+  const problem = PROBLEMS.find(p => p.id === draft?.problemId) ?? PROBLEMS.find(p=>p.id===selectedProblem) ?? selectProblem(state.attempts,new Date(now))
   const result = evaluation && draft && evaluation.startedAt === draft.startedAt && evaluation.source === draft.code && isJudgeResult(evaluation.result,draft.problemId) ? evaluation.result : null
   const done = completedToday(state, new Date(now))
-  const todayAttempt = state.attempts.find(a => a.day === localDay(new Date(now)))
+  const todayAttempts = state.attempts.filter(a => a.day === day)
+  const todayAttempt = todayAttempts.at(-1)
+  function begin(id?:number){setOutcome('partial');setEvaluation(null);setSelectedProblem(null);save(startAttempt(state,Date.now(),id))}
   const remaining = draft ? Math.max(0, Math.ceil((FOCUS_MS - (now - draft.startedAt)) / 1000)) : 1500
   const timer = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0')
   const independent = state.attempts.filter(a => a.outcome === 'independent').length
@@ -73,15 +77,17 @@ export function Today() {
       </header>
       <div className="my-8">
         <p className="text-xs uppercase tracking-widest" style={muted}>{localDay(new Date(now))} · Java practice</p>
-        <h1 className="mt-2 text-3xl font-bold">{done ? 'Today’s attempt is recorded.' : 'One problem. Start here.'}</h1>
+        <h1 className="mt-2 text-3xl font-bold">{done && !draft ? (draft?'Daily goal met. Keep practicing.':'Daily goal met.') : 'One problem. Start here.'}</h1>
         <p className="mt-2 text-sm" style={muted}>Independent thinking first. No XP, no mastery credit for opening a lesson.</p>
       </div>
       {error && <div role="alert" className="mb-4 rounded-lg border border-red-500 p-3 text-sm">{error} <button className="underline" onClick={() => save(state)}>Retry save</button></div>}
       {done ? (
         <section className="rounded-xl p-5" style={panel}>
           <h2 className="text-xl font-semibold">{PROBLEMS.find(p => p.id === todayAttempt?.problemId)?.title}</h2>
-          <p className="mt-2">Recorded outcome: {todayAttempt?.outcome}. Independence is self-reported. {todayAttempt?.testEvidence ? `Local tests: ${todayAttempt.testEvidence.passed}/${todayAttempt.testEvidence.total} passed.` : 'No local test evidence.'}</p>
-          <p className="mt-3 text-sm" style={muted}>This attempt feeds your recall schedule. You can stop or complete up to three due recalls.</p>
+          <p className="text-sm" style={muted}>{todayAttempts.length} attempt(s) today · {todayAttempts.filter(a=>a.outcome==='independent').length} self-reported independent</p>
+          <p className="mt-2">Latest outcome: {todayAttempt?.outcome}. Independence is self-reported. {todayAttempt?.testEvidence ? `Local tests: ${todayAttempt.testEvidence.passed}/${todayAttempt.testEvidence.total} passed.` : 'No local test evidence.'}</p>
+          <p className="mt-3 text-sm" style={muted}>Your daily minimum is met. Stop here, review, or voluntarily solve another problem.</p>
+          <div className="mt-4 space-y-2"><label className="block text-sm">Next problem<select aria-label="Choose next problem" className="mt-1 block w-full rounded border p-2" style={panel} value={problem.id} onChange={e=>setSelectedProblem(Number(e.target.value))}>{PROBLEMS.map(p=><option key={p.id} value={p.id}>LC {p.id} · {p.title}{todayAttempts.some(a=>a.problemId===p.id)?' (attempted today)':''}</option>)}</select></label><button className={primary} onClick={()=>begin(problem.id)}>Start another problem</button></div>
           <div className="mt-4 flex flex-wrap gap-4"><Link to="/review" className="underline">Recall queue ({recall.due} due)</Link><Link to="/mastery" className="underline">Review mastery evidence</Link>{todayAttempt&&labForProblem(todayAttempt.problemId)&&<Link to={'/visual-labs/'+labForProblem(todayAttempt.problemId)} className="underline">Related visual trace</Link>}</div>
         </section>
       ) : (
@@ -93,7 +99,7 @@ export function Today() {
           <p className="text-sm" style={muted}>{problem.constraint}</p>
           {!draft ? (
             <>
-              <button className={primary} onClick={() => save(startAttempt(state))}>Start 25-minute attempt</button>
+              <button className={primary} onClick={() => begin(problem.id)}>Start 25-minute attempt</button>
               <p className="text-sm" style={muted}>Only have five minutes? Start, write your reasoning, and record a partial attempt. No penalty.</p>
             </>
           ) : (
@@ -103,7 +109,7 @@ export function Today() {
                 <span className="font-mono text-2xl tabular-nums" aria-label="Wall-clock time remaining">{timer}</span>
               </div>
               <label className="block text-sm font-semibold" htmlFor="attempt-code">Your Java code / reasoning</label>
-              <textarea id="attempt-code" spellCheck={false} autoCapitalize="off" autoCorrect="off" rows={10} className="csm-editor w-full rounded-lg border border-slate-500 p-3 font-mono text-sm" style={{ background: 'var(--bg-input)' }} value={draft.code} onChange={e => save({ ...state, draft: { ...draft, code: e.target.value } })} placeholder="Write the invariant, approach, edge cases or Java implementation..." />
+              <CodeEditor id="attempt-code" spellCheck={false} autoCapitalize="off" autoCorrect="off" rows={10} className="csm-editor w-full rounded-lg border border-slate-500 p-3 font-mono text-sm" style={{ background: 'var(--bg-input)' }} value={draft.code} onValueChange={code => save({ ...state, draft: { ...draft, code } })} placeholder="Write the invariant, approach, edge cases or Java implementation..." />
               <p className="text-xs" style={muted}>Draft saves on this device. Timer uses wall-clock time, including time away.</p>
               <button className={secondary + ' disabled:opacity-50'} disabled={remaining > 0 || draft.hints >= problem.hints.length} onClick={() => save(revealHint(state))}>Reveal next hint ({draft.hints}/{problem.hints.length})</button>
               {problem.hints.slice(0, draft.hints).map((hint, i) => <p key={hint} className="text-sm">Hint {i + 1}: {hint}</p>)}
@@ -118,7 +124,7 @@ export function Today() {
                   </label>
                 ))}
               </fieldset>
-              <button className={primary} disabled={!draft.code.trim()} onClick={() => save(finishAttempt(state, outcome, Date.now(), result ?? undefined))}>Save attempt and finish today</button>
+              <button className={primary} disabled={!draft.code.trim()} onClick={() => save(finishAttempt(state, outcome, Date.now(), result ?? undefined))}>Save attempt</button>
             </>
           )}
         </section>
