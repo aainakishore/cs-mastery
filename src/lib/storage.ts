@@ -51,7 +51,8 @@ export function getAllEntries(): Record<string, StoredValue<unknown>> {
     const k = localStorage.key(i)
     if (k && k.startsWith(NS)) {
       try {
-        result[k] = JSON.parse(localStorage.getItem(k)!) as StoredValue<unknown>
+        const parsed = JSON.parse(localStorage.getItem(k)!) as StoredValue<unknown>
+        if(parsed && typeof parsed === 'object' && Object.hasOwn(parsed,'data') && typeof parsed.updatedAt === 'string' && Number.isFinite(Date.parse(parsed.updatedAt))) result[k] = parsed
       } catch {
         // skip corrupt entry
       }

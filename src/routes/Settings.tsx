@@ -1,29 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
-import { Download, Upload, Trash2, Bell, Volume2, VolumeX, Sun, Moon, Shield, Unlock } from 'lucide-react'
-import { exportProgress, importProgress, resetProgress } from '../lib/sync'
+import { useEffect, useState } from 'react'
+import { Trash2, Volume2, VolumeX, Sun, Moon, Shield, Unlock } from 'lucide-react'
+import { resetProgress } from '../lib/sync'
+import { Link } from 'react-router-dom'
 import { useProgress } from '../state/ProgressContext'
 import { Layout } from '../components/Layout'
 import { getSettings, setSettings, unlockAllTopics } from '../lib/storage'
-import {
-  requestPermission,
-  scheduleDailyStudyReminder,
-  scheduleWeeklyVideoReminder,
-  sendAntiBoredomeNudge,
-} from '../lib/notificationService'
 import type { AppSettings } from '../content/schema'
 import { getLearnerTitle } from '../lib/progression'
 import { getAuditLog, clearAuditLog, type AuditEvent } from '../lib/security'
 
 export function Settings() {
   const { xp, streak, topicProgress, freezeTokens } = useProgress()
-  const fileRef = useRef<HTMLInputElement>(null)
   const learnedCount = topicProgress.filter((p) => p.status === 'learned').length
   const learner = getLearnerTitle(xp)
 
   const [settings, setLocalSettings] = useState<AppSettings>(() => getSettings())
-  const [notifPermission, setNotifPermission] = useState<NotificationPermission>(() =>
-    'Notification' in window ? Notification.permission : 'default',
-  )
 
   const updateSetting = <K extends keyof AppSettings>(key: K, val: AppSettings[K]) => {
     const next = { ...settings, [key]: val }
@@ -32,47 +23,6 @@ export function Settings() {
     // Apply theme immediately
     if (key === 'theme') {
       document.documentElement.classList.toggle('light-mode', val === 'light')
-    }
-  }
-
-  const requestNotifications = async () => {
-    if (!('Notification' in window)) return alert('Notifications not supported in this browser.')
-    const granted = await requestPermission()
-    setNotifPermission(granted ? 'granted' : 'denied')
-    if (granted) {
-      // Show immediate confirmation via SW (works on iPhone home screen)
-      await scheduleDailyStudyReminder()
-      setTimeout(() => scheduleWeeklyVideoReminder(), 2000)
-    }
-  }
-
-  const testDailyReminder = async () => {
-    if (Notification.permission !== 'granted') return
-    localStorage.removeItem('csm:lastDailyReminder')
-    await scheduleDailyStudyReminder()
-  }
-
-  const testWeeklyVideo = async () => {
-    if (Notification.permission !== 'granted') return
-    localStorage.removeItem('csm:lastWeeklyVideoReminder')
-    await scheduleWeeklyVideoReminder()
-  }
-
-  const testAntiBoredom = async () => {
-    if (Notification.permission !== 'granted') return
-    await sendAntiBoredomeNudge()
-  }
-
-
-  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    try {
-      await importProgress(file)
-      window.dispatchEvent(new Event('csm-import'))
-      alert('Progress imported successfully!')
-    } catch (err) {
-      alert('Import failed: ' + (err instanceof Error ? err.message : 'Unknown error'))
     }
   }
 
@@ -203,66 +153,7 @@ export function Settings() {
             </button>
           </div>
 
-          {/* Notifications */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Bell size={18} className={notifPermission === 'granted' ? 'text-emerald-400' : 'text-slate-500'} />
-                <div>
-                  <div className="text-sm text-slate-200 font-medium">Study reminders 📱</div>
-                  <div className="text-xs text-slate-500">
-                    {notifPermission === 'granted'
-                      ? '✓ Active — shows on iPhone home screen'
-                      : notifPermission === 'denied'
-                      ? 'Blocked — enable in Settings → Safari → Notifications'
-                      : 'Daily review + weekly video + anti-boredom nudges'}
-                  </div>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                {notifPermission !== 'granted' && notifPermission !== 'denied' && (
-                  <button onClick={requestNotifications} className="text-xs bg-indigo-700 hover:bg-indigo-600 text-white px-3 py-1.5 rounded-lg font-semibold">
-                    Enable
-                  </button>
-                )}
-                {notifPermission === 'granted' && <span className="text-emerald-400 text-lg">✓</span>}
-              </div>
-            </div>
-            {notifPermission === 'granted' && (
-              <div className="grid grid-cols-3 gap-2 pl-7">
-                <button onClick={testDailyReminder} className="text-xs bg-slate-700 hover:bg-slate-600 text-slate-300 px-2 py-1.5 rounded-lg">
-                  🎯 Daily test
-                </button>
-                <button onClick={testWeeklyVideo} className="text-xs bg-slate-700 hover:bg-slate-600 text-slate-300 px-2 py-1.5 rounded-lg">
-                  📺 Video nudge
-                </button>
-                <button onClick={testAntiBoredom} className="text-xs bg-slate-700 hover:bg-slate-600 text-slate-300 px-2 py-1.5 rounded-lg">
-                  🔀 Boredom tip
-                </button>
-              </div>
-            )}
-            {notifPermission === 'granted' && (
-              <div className="pl-7 text-xs text-slate-500 space-y-1">
-                <div>• Daily reminder fires once a day when you open the app</div>
-                <div>• Weekly video nudge fires once a week</div>
-                <div>• Anti-boredom tips fire randomly to break monotony</div>
-                <div className="text-indigo-400">iPhone: Install as PWA (Share → Add to Home Screen) for home screen notifications</div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Sync */}
-        <div className="rounded-2xl p-5 space-y-4" style={{ background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
-          <h3 className="font-bold text-slate-200">Cross-device sync</h3>
-          <p className="text-slate-400 text-sm">Export → AirDrop to iPhone → Import on the other device.</p>
-          <button onClick={exportProgress} className="w-full flex items-center justify-center gap-2 bg-indigo-700 hover:bg-indigo-600 text-white py-3 rounded-xl font-semibold">
-            <Download size={16} /> Export progress
-          </button>
-          <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={handleImport} />
-          <button onClick={() => fileRef.current?.click()} className="w-full flex items-center justify-center gap-2 bg-slate-700 hover:bg-slate-600 text-slate-200 py-3 rounded-xl font-semibold">
-            <Upload size={16} /> Import progress
-          </button>
+          <div className="space-y-2"><Link to="/device" className="block underline font-semibold">Device, offline updates, reminders &amp; backups</Link><p className="text-sm text-slate-400">Use native Reminders or Calendar for alerts when closed. Review backup conflicts before transferring progress.</p></div>
         </div>
 
         {/* Security */}
@@ -274,7 +165,7 @@ export function Settings() {
           <ul className="text-xs text-slate-400 space-y-1">
             <li>• Content Security Policy blocks external scripts.</li>
             <li>• Markdown rendering disables raw HTML.</li>
-            <li>• Imports use checksum + key allow-list + size limits.</li>
+            <li>• Backups use checksum, namespaced keys, preview and size limits. Not authentication.</li>
             <li>• AI tutor calls are rate-limited and stripped of injection prefixes.</li>
             <li>• Local AI URL is restricted to loopback/LAN by default.</li>
           </ul>

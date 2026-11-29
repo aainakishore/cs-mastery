@@ -12,16 +12,17 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['**/*'],
+      registerType: 'prompt',
+      injectRegister: null,
+      includeAssets: ['icon-192.png','icon-512.png','apple-touch-icon.png','sw-notifications.js'],
       manifest: {
         name: 'CS Mastery',
         short_name: 'CSM',
-        description: 'Duolingo-style CS learning app — offline, gamified, adaptive.',
+        description: 'Daily Java practice, engineering labs and spaced recall.',
         theme_color: '#4F46E5',
         background_color: '#020617',
         display: 'standalone',
-        orientation: 'portrait',
+        orientation: 'any',
         start_url: '/cs-mastery/',
         scope: '/cs-mastery/',
         id: '/cs-mastery/',
@@ -33,6 +34,10 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['sw-notifications.js'],
+        cleanupOutdatedCaches: true,
+        navigateFallback: '/cs-mastery/index.html',
+        navigateFallbackDenylist: [/\.[a-zA-Z0-9]+$/],
         globPatterns: ['**/*.{js,css,html,json,png,svg,ico,woff2}'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10 MiB — covers the large content bundle (every topic ships 5 hands-on labs)
         runtimeCaching: [

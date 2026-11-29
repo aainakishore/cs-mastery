@@ -1,47 +1,14 @@
-// Custom Service Worker additions for CS Mastery
-// This file is imported by vite-plugin-pwa as additional SW code
-
-// Handle notification click — open app or specific route
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close()
-  const data = event.notification.data || {}
-  const targetUrl = data.url || '/cs-mastery/'
-
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // If app is already open, focus it and navigate
-      for (const client of clientList) {
-        if (client.url.includes('/cs-mastery') && 'focus' in client) {
-          client.focus()
-          if ('navigate' in client) {
-            client.navigate(targetUrl)
-          }
-          return
-        }
-      }
-      // Otherwise open a new window
-      if (clients.openWindow) {
-        return clients.openWindow(targetUrl)
-      }
-    })
-  )
+// Notification clicks focus an existing app without interrupting a draft.
+self.addEventListener('notificationclick', event=>{
+ event.notification.close()
+ const home=new URL('/cs-mastery/',self.location.origin)
+ let target=home
+ try{const candidate=new URL(event.notification.data?.url??home.href,home);if(candidate.origin===home.origin&&candidate.pathname.startsWith(home.pathname))target=candidate}catch{/* home */}
+ event.waitUntil((async()=>{
+  const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true})
+  const existing=windows.find(c=>{const u=new URL(c.url);return u.origin===home.origin&&u.pathname.startsWith(home.pathname)})
+  if(existing)return existing.focus()
+  return self.clients.openWindow(target.href)
+ })())
 })
-
-// Handle push events (for real push notifications from a server)
-self.addEventListener('push', (event) => {
-  let data = { title: '🎯 CS Mastery', body: 'Time to study!', url: '/cs-mastery/' }
-  if (event.data) {
-    try { data = { ...data, ...event.data.json() } } catch { /* use defaults */ }
-  }
-  event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      icon: '/cs-mastery/icon-192.png',
-      badge: '/cs-mastery/icon-192.png',
-      tag: 'csm-push',
-      requireInteraction: false,
-      data: { url: data.url },
-    })
-  )
-})
-
+// No push subscription or scheduling backend is configured.

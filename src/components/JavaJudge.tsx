@@ -10,6 +10,7 @@ interface Props {
   result: JudgeResult | null
 }
 export function JavaJudge({ problemId, source, onStarter, onResult, result }: Props) {
+  const mobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [setupOpen, setSetupOpen] = useState(false)
@@ -32,10 +33,11 @@ export function JavaJudge({ problemId, source, onStarter, onResult, result }: Pr
   return (
     <section className="space-y-3 rounded-lg border border-slate-500 p-3">
       <div className="flex flex-wrap gap-2 items-center">
-        <button type="button" disabled={busy || !source.trim()} className="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white disabled:opacity-50" onClick={run}>{busy ? 'Compiling and testing…' : 'Run Java tests'}</button>
+        <button type="button" disabled={mobile || busy || !source.trim()} className="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white disabled:opacity-50" onClick={run}>{busy ? 'Compiling and testing…' : 'Run Java tests'}</button>
         {!source.trim() && <button type="button" className="underline text-sm" onClick={() => onStarter(JAVA_STARTERS[problemId] ?? '')}>Insert method stub</button>}
         <button type="button" className="underline text-sm" aria-expanded={setupOpen} onClick={() => setSetupOpen(!setupOpen)}>Local judge setup</button>
       </div>
+      {mobile && <p className="text-sm">Local Docker tests run on Mac only. Copy the code or transfer progress from Device setup; use LeetCode for daily DSA.</p>}
       {setupOpen && <div className="text-sm space-y-2">
         <p>On your Mac, install and start Docker Desktop, clone this repository and run:</p>
         <pre className="whitespace-pre-wrap">docker pull eclipse-temurin:21-jdk{'\n'}python3 judge/server.py</pre>
