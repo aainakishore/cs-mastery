@@ -1,19 +1,3 @@
-// ============================================================================
-//  CodeRunnerPractice.tsx
-//  A simple code editor with a Run button.  Used by Python / JS / Java / TS /
-//  React / Angular topics.
-//
-//  HOW GRADING WORKS  (plain English)
-//   - The challenge author provides `expectSource` (regex on the typed code)
-//     and/or `expectStdout` (regex on the printed output).
-//   - For JavaScript we actually evaluate the code in a sandboxed Function()
-//     after replacing `console.log` with a capture.  The grader can then
-//     check the real output.
-//   - For Python/Java we DO NOT execute — we just grade the source via
-//     regex.  We render a friendly "Code looks good ✅" or "Try again" panel.
-//     A future enhancement could plug in Pyodide for Python; the API stays
-//     the same.
-// ============================================================================
 import { useState, useMemo } from 'react'
 import type { CodeChallenge, OnComplete, PracticePlan } from './types'
 import { PracticeNav } from './PracticeNav'
@@ -27,29 +11,16 @@ interface Props {
   initialDone?: Iterable<string>
 }
 
-// Run JavaScript in a sandbox and capture console.log output.
-function runJs(src: string): { stdout: string; error: string | null } {
-  let out = ''
-  const log = (...args: unknown[]) => { out += args.map(String).join(' ') + '\n' }
-  try {
-    // eslint-disable-next-line no-new-func
-    const fn = new Function('console', `${src}`)
-    fn({ log })
-    return { stdout: out, error: null }
-  } catch (e) {
-    return { stdout: out, error: (e as Error).message }
-  }
-}
-
+// Source pattern feedback only: never execute arbitrary code in the app origin.
 function matchAny(p: RegExp | RegExp[] | undefined, s: string): boolean | null {
   if (!p) return null
   const arr = Array.isArray(p) ? p : [p]
   return arr.some(r => r.test(s))
 }
 
-export function CodeRunnerPractice({ plan, language, onComplete, initialDone }: Props) {
+export function CodeRunnerPractice({ plan, language, initialDone }: Props) {
   const [activeIdx, setActiveIdx] = useState(0)
-  const [done, setDone] = useState<Set<string>>(() => new Set(initialDone ?? []))
+  const [done] = useState<Set<string>>(() => new Set(initialDone ?? []))
   const ch = plan.challenges[activeIdx]
   const [code, setCode] = useState(ch?.starter ?? '')
   const [output, setOutput] = useState<string>('')
@@ -70,17 +41,8 @@ export function CodeRunnerPractice({ plan, language, onComplete, initialDone }: 
   }
 
   function run() {
-    let stdout = ''
-    let err: string | null = null
-    if (language === 'javascript' || language === 'typescript') {
-      const r = runJs(code)
-      stdout = r.stdout; err = r.error
-    } else {
-      // Python / Java are NOT executed in the browser — we grade source
-      // patterns only.  We do show a friendly note so the learner knows.
-      stdout = '(source-only grading — code is checked but not executed in the browser)\n'
-    }
-    setOutput(stdout); setError(err)
+    setOutput('Source inspection only. No code was executed or tested.')
+    setError(null)
 
     // Guard against the "starter already passes" bug: if the user hasn't
     // edited the starter at all, never mark the challenge as solved.  Many
@@ -94,21 +56,8 @@ export function CodeRunnerPractice({ plan, language, onComplete, initialDone }: 
 
     // Grade.
     const okSrc = matchAny(ch.expectSource, code)
-    const okOut = matchAny(ch.expectStdout, stdout)
-    const checks = [okSrc, okOut].filter(v => v !== null) as boolean[]
-    const passed = checks.length > 0 && checks.every(Boolean)
+    const passed = okSrc === true
     setGraded(passed ? 'pass' : 'fail')
-    if (passed && !done.has(ch.id)) {
-      const next = new Set(done); next.add(ch.id); setDone(next); onComplete?.([...next])
-      // Auto-advance — same UX as the concept drill.
-      const total = plan.challenges.length
-      setTimeout(() => {
-        for (let off = 1; off <= total; off++) {
-          const i = (activeIdx + off) % total
-          if (!next.has(plan.challenges[i].id)) { pick(i); return }
-        }
-      }, 1100)
-    }
   }
 
   if (!ch) {
@@ -126,7 +75,7 @@ export function CodeRunnerPractice({ plan, language, onComplete, initialDone }: 
         <div className="flex items-center justify-between mb-2">
           <h3 className="font-bold text-sm" style={{ color: 'var(--text-primary)' }}>{language.toUpperCase()} practice</h3>
           <span className="text-xs font-bold" style={{ color: pct === 100 ? '#10b981' : 'var(--text-muted)' }}>
-            {done.size} / {plan.challenges.length} done
+            {done.size} / {plan.challenges.length} previously credited
           </span>
         </div>
         <div className="w-full rounded-full h-1.5 mb-2" style={{ background: 'var(--border)' }}>
@@ -167,9 +116,9 @@ export function CodeRunnerPractice({ plan, language, onComplete, initialDone }: 
           <span className="w-3 h-3 rounded-full" style={{ background: '#ff5f56' }} />
           <span className="w-3 h-3 rounded-full" style={{ background: '#ffbd2e' }} />
           <span className="w-3 h-3 rounded-full" style={{ background: '#27c93f' }} />
-          <span className="ml-2 text-xs text-slate-500">editor — {language}</span>
+          <span className="ml-2 text-xs text-slate-500">source inspection: {language}</span>
           <button onClick={run} className="ml-auto text-xs px-3 py-0.5 rounded font-bold"
-            style={{ background: '#10b981', color: '#fff' }}>▶ Run</button>
+            style={{ background: '#10b981', color: '#fff' }}>Check source</button>
         </div>
         <textarea
           value={code}
@@ -192,13 +141,13 @@ export function CodeRunnerPractice({ plan, language, onComplete, initialDone }: 
       {graded === 'pass' && (
         <div className="rounded-xl p-3 text-sm font-bold text-center"
           style={{ background: '#10b98120', color: '#10b981', border: '1px solid #10b98140' }}>
-          ✅ Looks good!  Pick the next challenge above.
+          Source pattern matched. Not executed; no completion credit.
         </div>
       )}
       {graded === 'fail' && (
         <div className="rounded-xl p-3 text-sm font-bold text-center"
           style={{ background: '#ef444420', color: '#ef4444', border: '1px solid #ef444440' }}>
-          ❌ Not quite — edit the code to solve the prompt, then click Run.  (Untouched starters never count as solved.)
+          Source pattern not matched or unavailable. This is not a correctness verdict.
         </div>
       )}
 
