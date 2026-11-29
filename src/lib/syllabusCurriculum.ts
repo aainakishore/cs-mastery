@@ -38,7 +38,7 @@ export const REQUIREMENTS:readonly Requirement[]=[
  d('dp2','dp-greedy','2D DP','Grid paths, knapsack, subsequences',['dsa-java-dp-intro','dsa-java-dp-sequences'],[62,1143,72,416]),
  d('dp-advanced','dp-greedy','Advanced DP','Interval DP, tree DP, state compression',['dsa-java-dp-sequences'],[312,337],'later','Advanced DP depth not established.'),
  d('bits','advanced-dsa','Bit manipulation','XOR, masks, shifts, counting',[],[136,191,338],'later','No dedicated bit manipulation lesson.'),
- d('advanced-structures','advanced-dsa','Advanced structures','Segment and Fenwick trees',['data-structures-advanced'],[307],'later','Segment tree present; Fenwick coverage needs review.'),
+ d('advanced-structures','advanced-dsa','Advanced structures','Segment and Fenwick trees',['data-structures-advanced','dsa-java-trees'],[307],'later','Both structures have candidate lessons; implementation depth needs review.'),
  d('math-algorithms','advanced-dsa','Mathematical algorithms','GCD, sieve, modular arithmetic, combinatorics',[],[204,1979],'later','No dedicated mathematics algorithms lesson.'),
  d('string-algorithms','advanced-dsa','String algorithms','KMP, rolling hash, Rabin-Karp',['dsa-java-strings'],[28,187],'later','Advanced string coverage needs review.'),
  r('java-language','cs','java-jvm','Java language & object model','References, value passing, immutability, generics, exceptions, records, interfaces, inheritance, composition, polymorphism','9',['pointers-references','memory-stack-heap'],'Write a Java program comparing mutation through a shared reference with reassignment; add immutable records and generic collection tests.','No dedicated Java language course.'),
@@ -110,3 +110,22 @@ export const RESOURCES=[
  {name:'vLLM documentation',url:'https://docs.vllm.ai/',track:'ai'},
  {name:'OWASP GenAI',url:'https://genai.owasp.org/',track:'ai'},
 ] as const
+
+export const WEEKLY_SCHEDULE=[
+ ['Monday','45 min DSA + 45 min Java/CS'],
+ ['Tuesday','45 min DSA + 45 min system design'],
+ ['Wednesday','45 min DSA + 45 min databases/networking'],
+ ['Thursday','45 min DSA + 45 min AI engineering'],
+ ['Friday','45 min DSA + 45 min revision'],
+ ['Saturday','1 hour DSA + 2 hours project + 1 hour design'],
+ ['Sunday','1 hour revision + 2 hours project or mock interviews'],
+] as const
+// Targeted diagnostic tasks for unmapped DSA families; not auto-graded.
+export const GAP_DRILLS:Record<string,string>={
+ greedy:'Solve LC 55. Trace the farthest reachable index at each step and explain why a locally chosen invariant is sufficient. Test [3,2,1,0,4] and a single-element array.',
+ intervals:'Solve LC 56. Draw sorted intervals [1,3], [2,6], [8,10], [10,12]. Decide the merge boundary, then test nesting and touching endpoints.',
+ bits:'Solve LC 136. Trace four-bit representations for pairs and one unpaired value. Explain XOR cancellation and test zero and negative values.',
+ 'math-algorithms':'Implement Euclid GCD and a prime sieve. Compare time bounds; test zero, equal inputs and a small prime limit.',
+ backtracking:'Solve LC 78. Draw the include/exclude decision tree for [1,2,3]; explain how you restore state after exploring a branch.',
+ 'prefix-sums':'For [2,-1,4,3], construct a prefix array and answer range queries. Then implement a difference array for two range updates and check against direct updates.',
+}

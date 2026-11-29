@@ -2,7 +2,7 @@ import { useMemo,useState } from 'react'
 import { Link } from 'react-router-dom'
 import { topics, topicDuplicates } from '../content'
 import { TRACKS } from '../lib/masteryCurriculum'
-import { MACHINE_CODING,DESIGN_CASES,PAPERS,PORTFOLIO,PORTFOLIO_EVIDENCE,PHASES,RESOURCES } from '../lib/syllabusCurriculum'
+import { MACHINE_CODING,DESIGN_CASES,PAPERS,PORTFOLIO,PORTFOLIO_EVIDENCE,PHASES,RESOURCES,WEEKLY_SCHEDULE,GAP_DRILLS } from '../lib/syllabusCurriculum'
 import { syllabusCoverage } from '../lib/syllabusCoverage'
 import { MASTERY_KEY,normalizeMastery,readiness } from '../lib/mastery'
 import { get } from '../lib/storage'
@@ -44,7 +44,7 @@ export function Syllabus() {
       {r.gap&&<p>Gap: {r.gap}</p>}
       {r.candidates.map(c=><div key={c.topic.id} className="border-t pt-2" style={{borderColor:'var(--border)'}}><Link className="underline font-medium" to={'/topic/'+c.topic.id}>{c.topic.title}</Link><p style={muted}>{c.guideChars.toLocaleString()} guide characters · {c.questions} questions · {c.labs} declared JSON labs{c.thin?' · thin':''}{c.designOnly?' · design-only project':''}{c.sourceOnly?' · source inspection only':''}</p><Link className="underline" to={'/practice/'+c.topic.id}>Practice</Link></div>)}
       {!!r.missingIds.length&&<p>Unresolved lesson IDs: {r.missingIds.join(', ')}</p>}
-      {r.task&&<p><strong>Do:</strong> {r.task}</p>}
+      {(r.task||GAP_DRILLS[r.id])&&<p><strong>Do:</strong> {r.task||GAP_DRILLS[r.id]}</p>}
       {!!r.problems?.length&&<div><p className="font-semibold">Syllabus problem IDs</p><div className="flex flex-wrap gap-2 mt-2">{r.problems.map(id=><a key={id} className="underline" href={'https://leetcode.com/problemset/?search='+id} target="_blank" rel="noreferrer">LC {id}{localIds.has(id)?' (daily bank)':''}</a>)}</div><p style={muted}>Solve independently; these links open the external problem search. Only the eight daily-bank problems have local Java judging.</p></div>}
       <Link className="inline-block underline" to="/mastery">Record competency evidence</Link></div></details>)}</div>
     <h2 className="mt-8 text-xl font-bold">Practice banks</h2>
@@ -52,6 +52,7 @@ export function Syllabus() {
     <details className="mt-3 rounded-lg p-4" style={panel}><summary className="font-semibold cursor-pointer">Three portfolio projects</summary>{PORTFOLIO.map(p=><div className="mt-4 text-sm" key={p.title}><h3 className="font-semibold">{p.title}</h3><p style={muted}>{p.stack}</p><p>{p.task}</p></div>)}<p className="mt-4 text-sm">Required evidence: {PORTFOLIO_EVIDENCE.join(', ')}.</p></details>
     <h2 className="mt-8 text-xl font-bold">9–12 month sequence</h2>
     <div className="mt-3 space-y-2">{PHASES.map(p=><div key={p.time} className="rounded-lg p-3 text-sm" style={panel}><p style={muted}>{p.time}</p><p className="font-semibold">{p.title}</p><p>{p.goal}</p></div>)}</div>
+    <details className="mt-4 rounded-lg p-4" style={panel}><summary className="font-semibold cursor-pointer">Weekly study schedule · 14.5 hours</summary><div className="mt-3 space-y-2 text-sm">{WEEKLY_SCHEDULE.map(([day,plan])=><p key={day}><strong>{day}:</strong> {plan}</p>)}</div><p className="mt-2 text-xs" style={muted}>A daily Java attempt remains the minimum on busy days.</p></details>
     <details className="mt-4 rounded-lg p-4" style={panel}><summary className="font-semibold cursor-pointer">Selected syllabus resources</summary><div className="mt-3 space-y-2 text-sm">{RESOURCES.filter(r=>track==='all'||r.track===track).map(r=><p key={r.url}><a href={r.url} target="_blank" rel="noreferrer" className="underline">{r.name}</a></p>)}</div></details>
     <details className="mt-4 rounded-lg p-4" style={panel}><summary className="font-semibold cursor-pointer">Unmapped library lessons ({report.unmappedTopics.length})</summary><div className="mt-3 flex flex-wrap gap-3 text-sm">{report.unmappedTopics.map(t=><Link key={t.id} to={'/topic/'+t.id} className="underline">{t.title}</Link>)}</div></details>
   </main>
