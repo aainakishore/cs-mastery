@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { Link, useParams, useNavigate } from 'react-router-dom'
 import { BookOpen, Brain, Layers, Terminal } from 'lucide-react'
 import { getTopicById } from '../content'
+import { labsForTopic } from '../lib/visualLabs'
 import { useProgress } from '../state/ProgressContext'
 import { useHearts } from '../state/HeartsContext'
 import { GuideView } from '../components/GuideView'
@@ -20,6 +21,10 @@ export function Topic() {
 
   const topic = id ? getTopicById(id) : undefined
 
+  useEffect(() => {
+    if (topic) recordEngagementEvent({ type: 'topicVisited', topicId: topic.id })
+  }, [topic])
+
   if (!topic) {
     return <Layout title="Not found" back="/"><div className="p-8 text-center text-slate-400">Topic not found.</div></Layout>
   }
@@ -32,9 +37,6 @@ export function Topic() {
   const readingTimeMatch = topic.guide.match(/~(\d+)\s*min/)
   const readingTime = readingTimeMatch ? parseInt(readingTimeMatch[1]) : null
 
-  useEffect(() => {
-    recordEngagementEvent({ type: 'topicVisited', topicId: topic.id })
-  }, [topic.id])
 
   return (
     <Layout title={topic.title} back="/">
@@ -51,6 +53,7 @@ export function Topic() {
           )}
         </div>
         <p className="text-slate-400 text-sm">{topic.summary}</p>
+        {labsForTopic(topic.id).map(l=><Link key={l.id} to={'/visual-labs/'+l.id} className="block rounded-lg border border-slate-500 p-3 text-sm underline">Predict the next state: {l.title}</Link>)}
         <TopicSnapshot topic={topic} />
         {hasGuide ? (
           <GuideView markdown={topic.guide} />
