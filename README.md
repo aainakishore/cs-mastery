@@ -2,7 +2,7 @@
 
 ## Visual learning labs
 
-Open **Visual labs** from Today, Syllabus or relevant topic/practice pages. Eleven deterministic labs with two scenarios each cover hashing, binary search, linked lists, sliding windows, recursion, collisions, references, transactions, TCP, replication and KV-cache memory. Lock predictions before revealing the next state; saved answers resume on the same device. These are comprehension exercises, not mastery credits. See [visual lab architecture and limitations](VISUAL_LABS.md).
+Open **Visual labs** from Today, Syllabus or relevant topic/practice pages. Thirteen deterministic labs with two scenarios each cover hashing, binary search, linked lists, sliding windows, recursion, collisions, bracket stacks, breadth-first traversal, references, transactions, TCP, replication and KV-cache memory. Lock predictions before revealing the next state; saved answers resume on the same device. These are comprehension exercises, not mastery credits. See [visual lab architecture and limitations](VISUAL_LABS.md).
 
 ## Syllabus and curriculum audit
 

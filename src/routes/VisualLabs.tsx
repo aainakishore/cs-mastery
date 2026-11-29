@@ -20,8 +20,8 @@ function Diagram({state}:{state:Frame}){
       <div className="flex flex-wrap gap-1.5 items-center">
         {l.cells.map((c,j)=><div key={j} className="flex items-center gap-1.5">
           {l.arrows&&j>0&&<span aria-hidden="true">→</span>}
-          <div className="min-w-12 min-h-12 rounded-md border px-2 py-1 text-center" style={{background:'var(--bg-card2)',borderColor:tones[c.tone??'normal'],opacity:c.tone==='muted'?.65:1,borderWidth:c.tone==='active'?2:1}}>
-            <span className="block text-[10px]" style={muted}>{c.label}</span>
+          <div className="min-w-12 min-h-12 rounded-md border px-2 py-1 text-center" style={{background:'var(--bg-card2)',borderColor:tones[c.tone??'normal'],opacity:c.tone==='muted' ? 0.75 : 1,borderWidth:c.tone==='active'?2:1}}>
+            <span className="block text-xs" style={muted}>{c.label}</span>
             <span className="block break-all font-mono font-bold text-sm">{c.value}</span>
           </div>
         </div>)}

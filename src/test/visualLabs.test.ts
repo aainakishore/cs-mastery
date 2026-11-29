@@ -1,11 +1,11 @@
 import {describe,it,expect} from 'vitest'
-import {LABS,binarySearch,duplicateTrace,reverseTrace,factorialTrace,collisionTrace,windowTrace,kvBytes,readAnswers,submitPrediction,predictionScore,labsForTopic} from '../lib/visualLabs'
+import {LABS,binarySearch,duplicateTrace,reverseTrace,factorialTrace,collisionTrace,windowTrace,bracketTrace,bfsTrace,kvBytes,readAnswers,submitPrediction,predictionScore,labsForTopic} from '../lib/visualLabs'
 import {topics} from '../content'
 const answers=(s:ReturnType<typeof binarySearch>)=>s.steps.map(t=>t.options[t.correct])
 describe('visual learning traces',()=>{
- it('has 11 labs, two scenarios each and valid prediction options',()=>{
-  expect(LABS.length).toBe(11)
-  expect(new Set(LABS.map(l=>l.id)).size).toBe(11)
+ it('has 13 labs, two scenarios each and valid prediction options',()=>{
+  expect(LABS.length).toBe(13)
+  expect(new Set(LABS.map(l=>l.id)).size).toBe(13)
   for(const l of LABS){
    expect(l.scenarios.length).toBe(2)
    expect(new Set(l.scenarios.map(s=>s.id)).size).toBe(2)
@@ -42,6 +42,13 @@ describe('visual learning traces',()=>{
  })
  it('window handles all-negative values',()=>{
   expect(answers(windowTrace([-4,-2,-7,-1],2,'x'))).toEqual(['-9','-8','-6'])
+ })
+ it('checks last-in-first-out matching and FIFO traversal',()=>{
+  expect(answers(bracketTrace('([)]','x')).at(-1)).toBe('Return false')
+  expect(answers(bracketTrace('(()','x')).at(-1)).toBe('false')
+  const s=bfsTrace({A:['B','C'],B:['C'],C:['A']},'A','x')
+  expect(answers(s)).toEqual(['A','B','C','Stop'])
+  expect(s.steps.at(-1)?.next.lanes[3].cells.map(c=>c.value)).toEqual(['A','B','C'])
  })
  it('compares system scenarios and calculates KV bytes',()=>{
   const tx=LABS.find(l=>l.id==='transactions')!

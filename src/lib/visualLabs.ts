@@ -43,6 +43,7 @@ export function duplicateTrace(values:number[],id:string):Scenario {
     return frame(hit?'Duplicate found':i===values.length?'Input exhausted':'Inspect next identity',[lane('Incoming array',values.map((v,j)=>cell(String(j),v,j===i?(hit?'success':'active'):j<i?'muted':'normal'))),lane('Seen set',[...seen].map(v=>cell('key',v,'success')))],'Set order is illustrative; a HashSet has no iteration-order guarantee.')
   }
   const initial=state(0)
+  if(!values.length)steps.push(step('No inputs. Is there a duplicate?','false',['true'],'An empty input contains no repeated key.',state(0),0))
   for(let i=0;i<values.length;i++){
     const n=values[i],hit=seen.has(n)
     if(!hit)seen.add(n)
@@ -67,7 +68,7 @@ export function reverseTrace(values:number[],id:string):Scenario {
     links[cur]=prev;prev=cur;cur=next
     steps.push(step('Save next, then redirect '+name(n)+'.next to which node?',name(oldPrev),[name(next),name(n),oldPrev<0?'N0':'null'],'Save original next before overwriting the link. Then advance prev to curr and curr to saved next.',state('One link reversed'),steps.length))
   }
-  steps.push(step('Which pointer is the new head?',name(prev),['curr (null)','original head N0','the old next pointer'],'The previous pointer is the head of the reversed chain.',state('Return prev'),steps.length))
+  steps.push(step('Which node identity is the new head?',name(prev),['N0','N1','null'],'The previous pointer is the head of the reversed chain.',state('Return prev'),steps.length))
   return {id,title:values.join(' → ')||'Empty list',intro:'Nodes have distinct identities even when their values repeat. Predict the redirected link.',initial,steps,transfer:'Implement LC 206. Test null, one node and repeated values.'}
 }
 export function factorialTrace(n:number,id:string):Scenario {
@@ -88,7 +89,7 @@ export function factorialTrace(n:number,id:string):Scenario {
   return {id,title:'factorial('+n+')',intro:'Trace f(n)=n×f(n−1), with f(0)=1. The top frame is active.',initial,steps,transfer:'Write an iterative factorial and compare stack usage. Then trace Fibonacci, where each frame can make two calls.'}
 }
 export function collisionTrace(keys:number[],size:number,id:string):Scenario {
-  if(!Number.isInteger(size)||size<2||keys.length>size)throw new Error('Choose a table with enough slots')
+  if(!Number.isInteger(size)||size<2||keys.length>size||new Set(keys).size!==keys.length)throw new Error('Choose a table with enough slots')
   const slots:(number|null)[]=Array(size).fill(null),steps:Transition[]=[]
   const view=(title:string,key:number|null,index:number)=>frame(title,[lane('Hash table',slots.map((v,i)=>cell('slot '+i,v??'empty',i===index?'active':v===null?'muted':'normal'))),lane('Insertion',[cell('key',key??'done'),cell('probe index',index<0?'—':index)])],'Toy table: h(k)=floorMod(k, '+size+'); linear probing; unique keys, no deletion or resizing.')
   const initial=view('Begin insertions',keys[0]??null,-1)
@@ -165,6 +166,45 @@ function kv(id:string,headCount:number):Scenario {
     step('Decode one more token. How much additional memory is needed?',String(bytes(1))+' B',[String(bytes(4))+' B','0 B'],'One more token adds one K and V per layer and KV head.',view('Decode another token',4),1)
   ],transfer:'Calculate cache memory for a realistic model at 4,096 tokens. Compare multi-head and grouped-query attention.'}
 }
+export function bracketTrace(text:string,id:string):Scenario {
+  const stack:string[]=[],steps:Transition[]=[]
+  const pairs:Record<string,string>={')':'(',']':'[','}':'{'}
+  const view=(i:number,title:string)=>frame(title,[lane('Input',Array.from(text,(v,j)=>cell(String(j),v,j===i?'active':j<i?'muted':'normal'))),lane('Stack: bottom → top',stack.map((v,j)=>cell(String(j),v,j===stack.length-1?'active':'normal')),true)])
+  const initial=view(0,'Begin scanning')
+  let invalid=false
+  for(const [i,c] of Array.from(text).entries()){
+    if('([{'.includes(c)){
+      stack.push(c)
+      steps.push(step('Read '+c+'. What happens to the stack?','Push '+c,['Pop the top','Return false'],'An opening bracket must wait for its matching close.',view(i+1,'Push opening bracket'),steps.length))
+    }else{
+      const top=stack.at(-1)
+      if(top!==pairs[c]||top===undefined){
+        invalid=true
+        steps.push(step('Read '+c+'. Top is '+(top??'empty')+'. What next?','Return false',['Pop and continue','Push '+c],'A close must match the most recent unmatched opening bracket.',view(i,'Mismatch'),steps.length));break
+      }
+      stack.pop()
+      steps.push(step('Read '+c+'. What next?','Pop '+top,['Push '+c,'Return false'],'The closing bracket matches the top of the stack.',view(i+1,'Matched pair'),steps.length))
+    }
+  }
+  if(!invalid)steps.push(step('Input exhausted. Is it valid?',stack.length?'false':'true',[stack.length?'true':'false','Depends on string length'],'The stack must be empty at the end.',view(text.length,'Return result'),steps.length))
+  return {id,title:text||'Empty input',intro:'Use last-in, first-out matching, not just counts of brackets.',initial,steps,transfer:'Implement LC 20 with ArrayDeque. Test a leading close, crossed pairs and a trailing unmatched opening.'}
+}
+export function bfsTrace(graph:Record<string,string[]>,start:string,id:string):Scenario {
+  const queue=[start],seen=new Set([start]),visited:string[]=[],steps:Transition[]=[]
+  const view=(title:string)=>frame(title,[lane('Graph adjacency',Object.entries(graph).map(([n,edges])=>cell(n,edges.join(', ')||'none',visited.includes(n)?'success':'normal'))),lane('FIFO queue: front → rear',queue.map((n,i)=>cell(String(i),n,i===0?'active':'normal')),true),lane('Discovered',[...seen].map(n=>cell('node',n))),lane('Visited order',visited.map((n,i)=>cell(String(i),n,'success')),true)],'Mark nodes discovered when enqueued, not when dequeued. Adjacency order is fixed.')
+  const initial=view('Enqueue '+start)
+  while(queue.length){
+    const n=queue.shift()!
+    visited.push(n)
+    for(const neighbor of graph[n]??[]){
+      if(!seen.has(neighbor)){seen.add(neighbor);queue.push(neighbor)}
+    }
+    steps.push(step('Which node will be visited next (removed from queue)?',n,[...Object.keys(graph).filter(v=>v!==n),'No node'],n+' is at the front. Enqueue undiscovered neighbors in adjacency order.',view('Visit '+n),steps.length))
+  }
+  steps.push(step('Queue empty. What should BFS do?','Stop',['Re-enqueue visited nodes','Restart from the first node'],'All nodes reachable from the start have been processed.',view('Traversal finished'),steps.length))
+  return {id,title:'Start '+start,intro:'Predict FIFO traversal in a graph with cycles or converging paths.',initial,steps,transfer:'Implement BFS in Java and return shortest unweighted distances; handle disconnected components.'}
+}
+
 export const LABS:Lab[]=[
  {id:'duplicate',title:'Hash set membership',track:'DSA',topics:['dsa-java-hashing','dsa-java-arrays'],scenarios:[duplicateTrace([4,2,7,1,7],'repeat'),duplicateTrace([-2,0,9],'unique')]},
  {id:'binary-search',title:'Binary search boundaries',track:'DSA',topics:['dsa-java-searching'],scenarios:[binarySearch([1,3,5,7,9,11,13],11,'found'),binarySearch([2,4,8,12,16],7,'absent')]},
@@ -172,6 +212,8 @@ export const LABS:Lab[]=[
  {id:'window',title:'Sliding window state',track:'DSA',topics:['dsa-java-sliding-window','dsa-java-arrays'],scenarios:[windowTrace([2,1,5,1,3,2],3,'positive'),windowTrace([-4,-2,-7,-1],2,'negative')]},
  {id:'recursion',title:'Recursion stack and returns',track:'DSA',topics:['dsa-java-recursion','recursion-mental-model'],scenarios:[factorialTrace(3,'three'),factorialTrace(0,'base')]},
  {id:'collisions',title:'Hash collisions and probing',track:'DSA',topics:['dsa-java-hashing'],scenarios:[collisionTrace([2,7,12],5,'cluster'),collisionTrace([4,9,14],5,'wrap')]},
+ {id:'brackets',title:'Stack and bracket matching',track:'DSA',topics:['dsa-java-stacks'],scenarios:[bracketTrace('([{}])','nested'),bracketTrace('([)]','crossed')]},
+ {id:'bfs',title:'Breadth-first graph traversal',track:'DSA',topics:['dsa-java-graphs-basics','dsa-java-queues','dsa-java-binary-trees'],scenarios:[bfsTrace({A:['B','C'],B:['D'],C:['D'],D:[]},'A','diamond'),bfsTrace({A:['B'],B:['C'],C:['A'],D:[]},'B','cycle')]},
  {id:'memory',title:'Java references and heap',track:'CS',topics:['memory-stack-heap','pointers-references'],scenarios:[memory('alias',true),memory('rebind',false)]},
  {id:'transactions',title:'Database transaction race',track:'CS',topics:['relational-databases','relational-databases-sql','database-internals'],scenarios:[transaction('lost',false),transaction('atomic',true)]},
  {id:'tcp',title:'TCP handshake and retry',track:'Systems',topics:['rpc','firewalls','aws-vpc-networking'],scenarios:[tcp('normal',false),tcp('loss',true)]},
@@ -179,7 +221,7 @@ export const LABS:Lab[]=[
  {id:'kv-cache',title:'LLM KV-cache memory',track:'AI',topics:['inference-optimization','transformers','llm-ops'],scenarios:[kv('two',2),kv('four',4)]},
 ]
 export function labsForTopic(id:string){return LABS.filter(l=>l.topics.includes(id))}
-export function labForProblem(id:number){return ({217:'duplicate',1:'duplicate',242:'duplicate',125:'window',283:'window',704:'binary-search',20:'recursion',206:'reverse-list'} as Record<number,string>)[id]}
+export function labForProblem(id:number){return ({217:'duplicate',704:'binary-search',20:'brackets',206:'reverse-list'} as Partial<Record<number,string>>)[id]}
 // Related concepts are suggestions, not solution-equivalent assessments.
 export const VISUAL_KEY='visualLabProgressV1'
 export type VisualProgress=Record<string,number[]>
