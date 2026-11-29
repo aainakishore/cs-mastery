@@ -1,5 +1,9 @@
 # CS Mastery
 
+## Run real Java tests on Mac
+
+Start Docker Desktop, run `docker pull eclipse-temurin:21-jdk` and `python3 judge/server.py` from the repository root. In Today, insert a method stub and run Java tests. See [judge setup, local frontend fallback and security limits](judge/README.md). iPhone continues to use external LeetCode execution.
+
 ## Start here: daily engineering practice
 
 Open the [Today page](https://aainakishore.github.io/cs-mastery/) and start one Java problem. Your draft is stored on this browser/device. Attempt independently for 25 minutes, reveal hints only if needed, run your code on LeetCode, and record an honest outcome. A five-minute partial attempt is allowed. The previous home screen is now under **Library**; existing progress is preserved. Self-reported outcomes are not verified mastery. On iPhone use Safari → Share → Add to Home Screen if desired; scheduled background reminders are not implemented. See [P0 audit and validation](DAILY_ENGINEERING_AUDIT.md).
