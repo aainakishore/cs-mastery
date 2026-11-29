@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { get, set } from '../lib/storage'
 import { PROBLEMS, EMPTY, FOCUS_MS, localDay, selectProblem, completedToday, startAttempt, revealHint, finishAttempt } from '../lib/dailyEngineering'
+import { JavaJudge } from '../components/JavaJudge'
+import type { JudgeResult } from '../lib/javaJudge'
 import type { Outcome, PracticeState } from '../lib/dailyEngineering'
 
 const KEY = 'dailyEngineeringV1'
@@ -22,6 +24,7 @@ export function Today() {
   const [error, setError] = useState('')
   const [outcome, setOutcome] = useState<Outcome>('partial')
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [evaluation, setEvaluation] = useState<{ source: string; result: JudgeResult } | null>(null)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
@@ -39,6 +42,7 @@ export function Today() {
   }
   const draft = state.draft
   const problem = PROBLEMS.find(p => p.id === draft?.problemId) ?? selectProblem(state.attempts)
+  const result = evaluation && draft && evaluation.source === draft.code && evaluation.result.problemId === draft.problemId ? evaluation.result : null
   const done = completedToday(state, new Date(now))
   const todayAttempt = state.attempts.find(a => a.day === localDay(new Date(now)))
   const remaining = draft ? Math.max(0, Math.ceil((FOCUS_MS - (now - draft.startedAt)) / 1000)) : 1500
@@ -63,7 +67,7 @@ export function Today() {
       {done ? (
         <section className="rounded-xl p-5" style={panel}>
           <h2 className="text-xl font-semibold">{PROBLEMS.find(p => p.id === todayAttempt?.problemId)?.title}</h2>
-          <p className="mt-2">Recorded outcome: {todayAttempt?.outcome}. Self-reported, not verified.</p>
+          <p className="mt-2">Recorded outcome: {todayAttempt?.outcome}. Independence is self-reported. {todayAttempt?.testEvidence ? `Local tests: ${todayAttempt.testEvidence.passed}/${todayAttempt.testEvidence.total} passed.` : 'No local test evidence.'}</p>
           <p className="mt-3 text-sm" style={muted}>Tomorrow, reconstruct the approach without notes. You can stop for today or revisit a concept.</p>
           <Link to="/review" className="mt-4 inline-block underline">Open existing review queue</Link>
         </section>
@@ -90,17 +94,18 @@ export function Today() {
               <p className="text-xs" style={muted}>Draft saves on this device. Timer uses wall-clock time, including time away.</p>
               <button className={secondary + ' disabled:opacity-50'} disabled={remaining > 0 || draft.hints >= problem.hints.length} onClick={() => save(revealHint(state))}>Reveal next hint ({draft.hints}/{problem.hints.length})</button>
               {problem.hints.slice(0, draft.hints).map((hint, i) => <p key={hint} className="text-sm">Hint {i + 1}: {hint}</p>)}
+              <JavaJudge key={draft.startedAt} problemId={problem.id} source={draft.code} onStarter={code => save({ ...state, draft: { ...draft, code } })} onResult={(result, source) => setEvaluation({ result, source })} result={result} />
               <a className="block text-sm underline" href={'https://leetcode.com/problems/' + problem.slug + '/'} target="_blank" rel="noreferrer">Open LeetCode to execute and submit Java</a>
               <fieldset className="space-y-2">
                 <legend className="mb-2 text-sm font-semibold">Record an honest outcome</legend>
-                {([{ id: 'partial', label: 'Partial / stuck' }, { id: 'assisted', label: 'Solved with help (including AI)' }, { id: 'independent', label: 'Solved without help and tested externally' }] as const).map(option => (
+                {([{ id: 'partial', label: 'Partial / stuck' }, { id: 'assisted', label: 'Solved with help (including AI)' }, { id: 'independent', label: 'Solved without help and tested (locally or externally)' }] as const).map(option => (
                   <label key={option.id} className="flex items-start gap-2 text-sm">
                     <input type="radio" name="outcome" value={option.id} disabled={option.id === 'independent' && draft.hints > 0} checked={(draft.hints > 0 && outcome === 'independent' ? 'assisted' : outcome) === option.id} onChange={() => setOutcome(option.id)} />
                     {option.label}
                   </label>
                 ))}
               </fieldset>
-              <button className={primary} disabled={!draft.code.trim()} onClick={() => save(finishAttempt(state, outcome))}>Save attempt and finish today</button>
+              <button className={primary} disabled={!draft.code.trim()} onClick={() => save(finishAttempt(state, outcome, Date.now(), result ?? undefined))}>Save attempt and finish today</button>
             </>
           )}
         </section>
@@ -110,7 +115,7 @@ export function Today() {
           <p className="text-sm">{state.attempts.length} attempts · {independent} self-reported independent</p>
           <button className="text-sm underline" onClick={() => setHistoryOpen(!historyOpen)} aria-expanded={historyOpen}>{historyOpen ? 'Hide history' : 'Attempt history'}</button>
         </div>
-        {historyOpen && <div className="mt-3 space-y-3">{[...state.attempts].reverse().map(a => <details className="rounded-lg p-3" style={panel} key={a.startedAt}><summary className="cursor-pointer text-sm">{a.day} · LC {a.problemId} · {a.outcome}</summary><pre className="mt-2 whitespace-pre-wrap break-words text-sm">{a.code}</pre></details>)}</div>}
+        {historyOpen && <div className="mt-3 space-y-3">{[...state.attempts].reverse().map(a => <details className="rounded-lg p-3" style={panel} key={a.startedAt}><summary className="cursor-pointer text-sm">{a.day} · LC {a.problemId} · {a.outcome}{a.testEvidence ? ` · ${a.testEvidence.passed}/${a.testEvidence.total} tests` : ''}</summary><pre className="mt-2 whitespace-pre-wrap break-words text-sm">{a.code}</pre></details>)}</div>}
       </section>
     </main>
   )

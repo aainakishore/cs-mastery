@@ -1,4 +1,5 @@
 // A deliberately small, independent practice loop. No XP or mastery claims.
+import type { JudgeResult } from './javaJudge'
 export const PROBLEMS = [
   { id: 217, slug: 'contains-duplicate', title: 'Contains Duplicate', pattern: 'Hashing', prompt: 'An identity enters a checkpoint. Return true if any integer appears twice; otherwise false.', example: '[4, 2, 7, 1, 7] → true', constraint: 'One pass, expected O(n) time and O(n) space.', hints: ['What information from earlier arrivals matters?', 'You only need membership, not positions.', 'Which Java collection supports expected constant-time membership?'] },
   { id: 1, slug: 'two-sum', title: 'Two Sum', pattern: 'Hashing', prompt: 'Return two distinct indices whose values add to the target. Assume exactly one solution.', example: '[2, 7, 11, 15], target 9 → [0, 1]', constraint: 'Try expected O(n) time.', hints: ['For a value x, what partner is missing?', 'What information can you keep from previous indices?', 'Look for the complement before storing the current index.'] },
@@ -19,6 +20,7 @@ export interface Attempt {
   hints: number
   startedAt: number
   finishedAt: number
+  testEvidence?: JudgeResult
 }
 export interface Draft {
   problemId: number
@@ -55,11 +57,12 @@ export function revealHint(state: PracticeState, now = Date.now()): PracticeStat
   if (!d || now - d.startedAt < FOCUS_MS || d.hints >= 3) return state
   return { ...state, draft: { ...d, hints: d.hints + 1 } }
 }
-export function finishAttempt(state: PracticeState, outcome: Outcome, now = Date.now()): PracticeState {
+export function finishAttempt(state: PracticeState, outcome: Outcome, now = Date.now(), testEvidence?: JudgeResult): PracticeState {
   const d = state.draft
   if (!d || !d.code.trim() || completedToday(state, new Date(now))) return state
   return { draft: null, attempts: [...state.attempts, {
     ...d, day: localDay(new Date(now)), finishedAt: now,
+    ...(testEvidence?.problemId === d.problemId ? { testEvidence } : {}),
     outcome: outcome === 'independent' && d.hints > 0 ? 'assisted' : outcome,
   }] }
 }
