@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { get,set } from '../lib/storage'
+import { syncRevision } from '../lib/revisionStore'
 import { LABS,VISUAL_KEY,scenarioKey,readAnswers,submitPrediction,predictionScore } from '../lib/visualLabs'
 import type { Lab,Scenario,Frame,VisualProgress,Tone } from '../lib/visualLabs'
 const panel={background:'var(--bg-card)',border:'1px solid var(--border)'}
@@ -46,7 +47,11 @@ function ScenarioPlayer({lab,scenario}:{lab:Lab;scenario:Scenario}){
   const answered=index<answers.length
   const correct=answered&&answers[index]===transition?.correct
   function save(next:number[]){
-    try{set(VISUAL_KEY,{...load(),[key]:next});setError('')}
+    try{
+      if(next.length===0)syncRevision() // Preserve observed mistakes before reset.
+      set(VISUAL_KEY,{...load(),[key]:next});setError('')
+      try{syncRevision()}catch{setError('Prediction saved, but recall sync failed. Reopen Recall to retry.')}
+    }
     catch{setError('Predictions could not be saved. They are visible until you leave this lab.')}
     setAnswers(next)
   }
@@ -75,7 +80,7 @@ function ScenarioPlayer({lab,scenario}:{lab:Lab;scenario:Scenario}){
       <button className={outline} onClick={()=>setReset(!reset)} aria-expanded={reset}>Restart</button>
     </div>
     {reset&&<div className="rounded-lg border border-slate-500 p-3 text-sm"><p>Clear saved predictions for this scenario and try it again?</p><div className="mt-2 flex gap-2"><button className={outline} onClick={()=>{save([]);move(0);setReset(false)}}>Clear and restart</button><button className={outline} onClick={()=>setReset(false)}>Cancel</button></div></div>}
-    <p className="text-xs" style={muted}>Predictions are saved on this device. No XP or syllabus credits are awarded. Try the second scenario after this one.</p>
+    <p className="text-xs" style={muted}>Predictions are saved on this device. No XP or syllabus credits are awarded. Try the second scenario after this one. Saved predictions feed tomorrow’s recall queue.</p>
   </div>
 }
 function LabPlayer({lab}:{lab:Lab}){

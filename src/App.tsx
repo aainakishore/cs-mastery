@@ -16,6 +16,7 @@ import { Quiz } from './routes/Quiz'
 import { Result } from './routes/Result'
 import { Project } from './routes/Project'
 import { Review } from './routes/Review'
+import { AdaptiveReview } from './routes/AdaptiveReview'
 import { Flashcards } from './routes/Flashcards'
 import { Settings } from './routes/Settings'
 import { MindMapRoute } from './routes/MindMapRoute'
@@ -223,7 +224,8 @@ function AppShell() {
         <Route path="/quiz/:id" element={<Quiz />} />
         <Route path="/result/:id" element={<Result />} />
         <Route path="/project/:id" element={<Project />} />
-        <Route path="/review" element={<Review />} />
+        <Route path="/review" element={<AdaptiveReview />} />
+        <Route path="/legacy-review" element={<Review />} />
         <Route path="/mistakes" element={<MistakeNotebook />} />
         <Route path="/weakness-drill" element={<WeaknessDrill />} />
         <Route path="/flashcards/:id" element={<Flashcards />} />

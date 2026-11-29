@@ -1,5 +1,9 @@
 # CS Mastery
 
+## Adaptive recall
+
+Open **Recall** from Today. Saved daily coding attempts and visual predictions seed spaced recall cards. Answer short variations before revealing solutions; correct unassisted answers advance 1/3/7/14/30-day intervals, errors or reported help reset to one day. At most three scheduled recalls per local calendar day; older due cards remain queued. Topic quizzes, flashcards and quiz mistakes remain accessible. See [adaptive revision design and limitations](ADAPTIVE_REVISION.md).
+
 ## Visual learning labs
 
 Open **Visual labs** from Today, Syllabus or relevant topic/practice pages. Thirteen deterministic labs with two scenarios each cover hashing, binary search, linked lists, sliding windows, recursion, collisions, bracket stacks, breadth-first traversal, references, transactions, TCP, replication and KV-cache memory. Lock predictions before revealing the next state; saved answers resume on the same device. These are comprehension exercises, not mastery credits. See [visual lab architecture and limitations](VISUAL_LABS.md).

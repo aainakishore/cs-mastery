@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { get, set } from '../lib/storage'
 import { PROBLEMS, EMPTY, FOCUS_MS, localDay, selectProblem, completedToday, startAttempt, revealHint, finishAttempt } from '../lib/dailyEngineering'
+import { revisionSnapshot,syncRevision } from '../lib/revisionStore'
+import { retentionSummary,DAILY_LIMIT } from '../lib/adaptiveRevision'
 import { JavaJudge } from '../components/JavaJudge'
 import { labForProblem } from '../lib/visualLabs'
 import type { JudgeResult } from '../lib/javaJudge'
@@ -25,6 +27,9 @@ export function Today() {
   const [error, setError] = useState('')
   const [outcome, setOutcome] = useState<Outcome>('partial')
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [revision,setRevision]=useState(()=>revisionSnapshot())
+  const day=localDay(new Date(now))
+  useEffect(()=>{try{setRevision(syncRevision(day))}catch{setRevision(revisionSnapshot(day))}},[day,state.attempts])
   const [evaluation, setEvaluation] = useState<{ source: string; result: JudgeResult } | null>(null)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -49,6 +54,7 @@ export function Today() {
   const remaining = draft ? Math.max(0, Math.ceil((FOCUS_MS - (now - draft.startedAt)) / 1000)) : 1500
   const timer = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0')
   const independent = state.attempts.filter(a => a.outcome === 'independent').length
+  const recall=retentionSummary(revision,day)
   return (
     <main className="mx-auto min-h-screen max-w-2xl px-4 pb-12 pt-6 sm:px-8" style={{ color: 'var(--text-primary)' }}>
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -58,7 +64,7 @@ export function Today() {
           <Link to="/syllabus" className="underline">Syllabus</Link>
           <Link to="/visual-labs" className="underline">Visual labs</Link>
           <Link to="/library" className="underline">Library</Link>
-          <Link to="/review" className="underline">Review</Link>
+          <Link to="/review" className="underline">Recall ({recall.due} due)</Link>
           <Link to="/settings" className="underline">Settings</Link>
         </nav>
       </header>
@@ -72,8 +78,8 @@ export function Today() {
         <section className="rounded-xl p-5" style={panel}>
           <h2 className="text-xl font-semibold">{PROBLEMS.find(p => p.id === todayAttempt?.problemId)?.title}</h2>
           <p className="mt-2">Recorded outcome: {todayAttempt?.outcome}. Independence is self-reported. {todayAttempt?.testEvidence ? `Local tests: ${todayAttempt.testEvidence.passed}/${todayAttempt.testEvidence.total} passed.` : 'No local test evidence.'}</p>
-          <p className="mt-3 text-sm" style={muted}>Tomorrow, reconstruct the approach without notes. You can stop for today or revisit a concept.</p>
-          <div className="mt-4 flex flex-wrap gap-4"><Link to="/review" className="underline">Review queue</Link><Link to="/mastery" className="underline">Review mastery evidence</Link>{todayAttempt&&labForProblem(todayAttempt.problemId)&&<Link to={'/visual-labs/'+labForProblem(todayAttempt.problemId)} className="underline">Related visual trace</Link>}</div>
+          <p className="mt-3 text-sm" style={muted}>A recall card is scheduled for tomorrow. You can stop or complete up to three due recalls.</p>
+          <div className="mt-4 flex flex-wrap gap-4"><Link to="/review" className="underline">Recall queue ({recall.due} due)</Link><Link to="/mastery" className="underline">Review mastery evidence</Link>{todayAttempt&&labForProblem(todayAttempt.problemId)&&<Link to={'/visual-labs/'+labForProblem(todayAttempt.problemId)} className="underline">Related visual trace</Link>}</div>
         </section>
       ) : (
         <section className="space-y-4 rounded-xl p-5" style={panel}>
@@ -114,6 +120,7 @@ export function Today() {
           )}
         </section>
       )}
+      <section className="mt-4 rounded-xl p-4 text-sm" style={panel}><p className="font-semibold">Spaced recall · {recall.completed}/{DAILY_LIMIT} today</p><p className="mt-1" style={muted}>{recall.due} due · {recall.tracked} tracked concepts. Finish the coding attempt first; review takes only a few minutes.</p><Link to="/review" className="mt-2 inline-block underline">Open recall lab</Link></section>
       <section className="mt-6 border-t border-slate-500 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm">{state.attempts.length} attempts · {independent} self-reported independent</p>
