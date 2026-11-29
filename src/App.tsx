@@ -17,6 +17,8 @@ import { Result } from './routes/Result'
 import { Project } from './routes/Project'
 import { Review } from './routes/Review'
 import { AdaptiveReview } from './routes/AdaptiveReview'
+import { Engineering } from './routes/Engineering'
+import { Interview } from './routes/Interview'
 import { Flashcards } from './routes/Flashcards'
 import { Settings } from './routes/Settings'
 import { MindMapRoute } from './routes/MindMapRoute'
@@ -214,6 +216,9 @@ function AppShell() {
         <Route path="/" element={<Today />} />
         <Route path="/visual-labs" element={<VisualLabs />} />
         <Route path="/visual-labs/:id" element={<VisualLabs />} />
+        <Route path="/interview" element={<Interview />} />
+        <Route path="/engineering" element={<Engineering />} />
+        <Route path="/engineering/:id" element={<Engineering />} />
         <Route path="/syllabus" element={<Syllabus />} />
         <Route path="/mastery" element={<Mastery />} />
         <Route path="/library" element={<Home />} />

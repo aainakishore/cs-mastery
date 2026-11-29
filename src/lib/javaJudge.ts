@@ -1,3 +1,5 @@
+import { INTERVIEW_STARTERS } from './interviewBank'
+import { ENGINEERING_STARTERS } from './engineeringBank'
 export type CaseStatus = 'passed' | 'wrong_answer' | 'compile_error' | 'runtime_error' | 'timeout' | 'output_limit' | 'runner_error'
 export interface JudgeCase {
   label: string
@@ -14,6 +16,8 @@ export interface JudgeResult {
   cases: JudgeCase[]
 }
 export const JAVA_STARTERS: Record<number, string> = {
+  ...ENGINEERING_STARTERS,
+  ...INTERVIEW_STARTERS,
   217: 'import java.util.*;\nclass Solution {\n    public boolean containsDuplicate(int[] nums) {\n        // TODO\n        return false;\n    }\n}',
   1: 'import java.util.*;\nclass Solution {\n    public int[] twoSum(int[] nums, int target) {\n        // TODO\n        return new int[0];\n    }\n}',
   242: 'import java.util.*;\nclass Solution {\n    public boolean isAnagram(String s, String t) {\n        // TODO\n        return false;\n    }\n}',

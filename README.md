@@ -1,5 +1,13 @@
 # CS Mastery
 
+## Interview simulator
+
+Open **Interviews** from Today. Five round types, 19 prompts (four new DSA, six machine coding from engineering labs, nine written rounds), persistent wall-clock deadlines and frozen submissions. Run Java tests after submission using the local judge; review a self-assessed rubric and record next actions. Restart the judge after updating. No guaranteed unseen questions, external grading or hiring prediction. See [interview architecture](INTERVIEW_SIMULATOR.md).
+
+## Production engineering lab
+
+Open **Engineering lab** from Today. Six Java component assignments (LRU, rate limiter, TTL store, concurrent inventory, idempotent ledger, queue/DLQ) run 24 tests through the existing local Docker judge. Restart the Python judge after pulling the new code. Four synthetic incident diagnoses and three portfolio evidence trackers also work without Docker. Tests establish behavior on the given cases only; notes and independence are self-reported. See [production engineering design](PRODUCTION_ENGINEERING.md).
+
 ## Adaptive recall
 
 Open **Recall** from Today. Saved daily coding attempts and visual predictions seed spaced recall cards. Answer short variations before revealing solutions; correct unassisted answers advance 1/3/7/14/30-day intervals, errors or reported help reset to one day. At most three scheduled recalls per local calendar day; older due cards remain queued. Topic quizzes, flashcards and quiz mistakes remain accessible. See [adaptive revision design and limitations](ADAPTIVE_REVISION.md).

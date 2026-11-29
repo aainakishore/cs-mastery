@@ -39,7 +39,7 @@ export function JavaJudge({ problemId, source, onStarter, onResult, result }: Pr
       {setupOpen && <div className="text-sm space-y-2">
         <p>On your Mac, install and start Docker Desktop, clone this repository and run:</p>
         <pre className="whitespace-pre-wrap">docker pull eclipse-temurin:21-jdk{'\n'}python3 judge/server.py</pre>
-        <p>Allow local-network access if your browser asks. If the hosted site blocks loopback requests, run the local dev app at localhost:5173. iPhone: use the external LeetCode link for now.</p>
+        <p>Allow local-network access if your browser asks. If the hosted site blocks loopback requests, run the local dev app at localhost:5173. iPhone: edit drafts, but run tests on your Mac. Daily DSA can use external LeetCode.</p>
         <a className="underline" href="https://github.com/aainakishore/cs-mastery/blob/main/judge/README.md" target="_blank" rel="noreferrer">Full setup and limitations</a>
       </div>}
       {error && <p role="alert" className="text-sm">{error}</p>}
