@@ -64,6 +64,7 @@ export function Today() {
           <Link to="/syllabus" className="underline">Syllabus</Link>
           <Link to="/visual-labs" className="underline">Visual labs</Link>
           <Link to="/engineering" className="underline">Engineering lab</Link>
+          <Link to="/interview" className="underline">Interviews</Link>
           <Link to="/library" className="underline">Library</Link>
           <Link to="/review" className="underline">Recall ({recall.due} due)</Link>
           <Link to="/settings" className="underline">Settings</Link>

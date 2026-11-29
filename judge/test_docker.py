@@ -2,8 +2,14 @@
 import unittest
 from server import evaluate
 from production_reference import REFERENCE
+from interview_reference import REFERENCE as INTERVIEW_REFERENCE
 
 class DockerTests(unittest.TestCase):
+    def test_interview_reference_implementations(self):
+        for pid,source in INTERVIEW_REFERENCE.items():
+            with self.subTest(problem=pid):
+                result=evaluate(pid,source)
+                self.assertEqual(result['status'],'passed',result)
     def test_production_reference_implementations(self):
         for pid,source in REFERENCE.items():
             with self.subTest(problem=pid):

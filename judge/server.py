@@ -9,6 +9,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from production_cases import CASES as PRODUCTION_CASES, production_harness
+from interview_cases import CASES as INTERVIEW_CASES
 
 IMAGE = "eclipse-temurin:21-jdk"
 MAX_SOURCE = 32768
@@ -72,9 +73,10 @@ CASES = {
 }
 
 CASES.update(PRODUCTION_CASES)
+CASES.update(INTERVIEW_CASES)
 
 def harness(problem, expression):
-    if problem in PRODUCTION_CASES:
+    if problem in PRODUCTION_CASES or problem in INTERVIEW_CASES:
         return production_harness(expression)
     helpers = ""
     if problem == 1:

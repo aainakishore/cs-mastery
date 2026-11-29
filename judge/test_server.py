@@ -1,13 +1,14 @@
 import unittest
 from server import CASES, evaluate, harness, limited_process
 from production_cases import CASES as PRODUCTION_CASES
+from interview_cases import CASES as INTERVIEW_CASES
 import sys
 import json
 from pathlib import Path
 
 class JudgeTests(unittest.TestCase):
     def test_bank(self):
-        self.assertEqual(set(CASES), {217,1,242,125,283,704,20,206} | set(PRODUCTION_CASES))
+        self.assertEqual(set(CASES), {217,1,242,125,283,704,20,206} | set(PRODUCTION_CASES) | set(INTERVIEW_CASES))
         for pid, cases in CASES.items():
             for _, expr, _ in cases:
                 self.assertIn(expr, harness(pid, expr))
@@ -27,6 +28,17 @@ class JudgeTests(unittest.TestCase):
             self.assertEqual(lab['caseNames'],[c[0] for c in cases])
             self.assertEqual(lab['example'],cases[0][1])
             self.assertEqual(lab['expected'],cases[0][2])
+    def test_interview_bank(self):
+        self.assertEqual(set(INTERVIEW_CASES), set(range(11001,11005)))
+        for pid,cases in INTERVIEW_CASES.items():
+            self.assertEqual(len(cases),4)
+            self.assertEqual(len({c[0] for c in cases}),4)
+            self.assertIn('static Object run()',harness(pid,cases[0][1]))
+        path=Path(__file__).resolve().parent.parent / 'src/lib/interviewBank.ts'
+        bank=json.loads(path.read_text(encoding='utf-8').split('const dsa:InterviewRound[] = ',1)[1].split('\nconst written:',1)[0])
+        self.assertEqual(set(INTERVIEW_CASES),{r['problemId'] for r in bank})
+        for r in bank:
+            self.assertEqual(r['caseNames'],[c[0] for c in INTERVIEW_CASES[r['problemId']]])
     def test_wrong_answer(self):
         result = evaluate(217, "ignored", lambda *_: ("ok", "false"))
         self.assertEqual(result["passed"], 2)

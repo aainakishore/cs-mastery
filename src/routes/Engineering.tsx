@@ -69,7 +69,7 @@ export function Engineering(){
  }
  const summary=engineeringSummary(state)
  return <main className="mx-auto min-h-screen max-w-3xl px-4 pb-12 pt-6 sm:px-8" style={{color:'var(--text-primary)'}}>
-  <header className="mb-5 flex flex-wrap gap-4 text-sm"><Link to="/" className="underline">Today</Link><Link to="/syllabus" className="underline">Syllabus</Link><Link to="/mastery" className="underline">Mastery</Link></header>
+  <header className="mb-5 flex flex-wrap gap-4 text-sm"><Link to="/" className="underline">Today</Link><Link to="/syllabus" className="underline">Syllabus</Link><Link to="/mastery" className="underline">Mastery</Link><Link to="/interview" className="underline">Interviews</Link></header>
   {error&&<p role="alert" className="mb-3 text-sm">{error}</p>}
   {lab?<Workbench key={lab.id} lab={lab} state={state} save={save}/>:<>
    <h1 className="text-3xl font-bold">Production engineering lab</h1>
