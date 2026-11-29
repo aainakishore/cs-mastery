@@ -7,6 +7,7 @@ import { AchievementToast } from './components/AchievementToast'
 import { RewardToast } from './components/RewardToast'
 import { RewardBurst } from './components/RewardBurst'
 import { Home } from './routes/Home'
+import { Today } from './routes/Today'
 import { Topic } from './routes/Topic'
 import { Quiz } from './routes/Quiz'
 import { Result } from './routes/Result'
@@ -25,8 +26,8 @@ import { WeaknessDrill } from './routes/WeaknessDrill'
 import { getSettings, clearAll } from './lib/storage'
 import { getDueTopicIds } from './lib/scheduler'
 import type { Achievement } from './lib/achievements'
-import { requestPermission, scheduleNudges, scheduleDailyStudyReminder, scheduleWeeklyVideoReminder } from './lib/notificationService'
-import { getDailyQuestCompletion, setLastPath } from './lib/engagement'
+import { scheduleNudges, scheduleDailyStudyReminder } from './lib/notificationService'
+import { setLastPath } from './lib/engagement'
 import { REWARD_EVENT_NAME, type RewardNotice } from './lib/rewards'
 
 const APP_BASE = import.meta.env.BASE_URL
@@ -93,7 +94,7 @@ function AppShell() {
     document.documentElement.classList.toggle('light-mode', s.theme === 'light')
   }, [])
 
-  // Nudge notifications — request permission after 10s, then check every 30 min
+  // Keep track of the last legacy learning route.
   useEffect(() => {
     const path = location.pathname
     if (path.startsWith('/topic/') || path.startsWith('/quiz/') || path === '/review' || path.startsWith('/flashcards/')) {
@@ -111,19 +112,15 @@ function AppShell() {
   }, [])
 
   useEffect(() => {
-    const initTimer = setTimeout(async () => {
-      await requestPermission()
+    const initTimer = setTimeout(() => {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return
       scheduleNudges()
-      const daily = getDailyQuestCompletion()
-      const body = daily.nextQuest
-        ? `${daily.nextQuest.title}: ${daily.nextQuest.description}`
-        : 'You completed all daily quests. Do a quick review to extend your streak.'
-      // Schedule SW-based notifications (work when app is closed, show on iPhone home screen)
+      const body = 'One Java problem today. Open your saved attempt and practice independently.'
+      // Display an in-app-triggered notification; this does not schedule background delivery.
       scheduleDailyStudyReminder({
         body,
-        url: daily.nextQuest?.route ?? '/review',
+        url: '/',
       })
-      scheduleWeeklyVideoReminder()
     }, 10_000)
     const nudgeInterval = setInterval(scheduleNudges, 30 * 60 * 1000)
     return () => {
@@ -139,10 +136,12 @@ function AppShell() {
     if (dueCount > 0 && !sessionStorage.getItem('csm:notified-today')) {
       sessionStorage.setItem('csm:notified-today', '1')
       setTimeout(() => {
-        new Notification('CS Mastery — Time to review! 🔁', {
-          body: `${dueCount} item${dueCount > 1 ? 's' : ''} due for review today.`,
-          icon: `${APP_BASE}icon-192.png`,
-        })
+        try {
+          new Notification('CS Mastery: Time to review', {
+            body: `${dueCount} item${dueCount > 1 ? 's' : ''} due for review today.`,
+            icon: `${APP_BASE}icon-192.png`,
+          })
+        } catch { /* Mobile browsers may require service-worker notifications. */ }
       }, 5000)
     }
   }, [reviewSchedules, flashcardSchedules])
@@ -198,7 +197,7 @@ function AppShell() {
 
   return (
     <>
-      {showBreak && (
+      {showBreak && location.pathname !== '/' && location.pathname !== '/mission' && (
         <BreakModal
           onBoost={() => { grantStreakBoost(); setShowBreak(false) }}
           onDismiss={() => setShowBreak(false)}
@@ -208,8 +207,10 @@ function AppShell() {
       <RewardToast reward={rewardNotice} onDone={() => setRewardNotice(null)} />
       <RewardBurst reward={rewardNotice} onDone={() => setRewardNotice(null)} />
       <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/mission" element={<DailyMission />} />
+        <Route path="/" element={<Today />} />
+        <Route path="/library" element={<Home />} />
+        <Route path="/mission" element={<Today />} />
+        <Route path="/quests" element={<DailyMission />} />
         <Route path="/comeback" element={<Comeback />} />
         <Route path="/topic/:id" element={<Topic />} />
         <Route path="/quiz/:id" element={<Quiz />} />

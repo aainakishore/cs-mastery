@@ -41,7 +41,8 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
   const { pct, minutes } = useActiveMinutes()
 
   const navItems = [
-    { path: '/',         label: 'Home',    icon: '🏠' },
+    { path: '/',         label: 'Today',   icon: '🏠' },
+    { path: '/library',  label: 'Library', icon: '📚' },
     { path: '/review',   label: 'Review',  icon: '🎴' },
     { path: '/mindmap',  label: 'Map',     icon: '🗺️' },
     { path: '/stats',    label: 'Stats',   icon: '📈' },
@@ -121,7 +122,7 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
                 type="button"
                 key={path}
                 onClick={() => navigate(path)}
-                className="flex flex-col items-center gap-0.5 text-xs px-3 py-1 transition-all rounded-xl touch-manipulation select-none"
+                className="flex flex-col items-center gap-0.5 text-xs px-1 sm:px-3 py-1 transition-all rounded-xl touch-manipulation select-none"
                 style={{
                   color: active ? '#6366f1' : 'var(--text-muted)',
                   fontWeight: active ? 700 : 400,
