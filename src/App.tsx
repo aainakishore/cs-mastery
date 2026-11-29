@@ -9,27 +9,6 @@ import { RewardBurst } from './components/RewardBurst'
 
 import { Today } from './routes/Today'
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 import { getSettings, clearAll } from './lib/storage'
 import type { Achievement } from './lib/achievements'
 import { setLastPath } from './lib/engagement'

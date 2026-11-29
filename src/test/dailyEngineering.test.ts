@@ -38,6 +38,10 @@ describe('daily engineering loop', () => {
     expect(selectProblem(finished.attempts,new Date(t)).id).toBe(242)
     expect(startAttempt(finished,t+500,217).draft?.problemId).toBe(217)
     expect(startAttempt(finished,t+500,999)).toBe(finished)
+    const repeated=startAttempt(finished,t+500,217)
+    const saved=finishAttempt({...repeated,draft:{...repeated.draft!,code:'retry'}},'partial',t+600)
+    expect(saved.attempts).toHaveLength(3)
+    expect(saved.attempts.map(a=>a.problemId)).toEqual([217,1,217])
   })
   it('allows a partial attempt and a new problem next local day', () => {
     const started = startAttempt(EMPTY, t)

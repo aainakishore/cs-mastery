@@ -11,6 +11,9 @@ describe('code indentation',()=>{
   expect(editCode('  a',1,1,'outdent')).toEqual({value:'a',start:0,end:0})
   expect(editCode('\ta',1,1,'outdent')).toEqual({value:'a',start:0,end:0})
  })
+ it('handles a blank first line without moving the next line',()=>{
+  expect(editCode('\nabc',0,0,'outdent')).toEqual({value:'\nabc',start:0,end:0})
+ })
  it('keeps indentation after Enter and adds a level after opening brace',()=>{
   expect(editCode('    if (x) {',12,12,'newline').value).toBe('    if (x) {\n        ')
   expect(editCode('    value;',10,10,'newline').value).toBe('    value;\n    ')

@@ -77,11 +77,11 @@ export function Today() {
       </header>
       <div className="my-8">
         <p className="text-xs uppercase tracking-widest" style={muted}>{localDay(new Date(now))} · Java practice</p>
-        <h1 className="mt-2 text-3xl font-bold">{done && !draft ? (draft?'Daily goal met. Keep practicing.':'Daily goal met.') : 'One problem. Start here.'}</h1>
+        <h1 className="mt-2 text-3xl font-bold">{done ? (draft?'Daily goal met. Keep practicing.':'Daily goal met.') : 'One problem. Start here.'}</h1>
         <p className="mt-2 text-sm" style={muted}>Independent thinking first. No XP, no mastery credit for opening a lesson.</p>
       </div>
       {error && <div role="alert" className="mb-4 rounded-lg border border-red-500 p-3 text-sm">{error} <button className="underline" onClick={() => save(state)}>Retry save</button></div>}
-      {done ? (
+      {done && !draft ? (
         <section className="rounded-xl p-5" style={panel}>
           <h2 className="text-xl font-semibold">{PROBLEMS.find(p => p.id === todayAttempt?.problemId)?.title}</h2>
           <p className="text-sm" style={muted}>{todayAttempts.length} attempt(s) today · {todayAttempts.filter(a=>a.outcome==='independent').length} self-reported independent</p>
@@ -124,7 +124,7 @@ export function Today() {
                   </label>
                 ))}
               </fieldset>
-              <button className={primary} disabled={!draft.code.trim()} onClick={() => save(finishAttempt(state, outcome, Date.now(), result ?? undefined))}>Save attempt</button>
+              <button className={primary} disabled={!draft.code.trim()} onClick={() => {save(finishAttempt(state, outcome, Date.now(), result ?? undefined));setOutcome('partial');setSelectedProblem(null);setEvaluation(null)}}>Save attempt</button>
             </>
           )}
         </section>

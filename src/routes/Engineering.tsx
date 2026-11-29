@@ -33,7 +33,7 @@ function Workbench({lab,state,save}:{lab:EngineeringLab;state:EngineeringState;s
   <p className="text-xs" style={muted}>Restart your local Python judge after upgrading. iPhone drafts stay on the iPhone unless you export or copy them to Mac.</p>
   {!draft?<button className={btn} onClick={()=>change(newDraft(lab.id))}>Start assignment</button>:<>
    <div className="flex flex-wrap justify-between gap-2 text-sm"><span>Elapsed wall time: {Math.floor(elapsed/60)}m {elapsed%60}s</span><span>{elapsed>lab.minutes*60?'Over target; finish at your pace':'Target '+lab.minutes+'m'}</span></div>
-   <label className="block text-sm">Implementation (Solution.java)<CodeEditor className={field+' font-mono'} style={panel} rows={16} maxLength={32768} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={draft.source} onValueChange={source=>change({...draft,source})}/></label>
+   <div><label htmlFor="engineering-code" className="block text-sm">Implementation (Solution.java)</label><CodeEditor id="engineering-code" className={field+' font-mono'} style={panel} rows={16} maxLength={32768} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={draft.source} onValueChange={source=>change({...draft,source})}/></div>
    <JavaJudge key={draft.startedAt} problemId={lab.id} source={draft.source} onStarter={source=>change({...draft,source})} result={result} onResult={(value,source)=>{
     // Re-read latest saved draft; an in-flight result cannot overwrite edits.
     const latest=load(),d=latest.drafts[lab.id]
