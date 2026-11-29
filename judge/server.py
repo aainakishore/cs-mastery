@@ -8,6 +8,7 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from production_cases import CASES as PRODUCTION_CASES, production_harness
 
 IMAGE = "eclipse-temurin:21-jdk"
 MAX_SOURCE = 32768
@@ -70,7 +71,11 @@ CASES = {
     ],
 }
 
+CASES.update(PRODUCTION_CASES)
+
 def harness(problem, expression):
+    if problem in PRODUCTION_CASES:
+        return production_harness(expression)
     helpers = ""
     if problem == 1:
         helpers = "static String pair(int[] a) { java.util.Arrays.sort(a); return java.util.Arrays.toString(a); }"
