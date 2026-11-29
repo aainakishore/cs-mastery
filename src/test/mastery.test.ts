@@ -13,6 +13,13 @@ describe('engineering readiness',()=>{
     expect(readiness(EMPTY_MASTERY).total).toBe(0)
     expect(readiness(all).total).toBe(100)
   })
+  it('permits the exact 51-credit checkpoint without rounding',()=>{
+    const ids=['arrays-hashing','search-window','linear-structures','trees-heaps','design-estimates','design-reliability','design-transfer','java-jvm','concurrency','python','rag','oop','api-testing','build-ci','data-eng','ownership-decisions','ownership-stories']
+    const exact={...all,skills:all.skills.filter(s=>ids.includes(s.skillId))}
+    expect(readiness(exact).tracks.map(t=>t.earned)).toEqual([15,10,7,5,6,4,4])
+    expect(readiness(exact).total).toBe(51)
+    expect(readiness(exact).ready).toBe(true)
+  })
   it('requires every track minimum and all nine gates',()=>{
     const missing={...all,skills:all.skills.filter(s=>!TRACKS[0].skills.some(k=>k.id===s.skillId))}
     expect(readiness(missing).total).toBe(76)

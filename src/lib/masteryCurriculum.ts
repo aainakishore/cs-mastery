@@ -18,8 +18,8 @@ export const TRACKS: readonly Track[] = [
   { id:'design',title:'High-level system design',max:19,minimum:10,skills:[
     {id:'design-estimates',title:'Requirements, estimates & scaling',credits:4,target:3,task:'Produce a design with QPS, storage, latency and capacity estimates.'},
     {id:'design-storage',title:'Storage, caching, search & load balancing',credits:4,target:3,task:'Justify database, cache, partition and index choices using workload constraints.'},
-    {id:'design-reliability',title:'Messaging, reliability & workflows',credits:4,target:3,task:'Design retries, idempotency, backpressure, outbox and recovery.'},
-    {id:'design-distributed',title:'Consistency, replication, consensus & multi-region',credits:4,target:3,task:'Explain failure scenarios and defend consistency/availability trade-offs.'},
+    {id:'design-reliability',title:'Messaging, reliability & workflows',credits:3,target:3,task:'Design retries, idempotency, backpressure, outbox and recovery.'},
+    {id:'design-distributed',title:'Consistency, replication, consensus & multi-region',credits:5,target:3,task:'Explain failure scenarios and defend consistency/availability trade-offs.'},
     {id:'design-transfer',title:'Unfamiliar system design & paper analysis',credits:3,target:4,task:'Complete an unseen design and defend bottlenecks and alternatives.'},
   ]},
   { id:'cs',title:'Computer science fundamentals',max:15,minimum:7,skills:[
@@ -49,9 +49,9 @@ export const TRACKS: readonly Track[] = [
     {id:'data-eng',title:'Data pipelines, CDC & schema evolution',credits:2,target:3,task:'Build a replayable pipeline and demonstrate schema change and failure recovery.'},
   ]},
   { id:'ownership',title:'Interviewing & engineering ownership',max:8,minimum:4,skills:[
-    {id:'ownership-decisions',title:'Requirements, ADRs, estimation & migrations',credits:3,target:3,task:'Present a genuine decision record with alternatives, risks, scope and impact.'},
+    {id:'ownership-decisions',title:'Requirements, ADRs, estimation & migrations',credits:2,target:3,task:'Present a genuine decision record with alternatives, risks, scope and impact.'},
     {id:'ownership-stories',title:'Behavioural stories & incident ownership',credits:2,target:3,task:'Prepare genuine examples of failure, conflict, ownership and measurable impact.'},
-    {id:'interviews',title:'Mock interviews & portfolio defense',credits:3,target:4,task:'Defend projects and solve unfamiliar interview prompts under timed conditions.'},
+    {id:'interviews',title:'Mock interviews & portfolio defense',credits:4,target:4,task:'Defend projects and solve unfamiliar interview prompts under timed conditions.'},
   ]},
 ]
 export const GATES = [

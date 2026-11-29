@@ -25,12 +25,12 @@ function SkillEditor({row,onSave,onClear}:{
       <p style={muted}>Target L{row.target}: {row.task}</p>
       {!!row.testedProblems.length && <p>Local Java tests passed: {row.testedProblems.map(id=>'LC '+id).join(', ')}. These do not establish family mastery.</p>}
       <label className="block">Self-assessed level
-        <select className={field} style={panel} value={level} onChange={e=>setLevel(Number(e.target.value) as Level)}>
+        <select className={field} style={panel} value={level} onChange={e=>{setLevel(Number(e.target.value) as Level);setIndependent(false)}}>
           {LEVELS.slice(1).map((label,i)=><option key={label} value={i+1}>L{i+1} · {label}</option>)}
         </select>
       </label>
       <label className="block">Evidence: artifact, test results, reasoning, failure or unfamiliar variation
-        <textarea className={field} style={panel} rows={4} maxLength={8000} value={artifact} onChange={e=>setArtifact(e.target.value)} placeholder="Describe what you did, include a repository or problem reference, and what the results show."/>
+        <textarea className={field} style={panel} rows={4} maxLength={8000} value={artifact} onChange={e=>{setArtifact(e.target.value);setIndependent(false)}} placeholder="Describe what you did, include a repository or problem reference, and what the results show."/>
       </label>
       <label className="flex items-start gap-2"><input type="checkbox" checked={independent} onChange={e=>setIndependent(e.target.checked)}/> I demonstrated this level independently and reviewed the evidence against the task.</label>
       <div className="flex flex-wrap gap-3">
