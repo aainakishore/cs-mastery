@@ -1,5 +1,9 @@
 # CS Mastery
 
+## Syllabus and curriculum audit
+
+Open **Syllabus** from Today. Browse the seven tracks, candidate lessons, depth flags, DSA problem IDs, practical task banks and 9–12 month sequence. Candidate links do not prove complete coverage; use Mastery to record independent evidence. See [crosswalk audit and limitations](SYLLABUS_AUDIT.md).
+
 ## Engineering mastery and application readiness
 
 Open **Mastery** from Today to assess your engineering capabilities against the ₹50–100 LPA syllabus. Record independent evidence at the target L0–L5 level, track seven weighted credit categories, and document all nine practical gates. Local Java test evidence is displayed separately. The application checkpoint requires 51/100 credits, all track minima and all nine documented gates; this is a self-assessment, not verified hiring readiness. Old XP and lesson progress do not earn credits. See [mastery engine and validation](MASTERY_ENGINE.md).

@@ -7,9 +7,20 @@ const topicModules = import.meta.glob('./topics/**/*.json', { eager: true }) as 
   { default: Topic }
 >
 
-export const topics: Topic[] = Object.values(topicModules)
-  .map((m) => m.default)
-  .sort((a, b) => a.order - b.order)
+// Canonicalize duplicates deterministically; keep old ID for existing progress.
+export function canonicalTopics(modules: Record<string,{default:Topic}>) {
+  const byId=new Map<string,{path:string,topic:Topic}>()
+  const duplicates:{id:string,kept:string,excluded:string}[]=[]
+  for(const [path,m] of Object.entries(modules).sort(([a],[b])=>a.localeCompare(b))) {
+    const old=byId.get(m.default.id)
+    if(old) { duplicates.push({id:m.default.id,kept:old.path,excluded:path}); continue }
+    byId.set(m.default.id,{path,topic:m.default})
+  }
+  return {topics:[...byId.values()].map(x=>x.topic).sort((a,b)=>a.order-b.order),duplicates}
+}
+const canonical=canonicalTopics(topicModules)
+export const topics=canonical.topics
+export const topicDuplicates=canonical.duplicates
 
 export function getTopicById(id: string): Topic | undefined {
   return topics.find((t) => t.id === id)
