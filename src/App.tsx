@@ -1,39 +1,42 @@
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
-import { useEffect, useRef, useState, Component, type ReactNode } from 'react'
+import { BrowserRouter, Routes, Route, useLocation, Link } from 'react-router-dom'
+import { useEffect, useRef, useState, Component, lazy, Suspense, type ReactNode } from 'react'
 import { ProgressProvider, useProgress } from './state/ProgressContext'
 import { HeartsProvider } from './state/HeartsContext'
 import { BreakModal } from './components/BreakModal'
 import { AchievementToast } from './components/AchievementToast'
 import { RewardToast } from './components/RewardToast'
 import { RewardBurst } from './components/RewardBurst'
-import { Home } from './routes/Home'
+
 import { Today } from './routes/Today'
-import { Mastery } from './routes/Mastery'
-import { Syllabus } from './routes/Syllabus'
-import { VisualLabs } from './routes/VisualLabs'
-import { Topic } from './routes/Topic'
-import { Quiz } from './routes/Quiz'
-import { Result } from './routes/Result'
-import { Project } from './routes/Project'
-import { Review } from './routes/Review'
-import { AdaptiveReview } from './routes/AdaptiveReview'
-import { Engineering } from './routes/Engineering'
-import { Interview } from './routes/Interview'
-import { Flashcards } from './routes/Flashcards'
-import { Settings } from './routes/Settings'
-import { DeviceSettings } from './routes/DeviceSettings'
-import { MindMapRoute } from './routes/MindMapRoute'
-import { Stats } from './routes/Stats'
-import { Practice } from './routes/Practice'
-import { SundayBoss } from './routes/SundayBoss'
-import { DailyMission } from './routes/DailyMission'
-import { Comeback } from './routes/Comeback'
-import { MistakeNotebook } from './routes/MistakeNotebook'
-import { WeaknessDrill } from './routes/WeaknessDrill'
+
 import { getSettings, clearAll } from './lib/storage'
 import type { Achievement } from './lib/achievements'
 import { setLastPath } from './lib/engagement'
 import { REWARD_EVENT_NAME, type RewardNotice } from './lib/rewards'
+
+const Home=lazy(()=>import('./routes/Home').then(m=>({default:m.Home})))
+const Mastery=lazy(()=>import('./routes/Mastery').then(m=>({default:m.Mastery})))
+const Syllabus=lazy(()=>import('./routes/Syllabus').then(m=>({default:m.Syllabus})))
+const VisualLabs=lazy(()=>import('./routes/VisualLabs').then(m=>({default:m.VisualLabs})))
+const Topic=lazy(()=>import('./routes/Topic').then(m=>({default:m.Topic})))
+const Quiz=lazy(()=>import('./routes/Quiz').then(m=>({default:m.Quiz})))
+const Result=lazy(()=>import('./routes/Result').then(m=>({default:m.Result})))
+const Project=lazy(()=>import('./routes/Project').then(m=>({default:m.Project})))
+const Review=lazy(()=>import('./routes/Review').then(m=>({default:m.Review})))
+const AdaptiveReview=lazy(()=>import('./routes/AdaptiveReview').then(m=>({default:m.AdaptiveReview})))
+const Engineering=lazy(()=>import('./routes/Engineering').then(m=>({default:m.Engineering})))
+const Interview=lazy(()=>import('./routes/Interview').then(m=>({default:m.Interview})))
+const Flashcards=lazy(()=>import('./routes/Flashcards').then(m=>({default:m.Flashcards})))
+const Settings=lazy(()=>import('./routes/Settings').then(m=>({default:m.Settings})))
+const DeviceSettings=lazy(()=>import('./routes/DeviceSettings').then(m=>({default:m.DeviceSettings})))
+const MindMapRoute=lazy(()=>import('./routes/MindMapRoute').then(m=>({default:m.MindMapRoute})))
+const Stats=lazy(()=>import('./routes/Stats').then(m=>({default:m.Stats})))
+const Practice=lazy(()=>import('./routes/Practice').then(m=>({default:m.Practice})))
+const SundayBoss=lazy(()=>import('./routes/SundayBoss').then(m=>({default:m.SundayBoss})))
+const DailyMission=lazy(()=>import('./routes/DailyMission').then(m=>({default:m.DailyMission})))
+const Comeback=lazy(()=>import('./routes/Comeback').then(m=>({default:m.Comeback})))
+const MistakeNotebook=lazy(()=>import('./routes/MistakeNotebook').then(m=>({default:m.MistakeNotebook})))
+const WeaknessDrill=lazy(()=>import('./routes/WeaknessDrill').then(m=>({default:m.WeaknessDrill})))
 
 const BREAK_INTERVAL_MS = 20 * 60 * 1000 // 20 minutes of VISIBLE use
 
@@ -175,6 +178,7 @@ function AppShell() {
       <AchievementToast achievement={pendingAchievement} onDone={() => setPendingAchievement(null)} />
       <RewardToast reward={rewardNotice} onDone={() => setRewardNotice(null)} />
       <RewardBurst reward={rewardNotice} onDone={() => setRewardNotice(null)} />
+      <Suspense fallback={<main className="p-6" role="status">Loading learning tool… <Link to="/" className="underline">Back to Today</Link></main>}>
       <Routes>
         <Route path="/" element={<Today />} />
         <Route path="/visual-labs" element={<VisualLabs />} />
@@ -203,7 +207,9 @@ function AppShell() {
         <Route path="/stats" element={<Stats />} />
         <Route path="/practice/:id" element={<Practice />} />
         <Route path="/boss" element={<SundayBoss />} />
+        <Route path="*" element={<main className="p-6"><h1 className="text-xl font-semibold">Page not found</h1><Link to="/" className="underline">Back to Today</Link></main>} />
       </Routes>
+      </Suspense>
     </>
   )
 }

@@ -1,3 +1,4 @@
+import {CodeEditor} from '../CodeEditor'
 import { useState, useMemo } from 'react'
 import type { CodeChallenge, OnComplete, PracticePlan } from './types'
 import { PracticeNav } from './PracticeNav'
@@ -120,9 +121,9 @@ export function CodeRunnerPractice({ plan, language, initialDone }: Props) {
           <button onClick={run} className="ml-auto text-xs px-3 py-0.5 rounded font-bold"
             style={{ background: '#10b981', color: '#fff' }}>Check source</button>
         </div>
-        <textarea
+        <CodeEditor
           value={code}
-          onChange={(e) => setCode(e.target.value)}
+          onValueChange={setCode}
           spellCheck={false}
           className="w-full p-3 bg-transparent border-none outline-none font-mono text-sm resize-none"
           style={{ color: '#e6edf3', minHeight: 200 }}

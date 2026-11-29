@@ -1,5 +1,9 @@
 # CS Mastery
 
+## Start here: daily minimum, optional extra practice
+
+Open [CS Mastery](https://aainakishore.github.io/cs-mastery/). Start one Java problem, record a genuine attempt, then choose **Start another problem** if you want to continue. Choose any of the eight daily-bank problems; the default prioritizes problems not yet attempted today and unseen overall. All attempts are saved; weekly accountability counts distinct days, not total problems. One active draft at a time. Tab inserts four spaces, Shift+Tab removes indentation, Enter inherits indentation (and adds four spaces after an opening brace); on iPhone use Indent / Outdent buttons. Escape then Tab leaves the editor, or turn off Tab indents. No automatic cloud sync.
+
 ## iPhone and Mac setup / daily accountability
 
 Open **Device** from Today. Install from Safari Share → Add to Home Screen (Mac: Add to Dock if available), open once online, and test offline access. Set a recurring native Reminders alert at your preferred time or export the daily calendar event; import it and verify its alert. The web app does not schedule background notifications. Use Share progress / AirDrop or download a JSON backup; on the receiving device inspect and select entries, leaving conflicts unchecked unless you intend to replace an entire dataset. Export both devices first. No automatic sync. App updates require explicit confirmation; finish or copy unsaved forms before reloading. See [mobile reliability notes](MOBILE_RELIABILITY.md).
@@ -34,12 +38,12 @@ Start Docker Desktop, run `docker pull eclipse-temurin:21-jdk` and `python3 judg
 
 ## Start here: daily engineering practice
 
-Open the [Today page](https://aainakishore.github.io/cs-mastery/) and start one Java problem. Your draft is stored on this browser/device. Attempt independently for 25 minutes, reveal hints only if needed, run your code on LeetCode, and record an honest outcome. A five-minute partial attempt is allowed. The previous home screen is now under **Library**; existing progress is preserved. Self-reported outcomes are not verified mastery. On iPhone use Safari → Share → Add to Home Screen if desired; scheduled background reminders are not implemented. See [P0 audit and validation](DAILY_ENGINEERING_AUDIT.md).
+Open the [Today page](https://aainakishore.github.io/cs-mastery/) and start one Java problem. Your draft is stored on this browser/device. Attempt independently for 25 minutes, reveal hints only if needed, run your code on LeetCode, and record an honest outcome. A five-minute partial attempt is allowed. The previous home screen is now under **Library**; existing progress is preserved. Self-reported outcomes are not verified mastery. On iPhone use Safari → Share → Add to Home Screen if desired; scheduled background reminders are not implemented. See [P0 audit and validation](DAILY_ENGINEERING_AUDIT.md) and [final quality notes](FINAL_QUALITY.md).
 
 
 A Duolingo-style, offline-first Progressive Web App that teaches computer science, cloud infrastructure, and AI through adaptive quizzes, spaced-repetition flashcards, and design-rubric mini-projects.
 
-Single-user · No backend · No API keys · No network after first load · Works on iPhone + macOS
+Single-user · No required cloud backend · Offline access depends on cached assets · Optional local Docker judge on Mac.
 
 ---
 
@@ -91,10 +95,10 @@ Every topic now has practice that **matches its actual subject** — no more "Li
 |---|---|---|
 | 🖥️ **Linux terminal** | `linux-essentials`, all `git-*`, `docker`, `kubernetes`, `cicd-pipelines`, `pycharm`, all `aws-*` | Real shell sim with ~80 commands (see legacy `terminalSim.ts`). |
 | 🐍 **Python REPL** | all `python-*` | In-browser editor; grades the SOURCE you type via regex (no real interpreter shipped). |
-| 🟨 **JS / TS playground** | all `ts-*`, `react-*`, `angular-*` | Real JS execution sandbox with `console.log` capture. |
+| 🟨 **JS / TS playground** | all `ts-*`, `react-*`, `angular-*` | Legacy source inspection; not independent execution evidence. |
 | ☕ **Java playground** | `java-multithreading`, `java-concurrency-advanced` | Source-only grading for Java snippets. |
 | 🗃️ **SQL console** | `relational-databases`, `relational-databases-sql`, `sql-advanced`, `embedded-databases`, `database-internals` | Real mini-SQL engine over preloaded `users` and `orders` tables. Supports SELECT/WHERE/ORDER BY/LIMIT/COUNT(*) and LIKE. |
-| 📊 **Array lab** | `dsa-java-arrays`, `-strings`, `-sorting`, `-searching`, `-sliding-window`, `-two-pointers` | Live array visualiser + JS sandbox that mutates `arr` and prints with `print(...)`. |
+| 📊 **Array lab** | `dsa-java-arrays`, `-strings`, `-sorting`, `-searching`, `-sliding-window`, `-two-pointers` | Legacy draft editor only; unsafe browser execution was removed. Use Visual labs or Today for real Java tests. |
 | 🎯 **Concept drill** (fallback) | Everything else (finance, security, system design, networking, AI, scaling, observability, remaining DSA topics, foundations) | Topic-specific multi-step exercises: MCQ, multi-select, fill-in, or order-the-steps. |
 
 Specialty visualisers (linked-list/tree/graph/hash-map/recursion-tracer/prompt-playground/network-sim/system-design-board) are scaffolded in the registry and currently render as Concept Drills — drop-in components for those kinds can be added without changing the route.

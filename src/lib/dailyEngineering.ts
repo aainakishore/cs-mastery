@@ -38,19 +38,25 @@ export const FOCUS_MS = 25 * 60 * 1000
 export function localDay(date = new Date()): string {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
 }
-export function selectProblem(attempts: Attempt[]) {
+export function selectProblem(attempts: Attempt[], now = new Date()) {
+  // Prefer problems not attempted today, then unseen globally, then least recently used.
+  const todayIds = new Set(attempts.filter(a=>a.day===localDay(now)).map(a=>a.problemId))
+  const fresh = PROBLEMS.filter(p=>!todayIds.has(p.id))
+  const pool = fresh.length ? fresh : [...PROBLEMS]
   // First cover the sequence; then revisit the least recently attempted problem.
-  const unseen = PROBLEMS.find(p => !attempts.some(a => a.problemId === p.id))
+  const unseen = pool.find(p => !attempts.some(a => a.problemId === p.id))
   if (unseen) return unseen
   const last = (id: number) => Math.max(0, ...attempts.filter(a => a.problemId === id).map(a => a.finishedAt))
-  return [...PROBLEMS].sort((a, b) => last(a.id) - last(b.id))[0]
+  return [...pool].sort((a, b) => last(a.id) - last(b.id))[0]
 }
 export function completedToday(state: PracticeState, now = new Date()) {
   return state.attempts.some(a => a.day === localDay(now))
 }
-export function startAttempt(state: PracticeState, now = Date.now()): PracticeState {
-  if (state.draft || completedToday(state, new Date(now))) return state
-  return { ...state, draft: { problemId: selectProblem(state.attempts).id, startedAt: now, code: '', hints: 0 } }
+export function startAttempt(state: PracticeState, now = Date.now(), problemId?:number): PracticeState {
+  if (state.draft || (problemId!==undefined && !PROBLEMS.some(p=>p.id===problemId))) return state
+  // The daily goal is a minimum, not a limit. Keep a single active draft.
+  const startedAt = Math.max(now, ...state.attempts.map(a=>a.startedAt+1))
+  return { ...state, draft: { problemId: problemId??selectProblem(state.attempts,new Date(now)).id, startedAt, code: '', hints: 0 } }
 }
 export function revealHint(state: PracticeState, now = Date.now()): PracticeState {
   const d = state.draft
@@ -59,9 +65,9 @@ export function revealHint(state: PracticeState, now = Date.now()): PracticeStat
 }
 export function finishAttempt(state: PracticeState, outcome: Outcome, now = Date.now(), testEvidence?: JudgeResult): PracticeState {
   const d = state.draft
-  if (!d || !d.code.trim() || completedToday(state, new Date(now))) return state
+  if (!d || !d.code.trim() || state.attempts.some(a=>a.startedAt===d.startedAt)) return state
   return { draft: null, attempts: [...state.attempts, {
-    ...d, day: localDay(new Date(now)), finishedAt: now,
+    ...d, day: localDay(new Date(now)), finishedAt: Math.max(now,d.startedAt),
     ...(testEvidence?.problemId === d.problemId ? { testEvidence } : {}),
     outcome: outcome === 'independent' && d.hints > 0 ? 'assisted' : outcome,
   }] }
