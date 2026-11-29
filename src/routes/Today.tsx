@@ -4,8 +4,10 @@ import { get, set } from '../lib/storage'
 import { PROBLEMS, EMPTY, FOCUS_MS, localDay, selectProblem, completedToday, startAttempt, revealHint, finishAttempt } from '../lib/dailyEngineering'
 import { revisionSnapshot,syncRevision } from '../lib/revisionStore'
 import { retentionSummary,DAILY_LIMIT } from '../lib/adaptiveRevision'
+import { DailyAccountability } from '../components/DailyAccountability'
 import { JavaJudge } from '../components/JavaJudge'
 import { labForProblem } from '../lib/visualLabs'
+import { isJudgeResult } from '../lib/javaJudge'
 import type { JudgeResult } from '../lib/javaJudge'
 import type { Outcome, PracticeState } from '../lib/dailyEngineering'
 
@@ -30,7 +32,7 @@ export function Today() {
   const [revision,setRevision]=useState(()=>revisionSnapshot())
   const day=localDay(new Date(now))
   useEffect(()=>{try{setRevision(syncRevision(day))}catch{setRevision(revisionSnapshot(day))}},[day,state.attempts])
-  const [evaluation, setEvaluation] = useState<{ source: string; result: JudgeResult } | null>(null)
+  const [evaluation, setEvaluation] = useState<{ startedAt:number; source: string; result: JudgeResult } | null>(()=>get("dailyJudgeDraftV1"))
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
@@ -48,7 +50,7 @@ export function Today() {
   }
   const draft = state.draft
   const problem = PROBLEMS.find(p => p.id === draft?.problemId) ?? selectProblem(state.attempts)
-  const result = evaluation && draft && evaluation.source === draft.code && evaluation.result.problemId === draft.problemId ? evaluation.result : null
+  const result = evaluation && draft && evaluation.startedAt === draft.startedAt && evaluation.source === draft.code && isJudgeResult(evaluation.result,draft.problemId) ? evaluation.result : null
   const done = completedToday(state, new Date(now))
   const todayAttempt = state.attempts.find(a => a.day === localDay(new Date(now)))
   const remaining = draft ? Math.max(0, Math.ceil((FOCUS_MS - (now - draft.startedAt)) / 1000)) : 1500
@@ -56,19 +58,18 @@ export function Today() {
   const independent = state.attempts.filter(a => a.outcome === 'independent').length
   const recall=retentionSummary(revision,day)
   return (
-    <main className="mx-auto min-h-screen max-w-2xl px-4 pb-12 pt-6 sm:px-8" style={{ color: 'var(--text-primary)' }}>
+    <main className="csm-mobile mx-auto min-h-screen max-w-2xl px-4 pb-12 pt-6 sm:px-8" style={{ color: 'var(--text-primary)' }}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm font-semibold tracking-wide">CS Mastery / Today</span>
-        <nav className="flex flex-wrap gap-3 text-sm" aria-label="Other learning tools">
+        <div className="flex flex-wrap items-center gap-3 text-sm"><Link to="/review" className="underline">Recall ({recall.due} due)</Link><Link to="/device" className="underline">Device</Link><details className="relative"><summary className="cursor-pointer">More learning tools</summary><nav className="mt-2 flex flex-wrap gap-3 rounded-lg border p-3" aria-label="Other learning tools">
           <Link to="/mastery" className="underline">Mastery</Link>
           <Link to="/syllabus" className="underline">Syllabus</Link>
           <Link to="/visual-labs" className="underline">Visual labs</Link>
           <Link to="/engineering" className="underline">Engineering lab</Link>
           <Link to="/interview" className="underline">Interviews</Link>
           <Link to="/library" className="underline">Library</Link>
-          <Link to="/review" className="underline">Recall ({recall.due} due)</Link>
           <Link to="/settings" className="underline">Settings</Link>
-        </nav>
+        </nav></details></div>
       </header>
       <div className="my-8">
         <p className="text-xs uppercase tracking-widest" style={muted}>{localDay(new Date(now))} · Java practice</p>
@@ -102,11 +103,11 @@ export function Today() {
                 <span className="font-mono text-2xl tabular-nums" aria-label="Wall-clock time remaining">{timer}</span>
               </div>
               <label className="block text-sm font-semibold" htmlFor="attempt-code">Your Java code / reasoning</label>
-              <textarea id="attempt-code" spellCheck={false} autoCapitalize="off" autoCorrect="off" rows={10} className="w-full rounded-lg border border-slate-500 p-3 font-mono text-sm" style={{ background: 'var(--bg-input)' }} value={draft.code} onChange={e => save({ ...state, draft: { ...draft, code: e.target.value } })} placeholder="Write the invariant, approach, edge cases or Java implementation..." />
+              <textarea id="attempt-code" spellCheck={false} autoCapitalize="off" autoCorrect="off" rows={10} className="csm-editor w-full rounded-lg border border-slate-500 p-3 font-mono text-sm" style={{ background: 'var(--bg-input)' }} value={draft.code} onChange={e => save({ ...state, draft: { ...draft, code: e.target.value } })} placeholder="Write the invariant, approach, edge cases or Java implementation..." />
               <p className="text-xs" style={muted}>Draft saves on this device. Timer uses wall-clock time, including time away.</p>
               <button className={secondary + ' disabled:opacity-50'} disabled={remaining > 0 || draft.hints >= problem.hints.length} onClick={() => save(revealHint(state))}>Reveal next hint ({draft.hints}/{problem.hints.length})</button>
               {problem.hints.slice(0, draft.hints).map((hint, i) => <p key={hint} className="text-sm">Hint {i + 1}: {hint}</p>)}
-              <JavaJudge key={draft.startedAt} problemId={problem.id} source={draft.code} onStarter={code => save({ ...state, draft: { ...draft, code } })} onResult={(result, source) => setEvaluation({ result, source })} result={result} />
+              <JavaJudge key={draft.startedAt} problemId={problem.id} source={draft.code} onStarter={code => save({ ...state, draft: { ...draft, code } })} onResult={(result, source) => {setEvaluation({startedAt:draft.startedAt,result,source});try{set("dailyJudgeDraftV1",{startedAt:draft.startedAt,result,source})}catch{/* result remains visible until reload */}}} result={result} />
               <a className="block text-sm underline" href={'https://leetcode.com/problems/' + problem.slug + '/'} target="_blank" rel="noreferrer">Open LeetCode to execute and submit Java</a>
               <fieldset className="space-y-2">
                 <legend className="mb-2 text-sm font-semibold">Record an honest outcome</legend>
@@ -123,6 +124,7 @@ export function Today() {
         </section>
       )}
       <section className="mt-4 rounded-xl p-4 text-sm" style={panel}><p className="font-semibold">Spaced recall · {recall.completed}/{DAILY_LIMIT} today</p><p className="mt-1" style={muted}>{recall.due} due · {recall.tracked} tracked concepts. Finish the coding attempt first; review takes only a few minutes.</p><Link to="/review" className="mt-2 inline-block underline">Open recall lab</Link></section>
+      <DailyAccountability attempts={state.attempts} now={now}/>
       <section className="mt-6 border-t border-slate-500 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm">{state.attempts.length} attempts · {independent} self-reported independent</p>

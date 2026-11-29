@@ -21,6 +21,7 @@ import { Engineering } from './routes/Engineering'
 import { Interview } from './routes/Interview'
 import { Flashcards } from './routes/Flashcards'
 import { Settings } from './routes/Settings'
+import { DeviceSettings } from './routes/DeviceSettings'
 import { MindMapRoute } from './routes/MindMapRoute'
 import { Stats } from './routes/Stats'
 import { Practice } from './routes/Practice'
@@ -30,13 +31,10 @@ import { Comeback } from './routes/Comeback'
 import { MistakeNotebook } from './routes/MistakeNotebook'
 import { WeaknessDrill } from './routes/WeaknessDrill'
 import { getSettings, clearAll } from './lib/storage'
-import { getDueTopicIds } from './lib/scheduler'
 import type { Achievement } from './lib/achievements'
-import { scheduleNudges, scheduleDailyStudyReminder } from './lib/notificationService'
 import { setLastPath } from './lib/engagement'
 import { REWARD_EVENT_NAME, type RewardNotice } from './lib/rewards'
 
-const APP_BASE = import.meta.env.BASE_URL
 const BREAK_INTERVAL_MS = 20 * 60 * 1000 // 20 minutes of VISIBLE use
 
 // ---- Active-time tracker ----
@@ -70,7 +68,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: string |
               ← Go home (keep progress)
             </button>
             <button
-              onClick={() => { clearAll(); window.location.reload() }}
+              onClick={() => { if(window.confirm('Delete ALL local study data? This cannot be undone without a backup.')){clearAll(); window.location.reload()} }}
               style={{ background: '#7f1d1d', color: '#fca5a5', padding: '8px 16px', border: '1px solid #991b1b', borderRadius: 8, cursor: 'pointer' }}
             >
               Reset app data &amp; reload
@@ -87,7 +85,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: string |
 }
 
 function AppShell() {
-  const { grantStreakBoost, reviewSchedules, flashcardSchedules } = useProgress()
+  const { grantStreakBoost } = useProgress()
   const location = useLocation()
   const [showBreak, setShowBreak] = useState(false)
   const [pendingAchievement, setPendingAchievement] = useState<Achievement | null>(null)
@@ -116,41 +114,6 @@ function AppShell() {
     window.addEventListener(REWARD_EVENT_NAME, onReward)
     return () => window.removeEventListener(REWARD_EVENT_NAME, onReward)
   }, [])
-
-  useEffect(() => {
-    const initTimer = setTimeout(() => {
-      if (!('Notification' in window) || Notification.permission !== 'granted') return
-      scheduleNudges()
-      const body = 'One Java problem today. Open your saved attempt and practice independently.'
-      // Display an in-app-triggered notification; this does not schedule background delivery.
-      scheduleDailyStudyReminder({
-        body,
-        url: '/',
-      })
-    }, 10_000)
-    const nudgeInterval = setInterval(scheduleNudges, 30 * 60 * 1000)
-    return () => {
-      clearTimeout(initTimer)
-      clearInterval(nudgeInterval)
-    }
-  }, [])
-
-  // Schedule review notifications once per session
-  useEffect(() => {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return
-    const dueCount = getDueTopicIds(reviewSchedules as never).length + getDueTopicIds(flashcardSchedules as never).length
-    if (dueCount > 0 && !sessionStorage.getItem('csm:notified-today')) {
-      sessionStorage.setItem('csm:notified-today', '1')
-      setTimeout(() => {
-        try {
-          new Notification('CS Mastery: Time to review', {
-            body: `${dueCount} item${dueCount > 1 ? 's' : ''} due for review today.`,
-            icon: `${APP_BASE}icon-192.png`,
-          })
-        } catch { /* Mobile browsers may require service-worker notifications. */ }
-      }, 5000)
-    }
-  }, [reviewSchedules, flashcardSchedules])
 
   useEffect(() => {
     // Start counting when tab becomes visible, stop when hidden
@@ -203,7 +166,7 @@ function AppShell() {
 
   return (
     <>
-      {showBreak && location.pathname !== '/' && location.pathname !== '/mission' && (
+      {showBreak && location.pathname !== '/' && location.pathname !== '/mission' && !location.pathname.startsWith('/engineering') && location.pathname !== '/interview' && location.pathname !== '/review' && (
         <BreakModal
           onBoost={() => { grantStreakBoost(); setShowBreak(false) }}
           onDismiss={() => setShowBreak(false)}
@@ -234,6 +197,7 @@ function AppShell() {
         <Route path="/mistakes" element={<MistakeNotebook />} />
         <Route path="/weakness-drill" element={<WeaknessDrill />} />
         <Route path="/flashcards/:id" element={<Flashcards />} />
+        <Route path="/device" element={<DeviceSettings />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/mindmap" element={<MindMapRoute />} />
         <Route path="/stats" element={<Stats />} />

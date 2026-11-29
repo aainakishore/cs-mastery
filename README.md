@@ -1,5 +1,9 @@
 # CS Mastery
 
+## iPhone and Mac setup / daily accountability
+
+Open **Device** from Today. Install from Safari Share → Add to Home Screen (Mac: Add to Dock if available), open once online, and test offline access. Set a recurring native Reminders alert at your preferred time or export the daily calendar event; import it and verify its alert. The web app does not schedule background notifications. Use Share progress / AirDrop or download a JSON backup; on the receiving device inspect and select entries, leaving conflicts unchecked unless you intend to replace an entire dataset. Export both devices first. No automatic sync. App updates require explicit confirmation; finish or copy unsaved forms before reloading. See [mobile reliability notes](MOBILE_RELIABILITY.md).
+
 ## Interview simulator
 
 Open **Interviews** from Today. Five round types, 19 prompts (four new DSA, six machine coding from engineering labs, nine written rounds), persistent wall-clock deadlines and frozen submissions. Run Java tests after submission using the local judge; review a self-assessed rubric and record next actions. Restart the judge after updating. No guaranteed unseen questions, external grading or hiring prediction. See [interview architecture](INTERVIEW_SIMULATOR.md).
