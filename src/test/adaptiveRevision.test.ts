@@ -67,6 +67,16 @@ describe('adaptive revision',()=>{
   expect(ingestSignals(s,signalsFromVisual({},day))).toBe(s)
   expect(ingestSignals(s,signalsFromVisual({[lab.id+'/'+scenario.id]:[wrong]},'2026-12-01'))).toBe(s)
  })
+ it('uses a new weak signal to shorten an established interval without reimporting old history',()=>{
+  let s=ingestSignals(EMPTY_REVISION,[seed()])
+  s=correct(s,'code:217','2026-12-01')
+  expect(s.records[0].dueDay).toBe('2026-12-04')
+  const weak:Signal={...seed(),id:'historical',weak:true,reason:'partial attempt'}
+  expect(ingestSignals(s,[weak]).records[0].stage).toBe(1)
+  s=ingestSignals(s,[{...weak,id:'recent',day:'2026-12-02'}])
+  expect(s.records[0].stage).toBe(0)
+  expect(s.records[0].dueDay).toBe('2026-12-03')
+ })
  it('distinguishes infrastructure failure from test failure and imports partials',()=>{
   const a:Attempt={problemId:217,day,code:'draft',outcome:'independent',hints:0,startedAt:0,finishedAt:1,testEvidence:{problemId:217,total:4,passed:0,status:'runner_error',cases:[{label:'example',status:'runner_error'}]}}
   expect(signalsFromAttempts([a],day)[0].weak).toBe(false)

@@ -42,7 +42,7 @@ export function AdaptiveReview(){
   const refresh=()=>{const day=localDay();setToday(day);try{setState(syncRevision(day));setError('')}catch{setState(revisionSnapshot(day));setError('Local storage unavailable. Reviews cannot be recorded until it is available.')}} 
   refresh()
   const timer=window.setInterval(()=>{if(localDay()!==today)refresh()},30000)
-  const storage=(event:StorageEvent)=>{if(event.key?.startsWith('csm:')||event.key===null)refresh()}
+  const storage=(event:StorageEvent)=>{if(event.key===null||['csm:'+REVISION_KEY,'csm:dailyEngineeringV1','csm:visualLabProgressV1'].includes(event.key))refresh()}
   window.addEventListener('storage',storage)
   return()=>{window.clearInterval(timer);window.removeEventListener('storage',storage)}
  },[today])

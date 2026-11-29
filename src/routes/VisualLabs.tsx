@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { get,set } from '../lib/storage'
-import { syncRevision } from '../lib/revisionStore'
+import { syncRevision,captureVisualChoice } from '../lib/revisionStore'
 import { LABS,VISUAL_KEY,scenarioKey,readAnswers,submitPrediction,predictionScore } from '../lib/visualLabs'
 import type { Lab,Scenario,Frame,VisualProgress,Tone } from '../lib/visualLabs'
 const panel={background:'var(--bg-card)',border:'1px solid var(--border)'}
@@ -50,7 +50,10 @@ function ScenarioPlayer({lab,scenario}:{lab:Lab;scenario:Scenario}){
     try{
       if(next.length===0)syncRevision() // Preserve observed mistakes before reset.
       set(VISUAL_KEY,{...load(),[key]:next});setError('')
-      try{syncRevision()}catch{setError('Prediction saved, but recall sync failed. Reopen Recall to retry.')}
+      try{
+        if(next.length>answers.length)captureVisualChoice(lab,scenario,next.length-1,next[next.length-1])
+        else syncRevision()
+      }catch{setError('Prediction saved, but recall sync failed. Reopen Recall to retry.')}
     }
     catch{setError('Predictions could not be saved. They are visible until you leave this lab.')}
     setAnswers(next)

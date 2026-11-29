@@ -77,7 +77,10 @@ export function ingestSignals(state:RevisionState,signals:readonly Signal[]):Rev
  return changed?{records:[...records.values()],seen:[...seen]}:state
 }
 export function dueRecords(state:RevisionState,today:string){
- const weak=(r:RecallRecord)=>r.reviews.at(-1)?.grade==='again'||r.reviews.at(-1)?.grade==='assisted'||!['initial attempt','visual prediction correct'].includes(r.reason)
+ const weak=(r:RecallRecord)=>{
+  const last=r.reviews.at(-1)
+  return last?.grade==='again'||last?.grade==='assisted'||(r.stage===0&&!['initial attempt','visual prediction correct'].includes(r.reason))
+ }
  return state.records.filter(r=>r.dueDay<=today).sort((a,b)=>Number(weak(b))-Number(weak(a))||a.dueDay.localeCompare(b.dueDay)||b.lapses-a.lapses||a.cardId.localeCompare(b.cardId))
 }
 export function reviewedToday(state:RevisionState,today:string){
@@ -86,7 +89,7 @@ export function reviewedToday(state:RevisionState,today:string){
 export function variantIndex(card:RecallCard,record:RecallRecord){return record.reviews.length%card.variants.length}
 export function recordRecall(state:RevisionState,cardId:string,variant:number,answer:string,reasoning:string,usedHelp:boolean,reveal:boolean,today:string):RevisionState{
  const record=state.records.find(r=>r.cardId===cardId),card=cardById(cardId)
- if(!record||!card||!validDay(today)||record.dueDay>today||reviewedToday(state,today)>=DAILY_LIMIT||variant!==variantIndex(card,record))return state
+ if(!record||!card||!validDay(today)||record.dueDay>today||record.reviews.some(r=>r.day===today)||reviewedToday(state,today)>=DAILY_LIMIT||variant!==variantIndex(card,record))return state
  if(!reveal&&(!answer.trim()||reasoning.trim().length<8))return state
  const correct=!reveal&&answerMatches(card.variants[variant],answer)
  const grade:Grade=!correct?'again':usedHelp?'assisted':'recalled'

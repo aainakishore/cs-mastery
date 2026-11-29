@@ -78,7 +78,7 @@ export function Today() {
         <section className="rounded-xl p-5" style={panel}>
           <h2 className="text-xl font-semibold">{PROBLEMS.find(p => p.id === todayAttempt?.problemId)?.title}</h2>
           <p className="mt-2">Recorded outcome: {todayAttempt?.outcome}. Independence is self-reported. {todayAttempt?.testEvidence ? `Local tests: ${todayAttempt.testEvidence.passed}/${todayAttempt.testEvidence.total} passed.` : 'No local test evidence.'}</p>
-          <p className="mt-3 text-sm" style={muted}>A recall card is scheduled for tomorrow. You can stop or complete up to three due recalls.</p>
+          <p className="mt-3 text-sm" style={muted}>This attempt feeds your recall schedule. You can stop or complete up to three due recalls.</p>
           <div className="mt-4 flex flex-wrap gap-4"><Link to="/review" className="underline">Recall queue ({recall.due} due)</Link><Link to="/mastery" className="underline">Review mastery evidence</Link>{todayAttempt&&labForProblem(todayAttempt.problemId)&&<Link to={'/visual-labs/'+labForProblem(todayAttempt.problemId)} className="underline">Related visual trace</Link>}</div>
         </section>
       ) : (
