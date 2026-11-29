@@ -4,7 +4,7 @@ import {get,set} from '../lib/storage'
 import {JavaJudge} from '../components/JavaJudge'
 import {ENGINEERING_LABS,INCIDENTS} from '../lib/engineeringBank'
 import type {EngineeringLab,Incident} from '../lib/engineeringBank'
-import {ENGINEERING_KEY,normalizeEngineering,newDraft,updateDraft,recordLab,recordIncident,recordPortfolio,engineeringSummary} from '../lib/engineeringLab'
+import {ENGINEERING_KEY,normalizeEngineering,newDraft,updateDraft,recordLab,recordIncident,recordPortfolio,engineeringSummary,passedLab} from '../lib/engineeringLab'
 import type {EngineeringState,LabDraft} from '../lib/engineeringLab'
 import {PORTFOLIO,PORTFOLIO_EVIDENCE} from '../lib/syllabusCurriculum'
 const panel={background:'var(--bg-card)',border:'1px solid var(--border)'}
@@ -29,6 +29,7 @@ function Workbench({lab,state,save}:{lab:EngineeringLab;state:EngineeringState;s
    <details className="text-sm"><summary className="cursor-pointer">Example test and expected output</summary><pre className="mt-2 whitespace-pre-wrap break-words">{lab.example}</pre><p>Expected: {lab.expected}</p></details>
    <p className="text-sm" style={muted}>Checks: {lab.caseNames.join(' · ')}. Tests are public; do not code only for these examples.</p>
   </div>
+  <p className="text-xs" style={muted}>Restart your local Python judge after upgrading. iPhone drafts stay on the iPhone unless you export or copy them to Mac.</p>
   {!draft?<button className={btn} onClick={()=>change(newDraft(lab.id))}>Start assignment</button>:<>
    <div className="flex flex-wrap justify-between gap-2 text-sm"><span>Elapsed wall time: {Math.floor(elapsed/60)}m {elapsed%60}s</span><span>{elapsed>lab.minutes*60?'Over target; finish at your pace':'Target '+lab.minutes+'m'}</span></div>
    <label className="block text-sm">Implementation (Solution.java)<textarea className={field+' font-mono'} style={panel} rows={16} maxLength={32768} spellCheck={false} autoCapitalize="off" autoCorrect="off" value={draft.source} onChange={e=>change({...draft,source:e.target.value})}/></label>
@@ -40,7 +41,7 @@ function Workbench({lab,state,save}:{lab:EngineeringLab;state:EngineeringState;s
    <label className="block text-sm">Engineering notes: invariant, complexity, edge cases, failures and trade-offs<textarea className={field} style={panel} rows={5} maxLength={8000} value={draft.notes} onChange={e=>change({...draft,notes:e.target.value})}/></label>
    <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={draft.usedHelp} onChange={e=>change({...draft,usedHelp:e.target.checked})}/> Used AI, notes, solution or other help</label>
    <p className="text-sm"><strong>Change request:</strong> {lab.change}</p>
-   {record?<div className="rounded-lg border p-3 text-sm">Evidence recorded for this session. <Link to="/mastery" className="underline">Assess mastery separately</Link>.</div>:<button className={btn} disabled={result?.status!=='passed'||draft.notes.trim().length<20||draft.source===lab.starter} onClick={()=>save(recordLab(state,lab.id))}>Record passing implementation</button>}
+   {record?<div className="rounded-lg border p-3 text-sm">Evidence recorded for this session. <Link to="/mastery" className="underline">Assess mastery separately</Link>.</div>:<button className={btn} disabled={!passedLab(lab.id,result)||draft.notes.trim().length<20||draft.source===lab.starter} onClick={()=>save(recordLab(state,lab.id))}>Record passing implementation</button>}
    {record&&<button className="underline text-sm" onClick={()=>change(newDraft(lab.id))}>Start fresh attempt (previous evidence retained)</button>}
    <p className="text-xs" style={muted}>Edits invalidate the previous test result. Time includes breaks; it is not proctored. A passing run is not production certification.</p>
   </>}

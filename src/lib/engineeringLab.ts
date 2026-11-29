@@ -26,7 +26,8 @@ export function normalizeEngineering(raw:unknown):EngineeringState{
   if(validDraft(d))drafts[lab.id]={source:d.source,startedAt:d.startedAt,notes:d.notes,usedHelp:d.usedHelp,...(d.testedSource===d.source&&isJudgeResult(d.result,lab.id)?{testedSource:d.source,result:d.result}:{})}
  }
  const evidence=Array.isArray(r.evidence)?r.evidence.filter(e=>e&&finite(e.labId)&&validDraft(e)&&finite(e.finishedAt)&&e.finishedAt>=e.startedAt&&e.notes.trim().length>=20&&passedLab(e.labId,e.result)):[]
- const incidents=Array.isArray(r.incidents)?r.incidents.filter(e=>e&&INCIDENTS.some(i=>i.id===e.id&&Number.isInteger(e.choice)&&e.choice>=0&&e.choice<i.options.length)&&finite(e.at)&&text(e.reasoning,4000)&&e.reasoning.trim().length>=12):[]
+ const incidentRows=Array.isArray(r.incidents)?r.incidents.filter(e=>e&&INCIDENTS.some(i=>i.id===e.id&&Number.isInteger(e.choice)&&e.choice>=0&&e.choice<i.options.length)&&finite(e.at)&&text(e.reasoning,4000)&&e.reasoning.trim().length>=12):[]
+ const incidents=incidentRows.sort((a,b)=>a.at-b.at).filter((e,i,all)=>all.findIndex(x=>x.id===e.id)===i)
  if(r.portfolio&&typeof r.portfolio==='object')for(const [k,v] of Object.entries(r.portfolio))if(/^[0-2]:[0-7]$/.test(k)&&text(v,4000)&&v.trim().length>=20)portfolio[k]=v
  return {drafts,evidence,incidents,portfolio}
 }
