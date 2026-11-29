@@ -59,10 +59,11 @@ export function Today() {
     <main className="mx-auto min-h-screen max-w-2xl px-4 pb-12 pt-6 sm:px-8" style={{ color: 'var(--text-primary)' }}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm font-semibold tracking-wide">CS Mastery / Today</span>
-        <nav className="flex gap-4 text-sm" aria-label="Other learning tools">
+        <nav className="flex flex-wrap gap-3 text-sm" aria-label="Other learning tools">
           <Link to="/mastery" className="underline">Mastery</Link>
           <Link to="/syllabus" className="underline">Syllabus</Link>
           <Link to="/visual-labs" className="underline">Visual labs</Link>
+          <Link to="/engineering" className="underline">Engineering lab</Link>
           <Link to="/library" className="underline">Library</Link>
           <Link to="/review" className="underline">Recall ({recall.due} due)</Link>
           <Link to="/settings" className="underline">Settings</Link>
