@@ -1,4 +1,5 @@
 import { get, set } from './storage'
+import { localDay } from './dailyEngineering'
 
 export type EngagementEventType =
   | 'topicVisited'
@@ -48,7 +49,7 @@ const EVENTS_KEY = 'engagementEvents'
 const LAST_PATH_KEY = 'lastPath'
 
 function dayKey(date = new Date()): string {
-  return date.toISOString().slice(0, 10)
+  return localDay(date)
 }
 
 export function getCurrentWeekKey(date = new Date()): string {
@@ -95,16 +96,16 @@ export function hasCompletedBossChallengeThisWeek(): boolean {
 
 export function getDailyQuestCompletion(): DailyQuestCompletion {
   const today = dayKey()
-  const todayEvents = events().filter((event) => event.at.startsWith(today))
+  const todayEvents = events().filter((event) => dayKey(new Date(event.at)) === today)
   const quizWins = todayEvents.filter((event) => event.type === 'quizCompleted' && event.passed).length
   const reviews = todayEvents.filter((event) => event.type === 'reviewCompleted').length
   const cards = todayEvents.filter((event) => event.type === 'flashcardsCompleted').length
-  const visitedTopic = (getLastPath() ?? '').startsWith('/topic/') ? 1 : 0
+  const visitedTopic = todayEvents.filter(event => event.type === 'topicVisited').length
   const quests: Quest[] = [
-    { id: 'quiz', title: 'Pass one quiz', description: 'Turn one topic into a win.', route: '/', count: quizWins, target: 1 },
+    { id: 'quiz', title: 'Pass one quiz', description: 'Turn one topic into a win.', route: '/library', count: quizWins, target: 1 },
     { id: 'review', title: 'Clear review', description: 'Keep spaced repetition warm.', route: '/review', count: reviews, target: 1 },
     { id: 'cards', title: 'Run flashcards', description: 'Rehearse recall before it fades.', route: '/review', count: cards, target: 1 },
-    { id: 'visit', title: 'Open one topic guide', description: 'Touch one concept to restart learning context.', route: '/', count: visitedTopic, target: 1 },
+    { id: 'visit', title: 'Open one topic guide', description: 'Touch one concept to restart learning context.', route: '/library', count: visitedTopic, target: 1 },
   ]
   const completed = quests.filter((quest) => quest.count >= quest.target).length
   return {

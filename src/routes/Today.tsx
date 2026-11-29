@@ -1,0 +1,117 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { get, set } from '../lib/storage'
+import { PROBLEMS, EMPTY, FOCUS_MS, localDay, selectProblem, completedToday, startAttempt, revealHint, finishAttempt } from '../lib/dailyEngineering'
+import type { Outcome, PracticeState } from '../lib/dailyEngineering'
+
+const KEY = 'dailyEngineeringV1'
+const panel = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
+const muted = { color: 'var(--text-muted)' }
+const primary = 'rounded-lg bg-teal-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50'
+const secondary = 'rounded-lg border border-slate-500 px-4 py-2 text-sm font-medium'
+
+function readState(): PracticeState {
+  const stored = get<PracticeState>(KEY)
+  if (!stored || !Array.isArray(stored.attempts)) return EMPTY
+  return stored
+}
+
+export function Today() {
+  const [state, setState] = useState(readState)
+  const [now, setNow] = useState(Date.now)
+  const [error, setError] = useState('')
+  const [outcome, setOutcome] = useState<Outcome>('partial')
+  const [historyOpen, setHistoryOpen] = useState(false)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  function save(next: PracticeState) {
+    try {
+      set(KEY, next)
+      setState(next)
+      setError('')
+    } catch {
+      // Keep the edited text visible; do not imply it survived a reload.
+      setState(next)
+      setError('Unable to save locally. Copy your work before closing this page.')
+    }
+  }
+  const draft = state.draft
+  const problem = PROBLEMS.find(p => p.id === draft?.problemId) ?? selectProblem(state.attempts)
+  const done = completedToday(state, new Date(now))
+  const todayAttempt = state.attempts.find(a => a.day === localDay(new Date(now)))
+  const remaining = draft ? Math.max(0, Math.ceil((FOCUS_MS - (now - draft.startedAt)) / 1000)) : 1500
+  const timer = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0')
+  const independent = state.attempts.filter(a => a.outcome === 'independent').length
+  return (
+    <main className="mx-auto min-h-screen max-w-2xl px-4 pb-12 pt-6 sm:px-8" style={{ color: 'var(--text-primary)' }}>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-sm font-semibold tracking-wide">CS Mastery / Today</span>
+        <nav className="flex gap-4 text-sm" aria-label="Other learning tools">
+          <Link to="/library" className="underline">Library</Link>
+          <Link to="/review" className="underline">Review</Link>
+          <Link to="/settings" className="underline">Settings</Link>
+        </nav>
+      </header>
+      <div className="my-8">
+        <p className="text-xs uppercase tracking-widest" style={muted}>{localDay(new Date(now))} · Java practice</p>
+        <h1 className="mt-2 text-3xl font-bold">{done ? 'Today’s attempt is recorded.' : 'One problem. Start here.'}</h1>
+        <p className="mt-2 text-sm" style={muted}>Independent thinking first. No XP, no mastery credit for opening a lesson.</p>
+      </div>
+      {error && <div role="alert" className="mb-4 rounded-lg border border-red-500 p-3 text-sm">{error} <button className="underline" onClick={() => save(state)}>Retry save</button></div>}
+      {done ? (
+        <section className="rounded-xl p-5" style={panel}>
+          <h2 className="text-xl font-semibold">{PROBLEMS.find(p => p.id === todayAttempt?.problemId)?.title}</h2>
+          <p className="mt-2">Recorded outcome: {todayAttempt?.outcome}. Self-reported, not verified.</p>
+          <p className="mt-3 text-sm" style={muted}>Tomorrow, reconstruct the approach without notes. You can stop for today or revisit a concept.</p>
+          <Link to="/review" className="mt-4 inline-block underline">Open existing review queue</Link>
+        </section>
+      ) : (
+        <section className="space-y-4 rounded-xl p-5" style={panel}>
+          <p className="text-xs font-semibold uppercase tracking-wider" style={muted}>LeetCode {problem.id} · {problem.pattern}</p>
+          <h2 className="text-2xl font-bold">{problem.title}</h2>
+          <p>{problem.prompt}</p>
+          <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg border border-slate-500 p-4 text-sm">{problem.example}</pre>
+          <p className="text-sm" style={muted}>{problem.constraint}</p>
+          {!draft ? (
+            <>
+              <button className={primary} onClick={() => save(startAttempt(state))}>Start 25-minute attempt</button>
+              <p className="text-sm" style={muted}>Only have five minutes? Start, write your reasoning, and record a partial attempt. No penalty.</p>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-3 border-y border-slate-500 py-3">
+                <span className="text-sm">{remaining > 0 ? 'Independent attempt' : 'Hints now available'}</span>
+                <span className="font-mono text-2xl tabular-nums" aria-label="Wall-clock time remaining">{timer}</span>
+              </div>
+              <label className="block text-sm font-semibold" htmlFor="attempt-code">Your Java code / reasoning</label>
+              <textarea id="attempt-code" spellCheck={false} autoCapitalize="off" autoCorrect="off" rows={10} className="w-full rounded-lg border border-slate-500 p-3 font-mono text-sm" style={{ background: 'var(--bg-input)' }} value={draft.code} onChange={e => save({ ...state, draft: { ...draft, code: e.target.value } })} placeholder="Write the invariant, approach, edge cases or Java implementation..." />
+              <p className="text-xs" style={muted}>Draft saves on this device. Timer uses wall-clock time, including time away.</p>
+              <button className={secondary + ' disabled:opacity-50'} disabled={remaining > 0 || draft.hints >= problem.hints.length} onClick={() => save(revealHint(state))}>Reveal next hint ({draft.hints}/{problem.hints.length})</button>
+              {problem.hints.slice(0, draft.hints).map((hint, i) => <p key={hint} className="text-sm">Hint {i + 1}: {hint}</p>)}
+              <a className="block text-sm underline" href={'https://leetcode.com/problems/' + problem.slug + '/'} target="_blank" rel="noreferrer">Open LeetCode to execute and submit Java</a>
+              <fieldset className="space-y-2">
+                <legend className="mb-2 text-sm font-semibold">Record an honest outcome</legend>
+                {([{ id: 'partial', label: 'Partial / stuck' }, { id: 'assisted', label: 'Solved with help (including AI)' }, { id: 'independent', label: 'Solved without help and tested externally' }] as const).map(option => (
+                  <label key={option.id} className="flex items-start gap-2 text-sm">
+                    <input type="radio" name="outcome" value={option.id} disabled={option.id === 'independent' && draft.hints > 0} checked={(draft.hints > 0 && outcome === 'independent' ? 'assisted' : outcome) === option.id} onChange={() => setOutcome(option.id)} />
+                    {option.label}
+                  </label>
+                ))}
+              </fieldset>
+              <button className={primary} disabled={!draft.code.trim()} onClick={() => save(finishAttempt(state, outcome))}>Save attempt and finish today</button>
+            </>
+          )}
+        </section>
+      )}
+      <section className="mt-6 border-t border-slate-500 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm">{state.attempts.length} attempts · {independent} self-reported independent</p>
+          <button className="text-sm underline" onClick={() => setHistoryOpen(!historyOpen)} aria-expanded={historyOpen}>{historyOpen ? 'Hide history' : 'Attempt history'}</button>
+        </div>
+        {historyOpen && <div className="mt-3 space-y-3">{[...state.attempts].reverse().map(a => <details className="rounded-lg p-3" style={panel} key={a.startedAt}><summary className="cursor-pointer text-sm">{a.day} · LC {a.problemId} · {a.outcome}</summary><pre className="mt-2 whitespace-pre-wrap break-words text-sm">{a.code}</pre></details>)}</div>}
+      </section>
+    </main>
+  )
+}

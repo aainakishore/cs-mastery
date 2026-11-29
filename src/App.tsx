@@ -7,6 +7,7 @@ import { AchievementToast } from './components/AchievementToast'
 import { RewardToast } from './components/RewardToast'
 import { RewardBurst } from './components/RewardBurst'
 import { Home } from './routes/Home'
+import { Today } from './routes/Today'
 import { Topic } from './routes/Topic'
 import { Quiz } from './routes/Quiz'
 import { Result } from './routes/Result'
@@ -25,7 +26,7 @@ import { WeaknessDrill } from './routes/WeaknessDrill'
 import { getSettings, clearAll } from './lib/storage'
 import { getDueTopicIds } from './lib/scheduler'
 import type { Achievement } from './lib/achievements'
-import { requestPermission, scheduleNudges, scheduleDailyStudyReminder, scheduleWeeklyVideoReminder } from './lib/notificationService'
+import { scheduleNudges, scheduleDailyStudyReminder, scheduleWeeklyVideoReminder } from './lib/notificationService'
 import { getDailyQuestCompletion, setLastPath } from './lib/engagement'
 import { REWARD_EVENT_NAME, type RewardNotice } from './lib/rewards'
 
@@ -112,7 +113,7 @@ function AppShell() {
 
   useEffect(() => {
     const initTimer = setTimeout(async () => {
-      await requestPermission()
+      if (!('Notification' in window) || Notification.permission !== 'granted') return
       scheduleNudges()
       const daily = getDailyQuestCompletion()
       const body = daily.nextQuest
@@ -121,7 +122,7 @@ function AppShell() {
       // Schedule SW-based notifications (work when app is closed, show on iPhone home screen)
       scheduleDailyStudyReminder({
         body,
-        url: daily.nextQuest?.route ?? '/review',
+        url: '/',
       })
       scheduleWeeklyVideoReminder()
     }, 10_000)
@@ -198,7 +199,7 @@ function AppShell() {
 
   return (
     <>
-      {showBreak && (
+      {showBreak && location.pathname !== '/' && location.pathname !== '/mission' && (
         <BreakModal
           onBoost={() => { grantStreakBoost(); setShowBreak(false) }}
           onDismiss={() => setShowBreak(false)}
@@ -208,8 +209,10 @@ function AppShell() {
       <RewardToast reward={rewardNotice} onDone={() => setRewardNotice(null)} />
       <RewardBurst reward={rewardNotice} onDone={() => setRewardNotice(null)} />
       <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/mission" element={<DailyMission />} />
+        <Route path="/" element={<Today />} />
+        <Route path="/library" element={<Home />} />
+        <Route path="/mission" element={<Today />} />
+        <Route path="/quests" element={<DailyMission />} />
         <Route path="/comeback" element={<Comeback />} />
         <Route path="/topic/:id" element={<Topic />} />
         <Route path="/quiz/:id" element={<Quiz />} />
