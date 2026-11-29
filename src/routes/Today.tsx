@@ -7,6 +7,7 @@ import { retentionSummary,DAILY_LIMIT } from '../lib/adaptiveRevision'
 import { DailyAccountability } from '../components/DailyAccountability'
 import { JavaJudge } from '../components/JavaJudge'
 import { labForProblem } from '../lib/visualLabs'
+import { isJudgeResult } from '../lib/javaJudge'
 import type { JudgeResult } from '../lib/javaJudge'
 import type { Outcome, PracticeState } from '../lib/dailyEngineering'
 
@@ -31,7 +32,7 @@ export function Today() {
   const [revision,setRevision]=useState(()=>revisionSnapshot())
   const day=localDay(new Date(now))
   useEffect(()=>{try{setRevision(syncRevision(day))}catch{setRevision(revisionSnapshot(day))}},[day,state.attempts])
-  const [evaluation, setEvaluation] = useState<{ source: string; result: JudgeResult } | null>(()=>get("dailyJudgeDraftV1"))
+  const [evaluation, setEvaluation] = useState<{ startedAt:number; source: string; result: JudgeResult } | null>(()=>get("dailyJudgeDraftV1"))
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
@@ -49,7 +50,7 @@ export function Today() {
   }
   const draft = state.draft
   const problem = PROBLEMS.find(p => p.id === draft?.problemId) ?? selectProblem(state.attempts)
-  const result = evaluation && draft && evaluation.source === draft.code && evaluation.result.problemId === draft.problemId ? evaluation.result : null
+  const result = evaluation && draft && evaluation.startedAt === draft.startedAt && evaluation.source === draft.code && isJudgeResult(evaluation.result,draft.problemId) ? evaluation.result : null
   const done = completedToday(state, new Date(now))
   const todayAttempt = state.attempts.find(a => a.day === localDay(new Date(now)))
   const remaining = draft ? Math.max(0, Math.ceil((FOCUS_MS - (now - draft.startedAt)) / 1000)) : 1500
@@ -106,7 +107,7 @@ export function Today() {
               <p className="text-xs" style={muted}>Draft saves on this device. Timer uses wall-clock time, including time away.</p>
               <button className={secondary + ' disabled:opacity-50'} disabled={remaining > 0 || draft.hints >= problem.hints.length} onClick={() => save(revealHint(state))}>Reveal next hint ({draft.hints}/{problem.hints.length})</button>
               {problem.hints.slice(0, draft.hints).map((hint, i) => <p key={hint} className="text-sm">Hint {i + 1}: {hint}</p>)}
-              <JavaJudge key={draft.startedAt} problemId={problem.id} source={draft.code} onStarter={code => save({ ...state, draft: { ...draft, code } })} onResult={(result, source) => {setEvaluation({result,source});try{set("dailyJudgeDraftV1",{result,source})}catch{/* result remains visible until reload */}}} result={result} />
+              <JavaJudge key={draft.startedAt} problemId={problem.id} source={draft.code} onStarter={code => save({ ...state, draft: { ...draft, code } })} onResult={(result, source) => {setEvaluation({startedAt:draft.startedAt,result,source});try{set("dailyJudgeDraftV1",{startedAt:draft.startedAt,result,source})}catch{/* result remains visible until reload */}}} result={result} />
               <a className="block text-sm underline" href={'https://leetcode.com/problems/' + problem.slug + '/'} target="_blank" rel="noreferrer">Open LeetCode to execute and submit Java</a>
               <fieldset className="space-y-2">
                 <legend className="mb-2 text-sm font-semibold">Record an honest outcome</legend>

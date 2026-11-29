@@ -7,7 +7,7 @@ type Entries=Record<string,StoredValue>
 interface ExportEnvelope {app:'cs-mastery';version:1;exportedAt:string;checksum:string;entries:Entries}
 const MAX_ENTRIES=1000
 const MAX_BYTES=8*1024*1024
-const deviceKeys=new Set(['csm:auditLog','csm:rateLimits','csm:allowPublicAIUrl','csm:settings','csm:accountabilityV1'])
+const deviceKeys=new Set(['csm:auditLog','csm:rateLimits','csm:allowPublicAIUrl','csm:settings','csm:accountabilityV1','csm:activeMs','csm:sessionStart','csm:lastDailyReminder','csm:lastWeeklyVideoReminder','csm:dailyJudgeDraftV1'])
 const validDate=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))
 const validValue=(v:unknown):v is StoredValue=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.hasOwn(v,'data')&&validDate((v as StoredValue).updatedAt)
 const validKey=(k:string)=>/^csm:[a-zA-Z0-9:_./-]{1,180}$/.test(k)&&!deviceKeys.has(k)
@@ -37,7 +37,10 @@ export function parseBackup(text:string):Entries{
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Invalid backup entries')
  const rows=Object.entries(raw)
  if(rows.length>MAX_ENTRIES)throw Error('Too many backup entries')
- for(const [k,v] of rows)if(!/^csm:[a-zA-Z0-9:_./-]{1,180}$/.test(k)||!validValue(v))throw Error('Invalid stored entry: '+k)
+ for(const [k,v] of rows){
+  if(deviceKeys.has(k))continue // older exports included raw device-local values
+  if(!/^csm:[a-zA-Z0-9:_./-]{1,180}$/.test(k)||!validValue(v))throw Error('Invalid stored entry: '+k)
+ }
  return transferable(raw as Entries)
 }
 export interface ImportRow {key:string;kind:'new'|'conflict';incoming:StoredValue;local?:StoredValue}

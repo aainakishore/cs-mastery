@@ -221,7 +221,7 @@ export function Settings() {
            </button>
          </div>
 
-        <div className="text-center text-xs" style={{ color: 'var(--text-subtle)' }}>CS Mastery v1.0 — No network. No accounts. 100% local.</div>
+        <div className="text-center text-xs" style={{ color: 'var(--text-subtle)' }}>CS Mastery · Local study data · No account required.</div>
 
         </div>{/* end max-w-2xl */}
       </div>{/* end w-full */}

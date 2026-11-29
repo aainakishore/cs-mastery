@@ -39,6 +39,9 @@ describe('backup safety',()=>{
   expect(JSON.parse(localStorage.getItem('csm:dailyEngineeringV1')!).data.attempts).toHaveLength(1)
   expect(JSON.parse(localStorage.getItem('csm:new')!).updatedAt).toBe(recent)
  })
+ it('reads legacy backups with raw device housekeeping without transferring it',()=>{
+  expect(parseBackup(JSON.stringify({'csm:activeMs':123,'csm:allowPublicAIUrl':1,'csm:dailyEngineeringV1':{data:{attempts:[a]},updatedAt:old}}))).toEqual({'csm:dailyEngineeringV1':{data:{attempts:[a]},updatedAt:old}})
+ })
  it('rejects stale preview before applying any change',()=>{
   const rows=planImport({'csm:a':{data:1,updatedAt:old}},{})
   localStorage.setItem('csm:a',JSON.stringify({data:2,updatedAt:recent}))
