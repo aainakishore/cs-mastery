@@ -53,6 +53,7 @@ export function Today() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm font-semibold tracking-wide">CS Mastery / Today</span>
         <nav className="flex gap-4 text-sm" aria-label="Other learning tools">
+          <Link to="/mastery" className="underline">Mastery</Link>
           <Link to="/library" className="underline">Library</Link>
           <Link to="/review" className="underline">Review</Link>
           <Link to="/settings" className="underline">Settings</Link>
@@ -69,7 +70,7 @@ export function Today() {
           <h2 className="text-xl font-semibold">{PROBLEMS.find(p => p.id === todayAttempt?.problemId)?.title}</h2>
           <p className="mt-2">Recorded outcome: {todayAttempt?.outcome}. Independence is self-reported. {todayAttempt?.testEvidence ? `Local tests: ${todayAttempt.testEvidence.passed}/${todayAttempt.testEvidence.total} passed.` : 'No local test evidence.'}</p>
           <p className="mt-3 text-sm" style={muted}>Tomorrow, reconstruct the approach without notes. You can stop for today or revisit a concept.</p>
-          <Link to="/review" className="mt-4 inline-block underline">Open existing review queue</Link>
+          <div className="mt-4 flex flex-wrap gap-4"><Link to="/review" className="underline">Review queue</Link><Link to="/mastery" className="underline">Review mastery evidence</Link></div>
         </section>
       ) : (
         <section className="space-y-4 rounded-xl p-5" style={panel}>
