@@ -73,7 +73,7 @@ export function Mastery() {
   }
   const date=()=>new Date().toISOString()
   return <main className="mx-auto min-h-screen max-w-3xl px-4 pb-12 pt-6 sm:px-8" style={{color:'var(--text-primary)'}}>
-    <header className="flex flex-wrap justify-between gap-3 text-sm"><Link to="/" className="underline">Today</Link><Link to="/library" className="underline">Library</Link><Link to="/review" className="underline">Review</Link></header>
+    <header className="flex flex-wrap justify-between gap-3 text-sm"><Link to="/" className="underline">Today</Link><Link to="/syllabus" className="underline">Syllabus</Link><Link to="/library" className="underline">Library</Link><Link to="/review" className="underline">Review</Link></header>
     <h1 className="mt-8 text-3xl font-bold">Engineering mastery</h1>
     <p className="mt-2 text-sm" style={muted}>₹50–100 LPA syllabus · Documented self-assessment, not an externally verified credential or a hiring prediction.</p>
     <section className="mt-6 space-y-3 rounded-xl p-5" style={panel}>

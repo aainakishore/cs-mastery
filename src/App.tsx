@@ -9,6 +9,7 @@ import { RewardBurst } from './components/RewardBurst'
 import { Home } from './routes/Home'
 import { Today } from './routes/Today'
 import { Mastery } from './routes/Mastery'
+import { Syllabus } from './routes/Syllabus'
 import { Topic } from './routes/Topic'
 import { Quiz } from './routes/Quiz'
 import { Result } from './routes/Result'
@@ -209,6 +210,7 @@ function AppShell() {
       <RewardBurst reward={rewardNotice} onDone={() => setRewardNotice(null)} />
       <Routes>
         <Route path="/" element={<Today />} />
+        <Route path="/syllabus" element={<Syllabus />} />
         <Route path="/mastery" element={<Mastery />} />
         <Route path="/library" element={<Home />} />
         <Route path="/mission" element={<Today />} />

@@ -54,6 +54,7 @@ export function Today() {
         <span className="text-sm font-semibold tracking-wide">CS Mastery / Today</span>
         <nav className="flex gap-4 text-sm" aria-label="Other learning tools">
           <Link to="/mastery" className="underline">Mastery</Link>
+          <Link to="/syllabus" className="underline">Syllabus</Link>
           <Link to="/library" className="underline">Library</Link>
           <Link to="/review" className="underline">Review</Link>
           <Link to="/settings" className="underline">Settings</Link>

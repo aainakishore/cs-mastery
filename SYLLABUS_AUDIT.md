@@ -1,0 +1,11 @@
+# Syllabus crosswalk / PR4
+
+Source: 50–100 LPA Engineering Syllabus A4, 27 November 2026, pp. 6–25, 27. This is a grouped requirements crosswalk, not a complete line-by-line semantic content review. All 32 DSA rows and their LeetCode IDs, seven tracks and 33 mastery groups, machine coding, system design, papers, portfolio and phase sequence are represented. Selected resource links are copied from the PDF; not re-verified.
+
+Repository inventory: 135 lesson JSON files at the starting commit. Representative sample inspected: arrays, graphs, DP, JVM memory, Linux, concurrency, SQL, DB internals, distributed systems, API design, advanced structures, inference, RAG, Python, ML, CI/CD and both embedded-database files. Both embedded-database files use the same ID. The runtime now chooses first path in lexical order (foundations for this duplicate); excluded file remains in repo for future editorial merge, existing ID/progress preserved. No deletion or storage reset.
+
+Coverage is intentionally conservative: linked means a candidate lesson exists, not complete coverage. Review means manual gap note, unresolved candidate, thin guide/quiz, design-only project or legacy source-only coding mode. Unmapped means no candidate lesson, not proof no relevant material exists anywhere. Thin thresholds are provisional. Declared JSON lab count is not runtime executable coverage (many routes use generated or simulated exercises). No credits change.
+
+Priority: Java/JVM, OS, networking, databases, LLD, greedy/intervals and testing. For these gaps PR4 includes diagnostic tasks and external practice IDs, not full replacement lessons. Advanced AI and optional front-end/finance remain accessible without competing for the daily Java workflow. No real runtime for additional DSA problems beyond PR2's eight. Practice banks are prompts/lists, not implemented graded labs. Detailed lesson authoring, visualization, adaptive revision, production labs and interviews are later work.
+
+Validation: npm test -- --run; npm run build. Open Today → Syllabus; filter by track/gaps/search; follow lesson and practice links, confirm unique IDs, confirm Mastery unchanged. Test iPhone viewport. CI and browser/device validation pending.
