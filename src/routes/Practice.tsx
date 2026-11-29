@@ -12,10 +12,11 @@
 //  activities when the topic JSON includes `analyze` / `evaluate` fields.
 // ============================================================================
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { Link, useParams, useNavigate } from 'react-router-dom'
 import { Layout } from '../components/Layout'
 import { getTopicById } from '../content'
 import { kindForTopic } from '../lib/practiceRegistry'
+import { labsForTopic } from '../lib/visualLabs'
 import { getPracticePlan, getDrillSupplement } from '../content/practicePlans'
 import {
   addCompleted, loadCompleted, loadLabFlatCompleted, loadLabProgress,
@@ -83,6 +84,7 @@ export function Practice() {
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{effectivePlan.intro}</p>
         </div>
 
+        {labsForTopic(topic.id).map(l=><Link key={l.id} to={'/visual-labs/'+l.id} className="block rounded-lg border border-slate-500 p-3 text-sm underline">Interactive visual trace: {l.title}</Link>)}
         <Suspense fallback={<div className="text-center p-6" style={{ color: 'var(--text-muted)' }}>Loading...</div>}>
           {renderKind(kind, effectivePlan, persist, completed)}
         </Suspense>

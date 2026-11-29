@@ -1,5 +1,9 @@
 # CS Mastery
 
+## Visual learning labs
+
+Open **Visual labs** from Today, Syllabus or relevant topic/practice pages. Eleven deterministic labs with two scenarios each cover hashing, binary search, linked lists, sliding windows, recursion, collisions, references, transactions, TCP, replication and KV-cache memory. Lock predictions before revealing the next state; saved answers resume on the same device. These are comprehension exercises, not mastery credits. See [visual lab architecture and limitations](VISUAL_LABS.md).
+
 ## Syllabus and curriculum audit
 
 Open **Syllabus** from Today. Browse the seven tracks, candidate lessons, depth flags, DSA problem IDs, practical task banks and 9–12 month sequence. Candidate links do not prove complete coverage; use Mastery to record independent evidence. See [crosswalk audit and limitations](SYLLABUS_AUDIT.md).

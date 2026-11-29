@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { get, set } from '../lib/storage'
 import { PROBLEMS, EMPTY, FOCUS_MS, localDay, selectProblem, completedToday, startAttempt, revealHint, finishAttempt } from '../lib/dailyEngineering'
 import { JavaJudge } from '../components/JavaJudge'
+import { labForProblem } from '../lib/visualLabs'
 import type { JudgeResult } from '../lib/javaJudge'
 import type { Outcome, PracticeState } from '../lib/dailyEngineering'
 
@@ -55,6 +56,7 @@ export function Today() {
         <nav className="flex gap-4 text-sm" aria-label="Other learning tools">
           <Link to="/mastery" className="underline">Mastery</Link>
           <Link to="/syllabus" className="underline">Syllabus</Link>
+          <Link to="/visual-labs" className="underline">Visual labs</Link>
           <Link to="/library" className="underline">Library</Link>
           <Link to="/review" className="underline">Review</Link>
           <Link to="/settings" className="underline">Settings</Link>
@@ -71,7 +73,7 @@ export function Today() {
           <h2 className="text-xl font-semibold">{PROBLEMS.find(p => p.id === todayAttempt?.problemId)?.title}</h2>
           <p className="mt-2">Recorded outcome: {todayAttempt?.outcome}. Independence is self-reported. {todayAttempt?.testEvidence ? `Local tests: ${todayAttempt.testEvidence.passed}/${todayAttempt.testEvidence.total} passed.` : 'No local test evidence.'}</p>
           <p className="mt-3 text-sm" style={muted}>Tomorrow, reconstruct the approach without notes. You can stop for today or revisit a concept.</p>
-          <div className="mt-4 flex flex-wrap gap-4"><Link to="/review" className="underline">Review queue</Link><Link to="/mastery" className="underline">Review mastery evidence</Link></div>
+          <div className="mt-4 flex flex-wrap gap-4"><Link to="/review" className="underline">Review queue</Link><Link to="/mastery" className="underline">Review mastery evidence</Link>{todayAttempt&&labForProblem(todayAttempt.problemId)&&<Link to={'/visual-labs/'+labForProblem(todayAttempt.problemId)} className="underline">Related visual trace</Link>}</div>
         </section>
       ) : (
         <section className="space-y-4 rounded-xl p-5" style={panel}>

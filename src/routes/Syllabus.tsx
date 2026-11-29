@@ -7,6 +7,7 @@ import { syllabusCoverage } from '../lib/syllabusCoverage'
 import { MASTERY_KEY,normalizeMastery,readiness } from '../lib/mastery'
 import { get } from '../lib/storage'
 import { PROBLEMS } from '../lib/dailyEngineering'
+import { labsForTopic } from '../lib/visualLabs'
 const panel={background:'var(--bg-card)',border:'1px solid var(--border)'}
 const muted={color:'var(--text-muted)'}
 const localIds=new Set<number>(PROBLEMS.map(p=>p.id))
@@ -20,7 +21,7 @@ export function Syllabus() {
   const rows=report.rows.filter(r=>(track==='all'||r.track===track)&&(filter==='all'||(filter==='core'?r.priority==='core':r.status!=='linked'))&&[r.title,r.scope,r.gap??''].join(' ').toLowerCase().includes(search.toLowerCase()))
   const next=report.rows.find(r=>r.priority==='core'&&!earned.has(r.skill)&&r.track==='cs')??report.rows.find(r=>r.priority==='core'&&!earned.has(r.skill))
   return <main className="mx-auto min-h-screen max-w-3xl px-4 pb-12 pt-6 sm:px-8" style={{color:'var(--text-primary)'}}>
-    <header className="flex flex-wrap gap-4 text-sm"><Link to="/" className="underline">Today</Link><Link to="/mastery" className="underline">Mastery</Link><Link to="/library" className="underline">Full library</Link></header>
+    <header className="flex flex-wrap gap-4 text-sm"><Link to="/" className="underline">Today</Link><Link to="/mastery" className="underline">Mastery</Link><Link to="/visual-labs" className="underline">Visual labs</Link><Link to="/library" className="underline">Full library</Link></header>
     <h1 className="mt-8 text-3xl font-bold">Engineering syllabus</h1>
     <p className="mt-2 text-sm" style={muted}>₹50–100 LPA curriculum · Requirements from the November 2026 PDF. Candidate lesson links and depth flags are an audit, not verified coverage.</p>
     {next && <section className="mt-5 rounded-xl p-4" style={panel}><p className="text-xs uppercase tracking-wide" style={muted}>Suggested next CS / core task · after daily Java</p><h2 className="mt-1 text-xl font-semibold">{next.title}</h2><p className="mt-2 text-sm">{next.task??next.scope}</p>{next.candidates[0]&&<Link className="mt-3 inline-block underline" to={'/topic/'+next.candidates[0].topic.id}>Open candidate lesson</Link>}<p className="mt-2 text-xs" style={muted}>Based on uncredited competency, not lesson completion. Record actual evidence in Mastery.</p></section>}
@@ -42,7 +43,7 @@ export function Syllabus() {
       <summary className="cursor-pointer font-semibold text-sm">{r.title} · {r.status==='unmapped'?'No mapped lesson':r.status==='review'?'Needs review':'Candidate linked'}{r.priority==='later'?' · Later':''}</summary>
       <div className="mt-3 space-y-2 text-sm"><p>{r.scope}</p><p style={muted}>Syllabus p. {r.pages} · {TRACKS.find(t=>t.id===r.track)?.title}</p>
       {r.gap&&<p>Gap: {r.gap}</p>}
-      {r.candidates.map(c=><div key={c.topic.id} className="border-t pt-2" style={{borderColor:'var(--border)'}}><Link className="underline font-medium" to={'/topic/'+c.topic.id}>{c.topic.title}</Link><p style={muted}>{c.guideChars.toLocaleString()} guide characters · {c.questions} questions · {c.labs} declared JSON labs{c.thin?' · thin':''}{c.designOnly?' · design-only project':''}{c.sourceOnly?' · source inspection only':''}</p><Link className="underline" to={'/practice/'+c.topic.id}>Practice</Link></div>)}
+      {r.candidates.map(c=><div key={c.topic.id} className="border-t pt-2" style={{borderColor:'var(--border)'}}><Link className="underline font-medium" to={'/topic/'+c.topic.id}>{c.topic.title}</Link><p style={muted}>{c.guideChars.toLocaleString()} guide characters · {c.questions} questions · {c.labs} declared JSON labs{c.thin?' · thin':''}{c.designOnly?' · design-only project':''}{c.sourceOnly?' · source inspection only':''}</p><Link className="underline" to={'/practice/'+c.topic.id}>Practice</Link>{labsForTopic(c.topic.id).map(l=><Link key={l.id} className="ml-3 underline" to={'/visual-labs/'+l.id}>Visual: {l.title}</Link>)}</div>)}
       {!!r.missingIds.length&&<p>Unresolved lesson IDs: {r.missingIds.join(', ')}</p>}
       {(r.task||GAP_DRILLS[r.id])&&<p><strong>Do:</strong> {r.task||GAP_DRILLS[r.id]}</p>}
       {!!r.problems?.length&&<div><p className="font-semibold">Syllabus problem IDs</p><div className="flex flex-wrap gap-2 mt-2">{r.problems.map(id=><a key={id} className="underline" href={'https://leetcode.com/problemset/?search='+id} target="_blank" rel="noreferrer">LC {id}{localIds.has(id)?' (daily bank)':''}</a>)}</div><p style={muted}>Solve independently; these links open the external problem search. Only the eight daily-bank problems have local Java judging.</p></div>}
