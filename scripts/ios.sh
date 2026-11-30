@@ -18,12 +18,18 @@ if [[ -f native/package-lock.json ]]; then
 else
   npm --prefix native install
 fi
+./node_modules/.bin/tsc -p native/tsconfig.json
 npm run build -- --mode ios
 test -f dist-ios/index.html
 cd native
 CAP="./node_modules/.bin/cap"
 if [[ ! -d ios/App/App.xcodeproj ]]; then
   "$CAP" add ios --packagemanager SPM
+  # Reuse the web app icon for the generated universal app icon when available.
+  ICON="ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png"
+  if [[ -f "$ICON" && -f "$ROOT/public/icon-512.png" ]]; then
+    sips -z 1024 1024 "$ROOT/public/icon-512.png" --out "$ICON" >/dev/null
+  fi
 fi
 "$CAP" sync ios
 echo "Xcode project: $ROOT/native/ios/App/App.xcodeproj"

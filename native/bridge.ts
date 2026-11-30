@@ -21,7 +21,7 @@ export async function pendingNativeReminder():Promise<boolean>{
 }
 export async function shareNativeFile(file:File):Promise<void>{
  if(!/^[a-zA-Z0-9_.-]+\.(json|ics)$/.test(file.name)||file.size>8*1024*1024)throw Error('Unsupported backup or calendar file.')
- // Use a bounded, replaceable cache path instead of accumulating private backups.
+ // Write to the OS-managed cache; same-day backup names replace existing files.
  const {uri}=await Filesystem.writeFile({path:'csm-share/'+file.name,data:await file.text(),directory:Directory.Cache,encoding:Encoding.UTF8,recursive:true})
  await Share.share({title:file.name,files:[uri],dialogTitle:'Share CS Mastery file'})
 }
