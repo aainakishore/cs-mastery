@@ -1,10 +1,11 @@
 import {useEffect,useState} from 'react'
 import {registerSW} from 'virtual:pwa-register'
+const native=import.meta.env.MODE==='ios'
 const listeners=new Set<()=>void>()
 let state={offlineReady:false,updateReady:false,error:false}
 function publish(patch:Partial<typeof state>){state={...state,...patch};listeners.forEach(f=>f())}
 let update:(reloadPage?:boolean)=>Promise<void>=async()=>{}
-if(import.meta.env.PROD&&'serviceWorker' in navigator){
+if(!native&&import.meta.env.PROD&&'serviceWorker' in navigator){
  update=registerSW({immediate:true,onOfflineReady:()=>publish({offlineReady:true}),onNeedRefresh:()=>publish({updateReady:true}),onRegisterError:()=>publish({error:true})})
 }
 export function useDeviceStatus(){
@@ -22,6 +23,6 @@ export function useDeviceStatus(){
   media.addEventListener?.('change',display)
   return()=>{listeners.delete(sync);window.removeEventListener('online',network);window.removeEventListener('offline',network);navigator.serviceWorker?.removeEventListener('controllerchange',controller);media.removeEventListener?.('change',display)}
  },[])
- return {...sw,online,controlled,standalone}
+ return {...sw,online,controlled,standalone: native||standalone,native}
 }
 export async function applyUpdate(){await update(true)}

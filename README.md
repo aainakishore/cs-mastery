@@ -1,5 +1,9 @@
 # CS Mastery
 
+## Install as an iPhone app (Xcode)
+
+On a Mac with Xcode 26+ and Node 24, run `bash scripts/ios.sh` from the repository root. It generates and opens the Capacitor Xcode project, bundles the full app, and enables native reminder scheduling and sharing. Choose your signing team and connected iPhone in Xcode, then Run. See [iPhone installation and updates](IOS_SETUP.md) for exact steps and limits. Safari progress must be imported from a backup; iPhone Java execution is not supported.
+
 ## Start here: daily minimum, optional extra practice
 
 Open [CS Mastery](https://aainakishore.github.io/cs-mastery/). Start one Java problem, record a genuine attempt, then choose **Start another problem** if you want to continue. Choose any of the eight daily-bank problems; the default prioritizes problems not yet attempted today and unseen overall. All attempts are saved; weekly accountability counts distinct days, not total problems. One active draft at a time. Tab inserts four spaces, Shift+Tab removes indentation, Enter inherits indentation (and adds four spaces after an opening brace); on iPhone use Indent / Outdent buttons. Escape then Tab leaves the editor, or turn off Tab indents. No automatic cloud sync.

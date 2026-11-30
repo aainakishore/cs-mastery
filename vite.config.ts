@@ -1,17 +1,23 @@
 import { defineConfig } from 'vite'
+import {fileURLToPath} from 'node:url'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-export default defineConfig({
-  base: '/cs-mastery/', // GitHub Pages repo name
+export default defineConfig(({mode})=>{
+ const ios=mode==='ios'
+ const base=ios?'/':'/cs-mastery/'
+ return {
+  base,
+  ...(ios?{build:{outDir:'dist-ios',emptyOutDir:true,target:'safari17'},resolve:{alias:[{find:/^(?:\.\/nativePlatform|\.\.\/lib\/nativePlatform)$/,replacement:fileURLToPath(new URL('./native/bridge.ts',import.meta.url))}]}}:{}),
   define: {
-    __APP_BASE__: JSON.stringify('/cs-mastery/'),
+    __APP_BASE__: JSON.stringify(base),
   },
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
+      disable:ios,
       registerType: 'prompt',
       injectRegister: null,
       includeAssets: ['icon-192.png','icon-512.png','apple-touch-icon.png','sw-notifications.js'],
@@ -52,4 +58,5 @@ export default defineConfig({
 
     }),
   ],
+ }
 })
