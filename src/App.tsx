@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, useLocation, Link } from 'react-router-dom'
+import { BrowserRouter, HashRouter, Routes, Route, useLocation, Link } from 'react-router-dom'
 import { useEffect, useRef, useState, Component, lazy, Suspense, type ReactNode } from 'react'
 import { ProgressProvider, useProgress } from './state/ProgressContext'
 import { HeartsProvider } from './state/HeartsContext'
@@ -14,6 +14,7 @@ import type { Achievement } from './lib/achievements'
 import { setLastPath } from './lib/engagement'
 import { REWARD_EVENT_NAME, type RewardNotice } from './lib/rewards'
 
+const Router=import.meta.env.MODE==='ios'?HashRouter:BrowserRouter
 const Home=lazy(()=>import('./routes/Home').then(m=>({default:m.Home})))
 const Mastery=lazy(()=>import('./routes/Mastery').then(m=>({default:m.Mastery})))
 const Syllabus=lazy(()=>import('./routes/Syllabus').then(m=>({default:m.Syllabus})))
@@ -219,9 +220,9 @@ export default function App() {
     <ErrorBoundary>
       <ProgressProvider>
         <HeartsProvider>
-          <BrowserRouter basename="/cs-mastery">
+          <Router basename={import.meta.env.MODE==='ios'?undefined:'/cs-mastery'}>
             <AppShell />
-          </BrowserRouter>
+          </Router>
         </HeartsProvider>
       </ProgressProvider>
     </ErrorBoundary>
