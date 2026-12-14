@@ -38,8 +38,12 @@ export function chooseRound(kind:RoundKind,state:InterviewState,previousLabIds:r
 }
 export function activeSession(state:InterviewState){return state.sessions.find(s=>s.completedAt===undefined)}
 export function startSession(state:InterviewState,kind:RoundKind,now=Date.now(),previousLabIds:readonly number[]=[]){
+ const round = chooseRound(kind,state,previousLabIds)
+ return round ? startNamedSession(state, round.key, now) : state
+}
+export function startNamedSession(state: InterviewState, key: string, now = Date.now()) {
  if(activeSession(state))return state
- const r=chooseRound(kind,state,previousLabIds)
+ const r=roundByKey(key)
  if(!r)return state
  const session:Session={id:r.key+':'+now,roundKey:r.key,startedAt:now,deadline:now+r.minutes*60000,source:r.starter??'',answer:'',followAnswer:'',usedHelp:false}
  if(state.sessions.some(s=>s.id===session.id))return state

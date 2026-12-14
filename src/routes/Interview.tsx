@@ -1,11 +1,11 @@
 import {useEffect,useState} from 'react'
-import {Link} from 'react-router-dom'
+import {Link,useSearchParams} from 'react-router-dom'
 import {get,set} from '../lib/storage'
 import {CodeEditor} from '../components/CodeEditor'
 import {JavaJudge} from '../components/JavaJudge'
 import {ROUND_KINDS,roundByKey} from '../lib/interviewBank'
 import type {InterviewRound,RoundKind} from '../lib/interviewBank'
-import {INTERVIEW_KEY,normalizeInterview,startSession,activeSession,editSession,lockSession,attachResult,completeSession,interviewSummary} from '../lib/interviewEngine'
+import {INTERVIEW_KEY,normalizeInterview,startSession,startNamedSession,activeSession,editSession,lockSession,attachResult,completeSession,interviewSummary} from '../lib/interviewEngine'
 import type {InterviewState,Session} from '../lib/interviewEngine'
 import {ENGINEERING_KEY,normalizeEngineering} from '../lib/engineeringLab'
 const panel={background:'var(--bg-card)',border:'1px solid var(--border)'}
@@ -45,6 +45,8 @@ function Player({session,round,save}:{session:Session;round:InterviewRound;save:
  </div>
 }
 export function Interview(){
+ const [params]=useSearchParams()
+ const requested=roundByKey(params.get('round') ?? '')
  const [state,setState]=useState(load),[error,setError]=useState('')
  const session=activeSession(state),round=session&&roundByKey(session.roundKey),summary=interviewSummary(state)
  function save(next:InterviewState){
@@ -55,12 +57,18 @@ export function Interview(){
   save(startSession(load(),kind,Date.now(),[...Object.keys(previous.drafts).map(Number),...previous.evidence.map(e=>e.labId)]))
  }
  return <main className="mx-auto min-h-screen max-w-3xl px-4 pb-12 pt-6 sm:px-8" style={{color:'var(--text-primary)'}}>
-  <header className="mb-5 flex flex-wrap gap-4 text-sm"><Link to="/" className="underline">Today</Link><Link to="/engineering" className="underline">Engineering lab</Link><Link to="/mastery" className="underline">Mastery</Link></header>
+  <header className="mb-5 flex flex-wrap gap-4 text-sm"><Link to="/" className="underline">Today</Link><Link to="/engineering" className="underline">Engineering lab</Link><Link to="/mastery" className="underline">Mastery</Link>{requested&&<Link to="/syllabus" className="underline">Syllabus checklist</Link>}</header>
   {error&&<p role="alert" className="mb-3 text-sm">{error}</p>}
+  {requested&&session&&round&&round.key!==requested.key&&<p className="mb-3 text-sm">Finish your current round before starting {requested.title}.</p>}
   {session&&round?<Player key={session.id} session={session} round={round} save={save}/>:<>
    <h1 className="text-3xl font-bold">Interview simulator</h1>
-   <p className="mt-2 text-sm" style={muted}>Pick a round type, not the question. One active session at a time. Answers lock at the deadline or on submission.</p>
-   <section className="mt-4 rounded-xl p-4 text-sm" style={panel}><p className="font-semibold">{summary.completed} completed mocks · {summary.types}/5 round types</p><p>{summary.passed}/{summary.tested} submitted test runs passed</p><p style={muted}>No hiring score or automatic syllabus credit.</p></section>
+   <p className="mt-2 text-sm" style={muted}>One active session at a time. Answers lock at the deadline or on submission.</p>
+   {requested&&<section className="mt-4 space-y-2 rounded-xl p-4" style={panel} aria-label="Selected syllabus exercise">
+    <h2 className="font-semibold">{requested.title}</h2>
+    <p className="text-sm" style={muted}>{names[requested.kind]} · {requested.minutes} minutes</p>
+    <button className={btn} onClick={()=>save(startNamedSession(load(),requested.key))}>Start {requested.title}</button>
+   </section>}
+   <section className="mt-4 rounded-xl p-4 text-sm" style={panel}><p className="font-semibold">{summary.completed} completed mocks · {summary.types}/5 round types</p><p>{summary.passed}/{summary.tested} submitted test runs passed</p><p style={muted}>The syllabus checklist tracks which rounds can earn coins.</p></section>
    <div className="mt-4 space-y-2">{ROUND_KINDS.map(kind=><div className="rounded-lg p-4 flex flex-wrap gap-3 items-center justify-between" style={panel} key={kind}><div><p className="font-semibold">{names[kind]}</p><p className="text-sm" style={muted}>{kind==='machine'?'60–75':kind==='dsa'?'40':kind==='design'?'45':kind==='cs'?'25':'20'} minutes</p></div><button className={btn} onClick={()=>start(kind)}>Start round</button></div>)}</div>
    <p className="mt-3 text-xs" style={muted}>Questions rotate by prior exposure in this app. The bank is public and finite; machine coding reuses engineering lab contracts. Not a guaranteed unseen or proctored interview.</p>
   </>}

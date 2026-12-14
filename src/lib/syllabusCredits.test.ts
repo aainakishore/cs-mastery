@@ -30,6 +30,19 @@ describe('syllabus jade coins', () => {
     expect(calculateSyllabusCredits({}).total).toBe(0)
   })
 
+  it('lists precise routes and chooses unfinished eligible work for each track', () => {
+    const fresh = calculateSyllabusCredits({})
+    expect(fresh.tracks.every(track => track.next?.potential && track.next.href)).toBe(true)
+    const dsa = fresh.tracks.find(track => track.id === 'dsa')!
+    expect(dsa.next).toMatchObject({ id: 'lc:217', href: '/?problem=217' })
+    expect(dsa.checklist.filter(item => item.kind === 'exercise')).toHaveLength(12)
+    const withSaved = calculateSyllabusCredits({ daily: { attempts: [accepted] } })
+    const completed = withSaved.tracks.find(track => track.id === 'dsa')!
+    expect(completed.checklist.find(item => item.id === 'lc:217')?.finished).toBe(true)
+    expect(completed.next).toMatchObject({ id: 'lc:1', href: '/?problem=1' })
+    expect(withSaved.tracks.flatMap(track => track.checklist).some(item => item.id === 'lab:10005')).toBe(false)
+  })
+
   it('deduplicates the same named lab across Engineering and Interview, and excludes a project fragment', () => {
     const lab = ENGINEERING_LABS[0]
     const report = calculateSyllabusCredits({

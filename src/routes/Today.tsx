@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { get, set } from '../lib/storage'
 import { DAILY_ENGINEERING_KEY, PROBLEMS, EMPTY, FOCUS_MS, localDay, selectProblem, completedToday, startAttempt, revealHint, finishAttempt } from '../lib/dailyEngineering'
 import { revisionSnapshot,syncRevision } from '../lib/revisionStore'
@@ -28,6 +28,8 @@ function readState(): PracticeState {
 }
 
 export function Today() {
+  const [params] = useSearchParams()
+  const requestedProblem = PROBLEMS.find(problem => String(problem.id) === params.get('problem'))
   const [state, setState] = useState(readState)
   const [now, setNow] = useState(Date.now)
   const [error, setError] = useState('')
@@ -55,7 +57,7 @@ export function Today() {
     }
   }
   const draft = state.draft
-  const problem = PROBLEMS.find(p => p.id === draft?.problemId) ?? PROBLEMS.find(p=>p.id===selectedProblem) ?? selectProblem(state.attempts,new Date(now))
+  const problem = PROBLEMS.find(p => p.id === draft?.problemId) ?? PROBLEMS.find(p=>p.id===selectedProblem) ?? requestedProblem ?? selectProblem(state.attempts,new Date(now))
   const result = evaluation && draft && evaluation.startedAt === draft.startedAt && evaluation.source === draft.code && isJudgeResult(evaluation.result,draft.problemId) ? evaluation.result : null
   const activeReceipt = receipt && receipt.startedAt === draft?.startedAt ? receipt : null
   const acceptedURL = activeReceipt?.accepted ? submissionLink(activeReceipt.url, problem.slug) : null
@@ -92,7 +94,11 @@ export function Today() {
         <p className="mt-2 text-sm" style={muted}>Independent thinking first. No XP, no mastery credit for opening a lesson.</p>
       </div>
       {error && <div role="alert" className="mb-4 rounded-lg border border-red-500 p-3 text-sm">{error} <button className="underline" onClick={() => save(state)}>Retry save</button></div>}
-      {done && !draft ? (
+      {requestedProblem && <div className="mb-4 text-sm" style={muted}>
+        <Link className="underline" to="/syllabus">Back to syllabus checklist</Link>
+        {draft && draft.problemId !== requestedProblem.id && <p>Finish your current draft before starting {requestedProblem.title}.</p>}
+      </div>}
+      {done && !draft && !requestedProblem ? (
         <section className="rounded-xl p-5" style={panel}>
           <h2 className="text-xl font-semibold">{PROBLEMS.find(p => p.id === todayAttempt?.problemId)?.title}</h2>
           <p className="text-sm" style={muted}>{todayAttempts.length} attempt(s) today · {todayAttempts.filter(a=>a.outcome==='independent').length} self-reported independent</p>
