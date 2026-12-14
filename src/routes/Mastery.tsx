@@ -1,3 +1,4 @@
+import { readSyllabusCredits } from '../lib/syllabusCredits'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { get, set } from '../lib/storage'
@@ -11,9 +12,10 @@ const panel = {background:'var(--bg-card)',border:'1px solid var(--border)'}
 const muted = {color:'var(--text-muted)'}
 const button = 'rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50'
 const field = 'w-full rounded-lg border border-slate-500 p-2 text-sm'
-function SkillEditor({row,selected,onSave,onClear}:{
+function SkillEditor({row,selected,synced,onSave,onClear}:{
   row:ReturnType<typeof readiness>['tracks'][number]['rows'][number]
   selected: boolean
+  synced: boolean
   onSave:(level:Level,artifact:string,independent:boolean)=>void
   onClear:()=>void
 }) {
@@ -36,8 +38,9 @@ function SkillEditor({row,selected,onSave,onClear}:{
       <label className="flex items-start gap-2"><input type="checkbox" checked={independent} onChange={e=>setIndependent(e.target.checked)}/> I demonstrated this level independently and reviewed the evidence against the task.</label>
       <div className="flex flex-wrap gap-3">
         <button className={button} disabled={artifact.trim().length<20} onClick={()=>onSave(level,artifact.trim(),independent)}>Save assessment</button>
-        {row.evidence && <button className="underline" onClick={()=>{onClear();setLevel(1);setArtifact('');setIndependent(false)}}>Remove assessment</button>}
+        {(row.evidence || synced) && <button className="underline" onClick={()=>{onClear();setLevel(1);setArtifact('');setIndependent(false)}}>Remove assessment</button>}
       </div>
+      {synced && !row.evidence && <p style={muted}>Completion synced. Your original assessment notes are on the device where you wrote them.</p>}
       {row.evidence && <p style={muted}>Saved {new Date(row.evidence.at).toLocaleDateString()}. Self-assessed, not externally verified.</p>}
     </div>
   </details>
@@ -77,7 +80,8 @@ export function Mastery() {
     try { set(MASTERY_KEY,next);setState(next);setError('');setSaved('Assessment saved on this device.') }
     catch { setError('Unable to save. Existing saved assessments remain unchanged.');setSaved('') }
   }
-  const date=()=>new Date().toISOString()
+  const assessments = readSyllabusCredits().progress.assessments
+  const date = (skillId?: string) => new Date(Math.max(Date.now(), (skillId ? assessments[skillId]?.at ?? 0 : 0) + 1)).toISOString()
   return <main className="mx-auto min-h-screen max-w-3xl px-4 pb-12 pt-6 sm:px-8" style={{color:'var(--text-primary)'}}>
     <header className="flex flex-wrap justify-between gap-3 text-sm"><Link to="/" className="underline">Today</Link><Link to="/syllabus" className="underline">Syllabus</Link><Link to="/library" className="underline">Library</Link><Link to="/review" className="underline">Review</Link></header>
     <h1 className="mt-8 text-3xl font-bold">Engineering mastery</h1>
@@ -105,7 +109,7 @@ export function Mastery() {
       <summary className="cursor-pointer font-semibold">{track.title} <span className="float-right tabular-nums">{track.earned}/{track.max}</span></summary>
       <div className="mt-3 relative h-2 rounded bg-slate-500/30"><div className="h-full rounded bg-teal-600" style={{width:100*track.earned/track.max+'%'}}/><span className="absolute top-0 h-full w-0.5 bg-amber-400" style={{left:100*track.minimum/track.max+'%'}}/></div>
       <p className="my-3 text-sm" style={muted}>Minimum {track.minimum} · {track.met?'met':'pending'}</p>
-      <div className="space-y-2">{track.rows.map(row=><SkillEditor key={row.id} row={row} selected={row.id===skill} onSave={(level,artifact,independent)=>save(recordSkill(state,{skillId:row.id,level,artifact,independent,at:date()}))} onClear={()=>save(clearSkill(state,row.id))}/>)}</div>
+      <div className="space-y-2">{track.rows.map(row=><SkillEditor key={row.id} row={row} selected={row.id===skill} synced={assessments[row.id]?.complete === true} onSave={(level,artifact,independent)=>save(recordSkill(state,{skillId:row.id,level,artifact,independent,at:date(row.id)}))} onClear={()=>save(clearSkill(state,row.id,date(row.id)))}/>)}</div>
     </details>)}</div>
     <h2 className="mt-8 text-xl font-bold">Nine practical gates</h2>
     <p className="my-2 text-sm" style={muted}>These require documented self-attestation. The app does not independently validate external counts, links or interview results.</p>

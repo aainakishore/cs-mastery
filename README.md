@@ -199,14 +199,11 @@ The `dist/` folder is a fully static, offline-capable PWA. Deploy to GitHub Page
 
 ---
 
-## 🔄 Cross-Device Sync (No Cloud)
+## Sync syllabus progress between devices
 
-Progress lives in `localStorage` per device. To sync between Mac ↔ iPhone:
+From **Syllabus → Sync Mac and iPhone**, save the syllabus file to iCloud Drive. On the other device, select that file to merge your progress, then save the merged file over the shared copy. Open the merged file on the first device to see the same completed exercises, jade coins, and next steps. You can also AirDrop the file. The app asks you to select and save the file each time.
 
-1. **Source device:** Settings → Export progress → downloads `cs-mastery-progress-<date>.json`
-2. **AirDrop** the file to target device (or iCloud Drive / email)
-3. **Target device:** open the app → Settings → Import progress → pick the file
-4. Merge strategy keeps the most recent record per key — safe to import multiple times
+The syllabus file combines completed exercise IDs and the latest assessment statuses. It does not contain drafts, code, notes or device settings. Use **Device → Full progress backups** for a full export or to review individual backup entries.
 
 ---
 

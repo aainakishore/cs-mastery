@@ -64,7 +64,38 @@ for (const key of designCases) {
   })
 }
 
-type Evidence = { daily?: unknown; engineering?: unknown; interview?: unknown; mastery?: unknown }
+export const SHARED_SYLLABUS_KEY = 'syllabusSharedProgressV1'
+type AssessmentStatus = { at: number; complete: boolean }
+export type SyllabusProgress = { completed: string[]; assessments: Record<string, AssessmentStatus> }
+type Evidence = { daily?: unknown; engineering?: unknown; interview?: unknown; mastery?: unknown; shared?: unknown }
+const eligibleIds = new Set(exercisesOnOffer.map(item => item.id))
+const assessmentIds = new Set(TRACKS.flatMap(track => track.skills.map(skill => skill.id)))
+
+export function normalizeSyllabusProgress(raw: unknown): SyllabusProgress {
+  const input = raw as Partial<SyllabusProgress> | null
+  const completed = Array.isArray(input?.completed)
+    ? [...new Set(input.completed.filter(id => eligibleIds.has(id)))].sort()
+    : []
+  const assessments: SyllabusProgress['assessments'] = {}
+  for (const id of assessmentIds) {
+    const entry = input?.assessments?.[id]
+    if (entry && Number.isSafeInteger(entry.at) && entry.at >= 0 && typeof entry.complete === 'boolean') {
+      assessments[id] = { at: entry.at, complete: entry.complete }
+    }
+  }
+  return { completed, assessments }
+}
+
+export function mergeSyllabusProgress(a: SyllabusProgress, b: SyllabusProgress): SyllabusProgress {
+  const assessments: SyllabusProgress['assessments'] = {}
+  for (const id of assessmentIds) {
+    const first = a.assessments[id]
+    const second = b.assessments[id]
+    const latest = !first || (second && (second.at > first.at || (second.at === first.at && !second.complete))) ? second : first
+    if (latest) assessments[id] = latest
+  }
+  return { completed: [...new Set([...a.completed, ...b.completed])].sort(), assessments }
+}
 
 export function calculateSyllabusCredits(evidence: Evidence) {
   const exercises = new Map<string, Set<string>>()
@@ -113,11 +144,30 @@ export function calculateSyllabusCredits(evidence: Evidence) {
         session.ratings?.every(rating => rating === 2)) credit('design-transfer', session.roundKey)
   }
 
-  const tracks = readiness(normalizeMastery(evidence.mastery)).tracks.map(track => {
+  const mastery = normalizeMastery(evidence.mastery)
+  const localTracks = readiness(mastery).tracks
+  const assessments: SyllabusProgress['assessments'] = {}
+  for (const track of localTracks) {
+    for (const skill of track.rows) {
+      if (skill.evidence) assessments[skill.id] = { at: Date.parse(skill.evidence.at), complete: skill.earned > 0 }
+      const cleared = mastery.clearedSkills?.[skill.id]
+      if (cleared) assessments[skill.id] = { at: Date.parse(cleared), complete: false }
+    }
+  }
+  const progress = mergeSyllabusProgress(
+    { completed: [...exercises.values()].flatMap(group => [...group]), assessments },
+    normalizeSyllabusProgress(evidence.shared),
+  )
+  for (const item of exercisesOnOffer) {
+    if (progress.completed.includes(item.id)) credit(item.skill, item.id)
+  }
+
+  const tracks = localTracks.map(track => {
     const skillProgress = new Map(track.rows.map(skill => {
       const finished = exercises.get(skill.id) ?? new Set<string>()
-      const coins = Math.max(skill.earned, Math.min(skill.credits, finished.size))
-      return [skill.id, { skill, finished, coins }] as const
+      const assessed = progress.assessments[skill.id]?.complete === true
+      const coins = Math.max(assessed ? skill.credits : 0, Math.min(skill.credits, finished.size))
+      return [skill.id, { skill, finished, coins, assessed }] as const
     }))
     const skills = [...skillProgress.values()]
     const exerciseTotal = skills.reduce((sum, skill) => sum + skill.finished.size, 0)
@@ -131,7 +181,7 @@ export function calculateSyllabusCredits(evidence: Evidence) {
       const progress = skillProgress.get(item.skill)
       if (!progress) return []
       const assessment = item.kind === 'assessment'
-      const finished = assessment ? progress.skill.earned > 0 : progress.finished.has(item.id)
+      const finished = assessment ? progress.assessed : progress.finished.has(item.id)
       const inProgress = assessment ? Boolean(progress.skill.evidence) : started.has(item.id)
       const potential = Math.min(
         track.minimum - coins, progress.skill.credits - progress.coins, assessment ? progress.skill.credits : 1,
@@ -144,12 +194,11 @@ export function calculateSyllabusCredits(evidence: Evidence) {
     })
     const pending = checklist.filter(item => !item.finished)
     const next = coins < track.minimum
-      ? pending.find(item => item.kind === 'exercise' && item.inProgress && item.potential > 0)
-        ?? pending.find(item => item.potential > 0)
+      ? pending.find(item => item.potential > 0)
       : pending[0]
     return { ...track, exerciseTotal, coins, checklist, next }
   })
-  return { tracks, total: tracks.reduce((sum, track) => sum + track.coins, 0) }
+  return { tracks, progress, total: tracks.reduce((sum, track) => sum + track.coins, 0) }
 }
 
 export function readSyllabusCredits() {
@@ -158,9 +207,10 @@ export function readSyllabusCredits() {
     engineering: get(ENGINEERING_KEY),
     interview: get(INTERVIEW_KEY),
     mastery: get(MASTERY_KEY),
+    shared: get(SHARED_SYLLABUS_KEY),
   })
 }
 
 export const readSyllabusCoinTotal = () => readSyllabusCredits().total
 export const subscribeToSyllabusCredits = (notify: () => void) =>
-  subscribeStoredKeys([DAILY_ENGINEERING_KEY, ENGINEERING_KEY, INTERVIEW_KEY, MASTERY_KEY], notify)
+  subscribeStoredKeys([DAILY_ENGINEERING_KEY, ENGINEERING_KEY, INTERVIEW_KEY, MASTERY_KEY, SHARED_SYLLABUS_KEY], notify)

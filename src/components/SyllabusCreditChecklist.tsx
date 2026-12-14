@@ -21,9 +21,12 @@ export function SyllabusCreditChecklist() {
       <header className="rounded-xl p-4" style={card}>
         <h2 className="text-xl font-semibold" id="syllabus-jade-title">Syllabus jade coins · {report.total} / {syllabusCreditTarget}</h2>
         <p className="mt-2 text-sm" style={muted}>
-          This checklist shows the exercises and assessments that can earn coins in CS Mastery. Status comes from saved work on this device.
+          This checklist shows the exercises and assessments that can earn coins in CS Mastery. Status includes saved work and any progress you’ve merged from another device.
           An exercise can earn one coin. Assessments and exercises share each skill’s allowance, and each track contributes up to its PDF minimum.
         </p>
+        <Link to="/device" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">
+          Sync Mac and iPhone
+        </Link>
       </header>
       <div className="grid gap-3">
         {report.tracks.map(track => {
