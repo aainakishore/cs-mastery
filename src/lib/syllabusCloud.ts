@@ -7,7 +7,7 @@ import { openPairingCode, sealSyllabus, unsealSyllabus } from './syllabusCloudWi
 
 export const SYLLABUS_PAIRING_KEY = 'syllabusCloudPairingV1'
 const SYNC_STATUS_EVENT = 'csm:syllabus-cloud-status'
-const POLL_INTERVAL = 60_000
+const POLL_INTERVAL = 15_000
 const REQUEST_TIMEOUT = 15_000
 
 type SyncStatus = { phase: 'idle' | 'syncing' | 'synced' | 'waiting'; at?: Date; message?: string }
@@ -149,6 +149,7 @@ export function startAutomaticSyllabusSync() {
   const unsubscribePairing = subscribeStoredKeys([SYLLABUS_PAIRING_KEY], changed)
   window.addEventListener('online', wake)
   window.addEventListener('pageshow', wake)
+  window.addEventListener('focus', wake)
   document.addEventListener('visibilitychange', wake)
   wake()
   return () => {
@@ -159,6 +160,7 @@ export function startAutomaticSyllabusSync() {
     unsubscribePairing()
     window.removeEventListener('online', wake)
     window.removeEventListener('pageshow', wake)
+    window.removeEventListener('focus', wake)
     document.removeEventListener('visibilitychange', wake)
   }
 }
