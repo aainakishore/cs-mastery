@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Layout } from '../components/Layout'
 import {
   addDays, answerMatches, art, campaign, canOpen, chapters, coins, finishScroll, nearby,
@@ -89,8 +89,8 @@ export function JadeCircuit() {
   }
 
   return (
-    <Layout title="Jade Circuit" back="/">
-      <main className="jade-game">
+    <Layout title="Jade Circuit" back="/" showStudyStatus={false}>
+      <main className={journey ? "jade-game jade-game--playing" : "jade-game"}>
         <header className="jade-top">
           <div><h1>Jade Circuit</h1><p>Engineering scrolls across six valleys</p></div>
           <button className="jade-button jade-coins" onClick={() => showPanel({ kind: 'journal' })}>
@@ -198,7 +198,7 @@ function Atlas({ story, journey }: { story: Story; journey: Journey }) {
 
 function Reading({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current
     if (dialog && !dialog.open) dialog.showModal()
     return () => { if (dialog?.open) dialog.close() }

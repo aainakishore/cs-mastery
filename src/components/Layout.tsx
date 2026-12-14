@@ -33,9 +33,10 @@ interface LayoutProps {
   title?: string
   back?: string   // route to go back to, e.g. '/'
   hideNav?: boolean
+  showStudyStatus?: boolean
 }
 
-export function Layout({ children, title, back, hideNav }: LayoutProps) {
+export function Layout({ children, title, back, hideNav, showStudyStatus = true }: LayoutProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const { pct, minutes } = useActiveMinutes()
@@ -72,8 +73,8 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
             </span>
           </div>
           {/* Divider so the back arrow + title don't crowd the XP / Streak / Hearts cluster on iPhone */}
-          <div className="shrink-0 h-6 w-px hidden sm:block" style={{ background: 'var(--border)' }} />
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {showStudyStatus && <div className="shrink-0 h-6 w-px hidden sm:block" style={{ background: 'var(--border)' }} />}
+          {showStudyStatus && <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <XPBar />
             <StreakFlame />
             <HeartsBar />
@@ -86,11 +87,11 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
             >
               <Settings size={18} />
             </button>
-          </div>
+          </div>}
         </div>
 
         {/* Active-time progress bar */}
-        <div className="px-4 pb-2">
+        {showStudyStatus && <div className="px-4 pb-2">
           <div className="flex items-center justify-between text-xs mb-1" style={{ color: 'var(--text-subtle)' }}>
             <span>👁 Active time</span>
             <span className={pct > 80 ? 'text-orange-400 font-semibold' : ''}>
@@ -103,11 +104,11 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
               style={{ width: `${pct}%`, background: pct > 80 ? '#f97316' : '#6366f1' }}
             />
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* ── Page content ── */}
-      <NudgeBanner />
+      {showStudyStatus && <NudgeBanner />}
       <div className="flex-1 pb-20 w-full">
         {children}
       </div>
