@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { Settings } from 'lucide-react'
+import { JadeCoinLink } from './JadeCoinLink'
 import { XPBar } from './XPBar'
 import { StreakFlame } from './StreakFlame'
 import { HeartsBar } from './HeartsBar'
@@ -90,20 +91,20 @@ export function Layout({ children, title, back, hideNav, showStudyStatus = true 
           </div>}
         </div>
 
-        {/* Active-time progress bar */}
-        {showStudyStatus && <div className="px-4 pb-2">
-          <div className="flex items-center justify-between text-xs mb-1" style={{ color: 'var(--text-subtle)' }}>
-            <span>👁 Active time</span>
-            <span className={pct > 80 ? 'text-orange-400 font-semibold' : ''}>
-              {minutes}m / 20m
-            </span>
+        {showStudyStatus && <div className="flex items-center gap-x-3 px-4 pb-2">
+          <div className="min-w-0 flex-1">
+            <div className="mb-1 flex items-center justify-between text-xs" style={{ color: 'var(--text-subtle)' }}>
+              <span>👁 Active time</span>
+              <span className={pct > 80 ? 'text-orange-400 font-semibold' : ''}>{minutes}m / 20m</span>
+            </div>
+            <div className="h-1 w-full rounded-full" style={{ background: 'var(--border)' }}>
+              <div
+                className="h-1 rounded-full transition-all duration-1000"
+                style={{ width: `${pct}%`, background: pct > 80 ? '#f97316' : '#6366f1' }}
+              />
+            </div>
           </div>
-          <div className="w-full rounded-full h-1" style={{ background: 'var(--border)' }}>
-            <div
-              className="h-1 rounded-full transition-all duration-1000"
-              style={{ width: `${pct}%`, background: pct > 80 ? '#f97316' : '#6366f1' }}
-            />
-          </div>
+          <JadeCoinLink />
         </div>}
       </div>
 

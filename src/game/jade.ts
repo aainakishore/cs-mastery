@@ -79,6 +79,7 @@ export interface JadeSave {
 }
 
 const storageKey = 'jadeCircuit'
+const changeEvent = 'csm:jade-change'
 
 export function readJade(): JadeSave {
   const saved = get<Partial<JadeSave>>(storageKey)
@@ -105,7 +106,17 @@ export function readJade(): JadeSave {
 }
 
 export function saveJade(save: JadeSave): void {
-  try { set(storageKey, save) } catch { /* Play remains available when storage is disabled. */ }
+  try { set(storageKey, save) } catch { return }
+  window.dispatchEvent(new Event(changeEvent))
+}
+
+export function subscribeToJade(onChange: () => void): () => void {
+  window.addEventListener(changeEvent, onChange)
+  window.addEventListener('storage', onChange)
+  return () => {
+    window.removeEventListener(changeEvent, onChange)
+    window.removeEventListener('storage', onChange)
+  }
 }
 
 export function newJourney(story: Story): Journey {

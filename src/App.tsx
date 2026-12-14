@@ -222,7 +222,7 @@ export default function App() {
     <ErrorBoundary>
       <ProgressProvider>
         <HeartsProvider>
-          <Router basename={import.meta.env.MODE==='ios'?undefined:'/cs-mastery'}>
+          <Router basename={import.meta.env.MODE==='ios'?undefined:import.meta.env.BASE_URL}>
             <AppShell />
           </Router>
         </HeartsProvider>

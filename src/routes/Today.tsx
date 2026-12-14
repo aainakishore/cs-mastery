@@ -5,6 +5,7 @@ import { PROBLEMS, EMPTY, FOCUS_MS, localDay, selectProblem, completedToday, sta
 import { revisionSnapshot,syncRevision } from '../lib/revisionStore'
 import { retentionSummary,DAILY_LIMIT } from '../lib/adaptiveRevision'
 import { DailyAccountability } from '../components/DailyAccountability'
+import { JadeCoinLink } from '../components/JadeCoinLink'
 import { LearningDirectory } from '../components/LearningDirectory'
 import { CodeEditor } from '../components/CodeEditor'
 import { JavaJudge } from '../components/JavaJudge'
@@ -65,7 +66,10 @@ export function Today() {
   return (
     <main className="csm-mobile csm-study mx-auto min-h-screen px-4 pb-12 pt-4 sm:px-8" style={{ color: 'var(--text-primary)' }}>
       <header className="csm-study-header">
-        <Link className="csm-study-brand" to="/">CS Mastery</Link>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Link className="csm-study-brand" to="/">CS Mastery</Link>
+          <JadeCoinLink />
+        </div>
         <nav aria-label="Quick navigation">
           <Link to="/review">Recall{recall.due > 0 && ` (${recall.due} due)`}</Link>
           <Link to="/jade-circuit">Play Jade Circuit</Link>
