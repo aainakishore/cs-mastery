@@ -1,3 +1,4 @@
+import { SyllabusDeviceSync } from '../components/SyllabusDeviceSync'
 import {useEffect,useState} from 'react'
 import {isNativeApp,scheduleNativeReminder,cancelNativeReminder,pendingNativeReminder} from '../lib/nativePlatform'
 import {Link} from 'react-router-dom'
@@ -50,6 +51,7 @@ export function DeviceSettings(){
  return <main className="csm-mobile mx-auto max-w-2xl px-4 pt-6 pb-12 space-y-5" style={{color:'var(--text-primary)'}}>
   <header className="flex flex-wrap gap-4 text-sm"><Link to="/" className="underline">Today</Link><Link to="/settings" className="underline">Other settings</Link></header>
   <h1 className="text-3xl font-bold">Device & study setup</h1>
+  <SyllabusDeviceSync />
   <section className="space-y-3 rounded-xl p-4" style={panel}>
    <h2 className="font-semibold text-lg">Install and offline access</h2>
    <p className="text-sm">{status.native?'Installed iOS app':status.standalone?'Running as installed web app':'Browser mode'} · {status.online?'Network reported online':'Offline'}</p>
@@ -71,7 +73,7 @@ export function DeviceSettings(){
    <p className="text-xs" style={muted}>This site cannot create native reminders automatically or guarantee background delivery. Calendar/Reminders notification permissions and Focus settings control alerts.</p></>}
   </section>
   <section className="space-y-3 rounded-xl p-4" style={panel}>
-   <h2 className="font-semibold text-lg">Move progress between devices</h2>
+   <h2 className="font-semibold text-lg">Full progress backups</h2>
    <p className="text-sm">Export from one device, use AirDrop or Files, then inspect the backup on the other. The installed app and Safari have separate storage. No automatic cloud sync. Device preferences are excluded.</p>
    <p className="text-xs" style={muted}>Backup includes code, interview answers and evidence. Share only with trusted devices; do not include confidential work.</p>
    <div className="flex flex-wrap gap-2"><button className={primary} onClick={()=>void transfer(makeBackup)}>Share progress</button>{!isNativeApp&&<button className={button} onClick={()=>{try{downloadFile(makeBackup());setMessage('Download requested.')}catch(e){setError(e instanceof Error?e.message:'Export failed')}}}>Download backup</button>}</div>

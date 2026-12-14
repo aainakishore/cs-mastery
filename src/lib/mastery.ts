@@ -7,7 +7,7 @@ import { isJudgeResult } from './javaJudge'
 export const MASTERY_KEY = 'engineeringMasteryV1'
 export interface SkillEvidence { skillId: string; level: Level; artifact: string; independent: boolean; at: string }
 export interface GateEvidence { gateId: string; artifact: string; at: string }
-export interface MasteryState { skills: SkillEvidence[]; gates: GateEvidence[] }
+export interface MasteryState { skills: SkillEvidence[]; gates: GateEvidence[]; clearedSkills?: Record<string, string> }
 export const EMPTY_MASTERY: MasteryState = { skills: [], gates: [] }
 
 const skills = TRACKS.flatMap(t => t.skills)
@@ -29,13 +29,25 @@ export function normalizeMastery(input: unknown): MasteryState {
     const old = gateMap.get(e.gateId)
     if (!old || Date.parse(e.at) >= Date.parse(old.at)) gateMap.set(e.gateId,e)
   }
-  return { skills:[...skillMap.values()], gates:[...gateMap.values()] }
+  const clearedSkills: Record<string, string> = {}
+  for (const skill of skills) {
+    const clearedAt = obj.clearedSkills?.[skill.id]
+    if (!validDate(clearedAt)) continue
+    const saved = skillMap.get(skill.id)
+    if (!saved || Date.parse(clearedAt) >= Date.parse(saved.at)) {
+      clearedSkills[skill.id] = clearedAt
+      skillMap.delete(skill.id)
+    }
+  }
+  return { skills:[...skillMap.values()], gates:[...gateMap.values()],
+    ...(Object.keys(clearedSkills).length ? {clearedSkills} : {}) }
+
 }
 export function recordSkill(state: MasteryState, evidence: SkillEvidence): MasteryState {
   return normalizeMastery({ ...state, skills:[...state.skills.filter(s=>s.skillId!==evidence.skillId),evidence] })
 }
-export function clearSkill(state: MasteryState, id: string): MasteryState {
-  return {...state,skills:state.skills.filter(s=>s.skillId!==id)}
+export function clearSkill(state: MasteryState, id: string, at = new Date().toISOString()): MasteryState {
+  return normalizeMastery({ ...state, clearedSkills: { ...state.clearedSkills, [id]: at } })
 }
 export function recordGate(state: MasteryState, evidence: GateEvidence): MasteryState {
   return normalizeMastery({...state,gates:[...state.gates.filter(g=>g.gateId!==evidence.gateId),evidence]})
