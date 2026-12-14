@@ -44,7 +44,7 @@ export default defineConfig(({mode})=>{
         cleanupOutdatedCaches: true,
         navigateFallback: '/cs-mastery/index.html',
         navigateFallbackDenylist: [/\.[a-zA-Z0-9]+$/],
-        globPatterns: ['**/*.{js,css,html,json,png,svg,ico,woff2}'],
+        globPatterns: ['**/*.{js,css,html,json,png,svg,ico,woff2}', 'jade/*.jpg'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10 MiB — covers the large content bundle (every topic ships 5 hands-on labs)
         runtimeCaching: [
           {
