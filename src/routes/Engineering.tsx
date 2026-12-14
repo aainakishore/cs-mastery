@@ -1,3 +1,4 @@
+import { isSyllabusLab } from '../lib/syllabusCredits'
 import {useEffect,useState} from 'react'
 import {Link,useParams} from 'react-router-dom'
 import {get,set} from '../lib/storage'
@@ -24,6 +25,7 @@ function Workbench({lab,state,save}:{lab:EngineeringLab;state:EngineeringState;s
   <Link className="underline text-sm" to="/engineering">All engineering labs</Link>
   <h1 className="text-3xl font-bold">{lab.title}</h1>
   <p style={muted} className="text-sm">Target {lab.minutes} minutes · Java 21 · component-level exercise</p>
+  {isSyllabusLab(lab.id) && <p className="text-sm" style={muted}>Syllabus assignment · Save passing evidence to count toward jade coins.</p>}
   <div style={panel} className="rounded-xl p-4 space-y-3">
    <p>{lab.brief}</p><pre className="whitespace-pre-wrap break-words rounded border p-3 text-sm">{lab.contract}</pre>
    <p className="text-sm"><strong>Invariant:</strong> {lab.invariant}</p>

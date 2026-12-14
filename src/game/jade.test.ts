@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  answerMatches, campaign, canOpen, coins, finishScroll, isWalkable, nearby, newJourney,
-  objective, step, submissionLink, target, type JadeSave, type Point, type Story,
+  answerMatches, campaign, canOpen, finishScroll, isWalkable, nearby, newJourney,
+  objective, step, submissionLink, type JadeSave, type Point, type Story,
 } from './jade'
 
 const directions: Point[] = [[0, -1], [-1, 0], [0, 1], [1, 0]]
@@ -26,7 +26,7 @@ function walkTo(story: Story, start: Point, landmark: number): Point {
 describe('Jade Circuit', () => {
   const earned = { date: 1, method: 'Typed answer' } as const
 
-  it('reaches every objective and awards exactly 51 coins, once per scroll', () => {
+  it('reaches every objective and preserves the original completion on replay', () => {
     let save: JadeSave = { journeys: {}, completions: {} }
     for (const story of campaign.routes) {
       expect(story.endings).toHaveLength(2)
@@ -53,9 +53,6 @@ describe('Jade Circuit', () => {
       expect(save.completions[story.chapters[0].id]).toBe(savedCompletion)
     }
     expect(Object.keys(save.completions)).toHaveLength(20)
-    expect(coins(save.completions)).toBe(target)
-    expect(target).toBe(51)
-    for (const track of campaign.tracks) expect(coins(save.completions, track.id)).toBe(track.coins)
   })
 
   it('checks typed results and accepts only LeetCode submission-detail URLs', () => {

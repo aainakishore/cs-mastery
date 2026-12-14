@@ -1,8 +1,10 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { readSyllabusCoinTotal, readSyllabusCredits, subscribeToSyllabusCredits, syllabusCreditTarget } from '../lib/syllabusCredits'
 import { Layout } from '../components/Layout'
 import {
-  addDays, answerMatches, art, campaign, canOpen, chapters, coins, finishScroll, nearby,
-  newJourney, objective, readJade, saveJade, step, submissionLink, target,
+  addDays, answerMatches, art, campaign, canOpen, chapters, finishScroll, nearby,
+  newJourney, objective, readJade, saveJade, step, submissionLink,
   type Chapter, type Completion, type JadeSave, type Journey, type Point, type Story,
 } from '../game/jade'
 import { fieldNotes } from '../game/jade-lessons'
@@ -27,7 +29,7 @@ export function JadeCircuit() {
   const journey = save.journeys[story.id]
   const nextStory = campaign.routes[campaign.routes.indexOf(story) + 1]
   const stage = journey ? objective(story, journey) : 0
-  const count = coins(save.completions)
+  const count = useSyncExternalStore(subscribeToSyllabusCredits, readSyllabusCoinTotal)
   const close = () => showPanel(null)
 
   function showPanel(next: Panel | null) {
@@ -94,7 +96,7 @@ export function JadeCircuit() {
         <header className="jade-top">
           <div><h1>Jade Circuit</h1><p>Engineering scrolls across six valleys</p></div>
           <button className="jade-button jade-coins" onClick={() => showPanel({ kind: 'journal' })}>
-            <span aria-hidden="true">玉</span> {count} / {target} coins <small>Study journal</small>
+            <span aria-hidden="true">玉</span> {count} / {syllabusCreditTarget} coins <small>Study journal</small>
           </button>
         </header>
         <p className="jade-path-note">New here? Start with Bellvine Hollow. Each valley opens with a short exercise and builds toward a challenge.</p>
@@ -154,7 +156,7 @@ export function JadeCircuit() {
           chapter={story.chapters[panel.chapter]} dialogIndex={panel.chapter} stage={journey.stage} close={close} />}
         {panel?.kind === 'scroll' && journey && canOpen(story, journey) && journey.stage < story.chapters.length && (
           <Scroll key={story.chapters[journey.stage].id} chapter={story.chapters[journey.stage]}
-            earned={Boolean(save.completions[story.chapters[journey.stage].id])} complete={complete} close={close} />
+            complete={complete} close={close} />
         )}
         {panel?.kind === 'ending' && journey && canOpen(story, journey) && (
           <Reading title="Choose an ending" close={close}><p>{story.closing}</p>
@@ -237,8 +239,8 @@ function Dialogue({ story, chapter, dialogIndex, stage, close }: {
   </Reading>
 }
 
-function Scroll({ chapter, earned, complete, close }: {
-  chapter: Chapter; earned: boolean; complete: (method: Completion['method']) => void; close: () => void
+function Scroll({ chapter, complete, close }: {
+  chapter: Chapter; complete: (method: Completion['method']) => void; close: () => void
 }) {
   const [answer, setAnswer] = useState('')
   const [hints, setHints] = useState(0)
@@ -303,7 +305,7 @@ function Scroll({ chapter, earned, complete, close }: {
         <h3>Independent practice</h3><p>{chapter.practice}</p>
         <ul>{chapter.checks.map(check => <li key={check}>{check}</li>)}</ul>
         {method ? <><p>{chapter.consequence}</p><button className="jade-button jade-primary" onClick={() => complete(method)}>
-          {earned ? 'Continue to atlas' : `Collect ${chapter.coins} ${chapter.coins === 1 ? 'coin' : 'coins'} and continue`}
+          Continue to atlas
         </button></> : <button className="jade-button jade-primary" onClick={() => setMethod('Rubric self-review')}>
           I compared my response with the rubric
         </button>}
@@ -313,18 +315,14 @@ function Scroll({ chapter, earned, complete, close }: {
 }
 
 function Journal({ save, close }: { save: JadeSave; close: () => void }) {
-  const total = coins(save.completions)
+  const { total, tracks } = readSyllabusCredits()
   const entries = chapters.filter(chapter => save.completions[chapter.id])
-  const start = entries.length ? Math.min(...entries.map(chapter => save.completions[chapter.id].date)) : null
   const dateLabel = (date: Date) => date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   return <Reading title="Jade study journal" close={close}>
-    <h3>{total} / {target} Jade Coins</h3>
-    <ul>{campaign.tracks.map(track => <li key={track.id}>{track.name} · {coins(save.completions, track.id)} / {track.coins}</li>)}</ul>
-    <h3>Application checkpoint</h3>
-    <ul>{campaign.milestones.map(milestone => <li key={milestone.week}>
-      {milestone.coins} coins by week {milestone.week}{start !== null && ` · ${dateLabel(addDays(start, milestone.week * 7 - 1))}`}
-      {total >= milestone.coins && ' · Reached'}
-    </li>)}</ul>
+    <h3>{total} / {syllabusCreditTarget} Jade Coins</h3>
+    <p>Earn coins by recording completed syllabus work in CS Mastery.</p>
+    <ul>{tracks.map(track => <li key={track.id}>{track.title} · {track.coins} / {track.minimum}</li>)}</ul>
+    <p><Link to="/syllabus">View syllabus credits and eligible work</Link></p>
     <h3>Scroll reviews</h3>
     {!entries.length && <p>Complete a scroll to begin your review schedule.</p>}
     {entries.map(chapter => <details className="jade-evidence" key={chapter.id}>
