@@ -7,7 +7,7 @@ type Entries=Record<string,StoredValue>
 interface ExportEnvelope {app:'cs-mastery';version:1;exportedAt:string;checksum:string;entries:Entries}
 const MAX_ENTRIES=1000
 const MAX_BYTES=8*1024*1024
-const deviceKeys=new Set(['csm:auditLog','csm:rateLimits','csm:allowPublicAIUrl','csm:settings','csm:accountabilityV1','csm:activeMs','csm:sessionStart','csm:lastDailyReminder','csm:lastWeeklyVideoReminder','csm:dailyJudgeDraftV1'])
+const deviceKeys=new Set(['csm:auditLog','csm:rateLimits','csm:allowPublicAIUrl','csm:settings','csm:accountabilityV1','csm:activeMs','csm:sessionStart','csm:lastDailyReminder','csm:lastWeeklyVideoReminder','csm:dailyJudgeDraftV1','csm:syllabusCloudPairingV1'])
 const validDate=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))
 const validValue=(v:unknown):v is StoredValue=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.hasOwn(v,'data')&&validDate((v as StoredValue).updatedAt)
 const validKey=(k:string)=>/^csm:[a-zA-Z0-9:_./-]{1,180}$/.test(k)&&!deviceKeys.has(k)

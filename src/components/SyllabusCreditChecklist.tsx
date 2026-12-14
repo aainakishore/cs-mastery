@@ -14,7 +14,12 @@ function action(item: Item) {
 
 export function SyllabusCreditChecklist() {
   const [report, setReport] = useState(readSyllabusCredits)
-  useEffect(() => subscribeToSyllabusCredits(() => setReport(readSyllabusCredits())), [])
+  useEffect(() => {
+    const refresh = () => setReport(readSyllabusCredits())
+    const unsubscribe = subscribeToSyllabusCredits(refresh)
+    refresh()
+    return unsubscribe
+  }, [])
 
   return (
     <section className="mt-5 space-y-4" aria-labelledby="syllabus-jade-title">

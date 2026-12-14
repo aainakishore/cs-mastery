@@ -1,3 +1,4 @@
+import { AutomaticSyllabusSync } from '../components/AutomaticSyllabusSync'
 import { SyllabusDeviceSync } from '../components/SyllabusDeviceSync'
 import {useEffect,useState} from 'react'
 import {isNativeApp,scheduleNativeReminder,cancelNativeReminder,pendingNativeReminder} from '../lib/nativePlatform'
@@ -51,6 +52,7 @@ export function DeviceSettings(){
  return <main className="csm-mobile mx-auto max-w-2xl px-4 pt-6 pb-12 space-y-5" style={{color:'var(--text-primary)'}}>
   <header className="flex flex-wrap gap-4 text-sm"><Link to="/" className="underline">Today</Link><Link to="/settings" className="underline">Other settings</Link></header>
   <h1 className="text-3xl font-bold">Device & study setup</h1>
+  <AutomaticSyllabusSync />
   <SyllabusDeviceSync />
   <section className="space-y-3 rounded-xl p-4" style={panel}>
    <h2 className="font-semibold text-lg">Install and offline access</h2>
@@ -74,7 +76,7 @@ export function DeviceSettings(){
   </section>
   <section className="space-y-3 rounded-xl p-4" style={panel}>
    <h2 className="font-semibold text-lg">Full progress backups</h2>
-   <p className="text-sm">Export from one device, use AirDrop or Files, then inspect the backup on the other. The installed app and Safari have separate storage. No automatic cloud sync. Device preferences are excluded.</p>
+   <p className="text-sm">Export from one device, use AirDrop or Files, then inspect the backup on the other. The installed app and Safari have separate storage. Device preferences are excluded.</p>
    <p className="text-xs" style={muted}>Backup includes code, interview answers and evidence. Share only with trusted devices; do not include confidential work.</p>
    <div className="flex flex-wrap gap-2"><button className={primary} onClick={()=>void transfer(makeBackup)}>Share progress</button>{!isNativeApp&&<button className={button} onClick={()=>{try{downloadFile(makeBackup());setMessage('Download requested.')}catch(e){setError(e instanceof Error?e.message:'Export failed')}}}>Download backup</button>}</div>
    <label className="block text-sm">Inspect backup file<input type="file" accept=".json,application/json" disabled={busy} className="mt-2 block w-full text-sm" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void inspect(file)}}/></label>
