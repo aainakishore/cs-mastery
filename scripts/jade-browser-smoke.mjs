@@ -51,6 +51,7 @@ for (const [engine, settings, touch] of [
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(base)
+    await page.getByRole('link', { name: 'Jade Circuit · 0 of 51 jade coins' }).waitFor()
     await page.getByRole('button', { name: 'Explore tools' }).click()
     assert.equal(await page.getByRole('heading', { name: 'Find your next step' }).evaluate(el => el === document.activeElement), true)
     await page.getByRole('link', { name: 'Syllabus Follow the study roadmap', exact: false }).waitFor()
@@ -100,7 +101,13 @@ for (const [engine, settings, touch] of [
         await page.getByRole('button', { name: 'Start a new journey' }).click()
       }
     }
-    await page.getByRole('button', { name: new RegExp(story.chapters.reduce((sum, c) => sum + c.coins, 0) + ' / 51 coins') }).waitFor()
+    const earned = story.chapters.reduce((sum, { coins }) => sum + coins, 0)
+    await page.getByRole('button', { name: new RegExp(earned + ' / 51 coins') }).waitFor()
+    await page.getByRole('button', { name: 'Today', exact: true }).click()
+    const balance = page.getByRole('link', { name: `Jade Circuit · ${earned} of 51 jade coins` })
+    await balance.waitFor()
+    await page.reload()
+    await balance.waitFor()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'Atlas overflows the viewport')
     assert.deepEqual(errors, [])
     console.log(`${engine.name()} ${touch ? 'iPhone touch' : 'Mac keyboard'}: navigation, movement, dialogue, scrolls, both endings and replay passed`)
