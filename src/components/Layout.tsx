@@ -44,6 +44,7 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
     { path: '/',         label: 'Today',   icon: '🏠' },
     { path: '/library',  label: 'Library', icon: '📚' },
     { path: '/review',   label: 'Review',  icon: '🎴' },
+    { path: '/jade-circuit', label: 'Play', icon: '玉' },
     { path: '/mindmap',  label: 'Map',     icon: '🗺️' },
     { path: '/stats',    label: 'Stats',   icon: '📈' },
     { path: '/settings', label: 'Settings',icon: '⚙️' },
@@ -121,6 +122,8 @@ export function Layout({ children, title, back, hideNav }: LayoutProps) {
               <button
                 type="button"
                 key={path}
+                aria-label={path === '/jade-circuit' ? 'Play Jade Circuit' : label}
+                aria-current={active ? 'page' : undefined}
                 onClick={() => navigate(path)}
                 className="flex flex-col items-center gap-0.5 text-xs px-1 sm:px-3 py-1 transition-all rounded-xl touch-manipulation select-none"
                 style={{

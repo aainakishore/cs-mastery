@@ -5,6 +5,7 @@ import { PROBLEMS, EMPTY, FOCUS_MS, localDay, selectProblem, completedToday, sta
 import { revisionSnapshot,syncRevision } from '../lib/revisionStore'
 import { retentionSummary,DAILY_LIMIT } from '../lib/adaptiveRevision'
 import { DailyAccountability } from '../components/DailyAccountability'
+import { LearningDirectory } from '../components/LearningDirectory'
 import { CodeEditor } from '../components/CodeEditor'
 import { JavaJudge } from '../components/JavaJudge'
 import { labForProblem } from '../lib/visualLabs'
@@ -62,19 +63,21 @@ export function Today() {
   const independent = state.attempts.filter(a => a.outcome === 'independent').length
   const recall=retentionSummary(revision,day)
   return (
-    <main className="csm-mobile mx-auto min-h-screen max-w-2xl px-4 pb-12 pt-6 sm:px-8" style={{ color: 'var(--text-primary)' }}>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-sm font-semibold tracking-wide">CS Mastery / Today</span>
-        <div className="flex flex-wrap items-center gap-3 text-sm"><Link to="/review" className="underline">Recall ({recall.due} due)</Link><Link to="/device" className="underline">Device</Link><details className="relative"><summary className="cursor-pointer">More learning tools</summary><nav className="mt-2 flex flex-wrap gap-3 rounded-lg border p-3" aria-label="Other learning tools">
-          <Link to="/mastery" className="underline">Mastery</Link>
-          <Link to="/syllabus" className="underline">Syllabus</Link>
-          <Link to="/visual-labs" className="underline">Visual labs</Link>
-          <Link to="/engineering" className="underline">Engineering lab</Link>
-          <Link to="/interview" className="underline">Interviews</Link>
-          <Link to="/library" className="underline">Library</Link>
-          <Link to="/settings" className="underline">Settings</Link>
-        </nav></details></div>
+    <main className="csm-mobile csm-study mx-auto min-h-screen px-4 pb-12 pt-4 sm:px-8" style={{ color: 'var(--text-primary)' }}>
+      <header className="csm-study-header">
+        <Link className="csm-study-brand" to="/">CS Mastery</Link>
+        <nav aria-label="Quick navigation">
+          <Link to="/review">Recall{recall.due > 0 && ` (${recall.due} due)`}</Link>
+          <Link to="/jade-circuit">Play Jade Circuit</Link>
+          <button type="button" onClick={() => {
+            const heading = document.getElementById('learning-tools-title')
+            heading?.scrollIntoView({ block: 'start' })
+            heading?.focus({ preventScroll: true })
+          }}>Explore tools</button>
+        </nav>
       </header>
+      <div className="csm-study-grid">
+      <div className="csm-practice">
       <div className="my-8">
         <p className="text-xs uppercase tracking-widest" style={muted}>{localDay(new Date(now))} · Java practice</p>
         <h1 className="mt-2 text-3xl font-bold">{done ? (draft?'Daily goal met. Keep practicing.':'Daily goal met.') : 'One problem. Start here.'}</h1>
@@ -138,6 +141,15 @@ export function Today() {
         </div>
         {historyOpen && <div className="mt-3 space-y-3">{[...state.attempts].reverse().map(a => <details className="rounded-lg p-3" style={panel} key={a.startedAt}><summary className="cursor-pointer text-sm">{a.day} · LC {a.problemId} · {a.outcome}{a.testEvidence ? ` · ${a.testEvidence.passed}/${a.testEvidence.total} tests` : ''}</summary><pre className="mt-2 whitespace-pre-wrap break-words text-sm">{a.code}</pre></details>)}</div>}
       </section>
+      </div>
+      <aside className="csm-study-aside" aria-label="Explore CS Mastery">
+        <Link className="csm-game-card" to="/jade-circuit">
+          <span><strong>Jade Circuit</strong><small>Play the atlas adventure. Solve engineering scrolls across six valleys.</small></span>
+          <img src={`${import.meta.env.BASE_URL}jade/ValleyBellvineScene1.jpg`} alt="" width="700" height="400" />
+        </Link>
+        <LearningDirectory due={recall.due} />
+      </aside>
+      </div>
     </main>
   )
 }

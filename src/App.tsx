@@ -15,6 +15,7 @@ import { setLastPath } from './lib/engagement'
 import { REWARD_EVENT_NAME, type RewardNotice } from './lib/rewards'
 
 const Router=import.meta.env.MODE==='ios'?HashRouter:BrowserRouter
+const JadeCircuit=lazy(()=>import('./routes/JadeCircuit').then(m=>({default:m.JadeCircuit})))
 const Home=lazy(()=>import('./routes/Home').then(m=>({default:m.Home})))
 const Mastery=lazy(()=>import('./routes/Mastery').then(m=>({default:m.Mastery})))
 const Syllabus=lazy(()=>import('./routes/Syllabus').then(m=>({default:m.Syllabus})))
@@ -182,6 +183,7 @@ function AppShell() {
       <Suspense fallback={<main className="p-6" role="status">Loading learning tool… <Link to="/" className="underline">Back to Today</Link></main>}>
       <Routes>
         <Route path="/" element={<Today />} />
+        <Route path="/jade-circuit" element={<JadeCircuit />} />
         <Route path="/visual-labs" element={<VisualLabs />} />
         <Route path="/visual-labs/:id" element={<VisualLabs />} />
         <Route path="/interview" element={<Interview />} />
