@@ -104,13 +104,14 @@ for (const [engine, settings, touch] of [
     const earned = story.chapters.reduce((sum, { coins }) => sum + coins, 0)
     await page.getByRole('button', { name: new RegExp(earned + ' / 51 coins') }).waitFor()
     await page.getByRole('button', { name: 'Today', exact: true }).click()
+    assert.equal(new URL(page.url()).pathname, new URL(base).pathname)
     const balance = page.getByRole('link', { name: `Jade Circuit · ${earned} of 51 jade coins` })
     await balance.waitFor()
     await page.reload()
     await balance.waitFor()
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'Atlas overflows the viewport')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'Today overflows the viewport after replay')
     assert.deepEqual(errors, [])
-    console.log(`${engine.name()} ${touch ? 'iPhone touch' : 'Mac keyboard'}: navigation, movement, dialogue, scrolls, both endings and replay passed`)
+    console.log(`${engine.name()} ${touch ? 'iPhone touch' : 'Mac keyboard'}: navigation, movement, dialogue, scrolls, both endings, replay and saved header balance passed`)
   } finally {
     await browser.close()
   }
