@@ -20,7 +20,6 @@ export interface Chapter {
   reply?: string
   module: string
   track: string
-  coins: number
   level: string
   technique: string
   title: string
@@ -51,14 +50,11 @@ export interface Story {
   endings: { title: string; action: string; epilogue: string }[]
 }
 
-export const campaign = data as {
+export const campaign = data as unknown as {
   routes: Story[]
-  tracks: { id: string; name: string; coins: number }[]
-  milestones: { week: number; coins: number; topic: string }[]
   reviews: { days: number; task: string }[]
 }
 
-export const target = campaign.tracks.reduce((sum, track) => sum + track.coins, 0)
 export const chapters = campaign.routes.flatMap(story => story.chapters)
 
 export interface Journey {
@@ -79,7 +75,6 @@ export interface JadeSave {
 }
 
 const storageKey = 'jadeCircuit'
-const changeEvent = 'csm:jade-change'
 
 export function readJade(): JadeSave {
   const saved = get<Partial<JadeSave>>(storageKey)
@@ -106,17 +101,7 @@ export function readJade(): JadeSave {
 }
 
 export function saveJade(save: JadeSave): void {
-  try { set(storageKey, save) } catch { return }
-  window.dispatchEvent(new Event(changeEvent))
-}
-
-export function subscribeToJade(onChange: () => void): () => void {
-  window.addEventListener(changeEvent, onChange)
-  window.addEventListener('storage', onChange)
-  return () => {
-    window.removeEventListener(changeEvent, onChange)
-    window.removeEventListener('storage', onChange)
-  }
+  try { set(storageKey, save) } catch { /* Play remains available when storage is disabled. */ }
 }
 
 export function newJourney(story: Story): Journey {
@@ -157,10 +142,6 @@ export function finishScroll(story: Story, save: JadeSave, completion: Completio
   }
 }
 
-export function coins(completions: JadeSave['completions'], track?: string): number {
-  return chapters.reduce((sum, chapter) => sum + (completions[chapter.id] && (!track || chapter.track === track) ? chapter.coins : 0), 0)
-}
-
 export function addDays(time: number, days: number): Date {
   const date = new Date(time)
   date.setDate(date.getDate() + days)
@@ -186,19 +167,6 @@ export function answerMatches(rule: Response, input: string): boolean {
   }
 }
 
-export function submissionLink(input: string, slug: string): string | null {
-  try {
-    const url = new URL(input.trim())
-    if (url.protocol !== 'https:' || !['leetcode.com', 'www.leetcode.com'].includes(url.hostname) ||
-        url.username || url.password || url.port) return null
-    const parts = url.pathname.split('/').filter(Boolean)
-    const id = parts.pop()
-    const prefix = parts.join('/')
-    if (!id || !/^\d+$/.test(id) || (prefix !== 'submissions/detail' && prefix !== `problems/${slug}/submissions`)) return null
-    url.search = ''
-    url.hash = ''
-    return url.toString()
-  } catch { return null }
-}
+export { submissionLink } from '../lib/leetcodeSubmission'
 
 export const art = (filename: string) => `${import.meta.env.BASE_URL}jade/${filename}`

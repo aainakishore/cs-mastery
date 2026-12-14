@@ -1,3 +1,4 @@
+import { readSyllabusCredits, syllabusCreditTarget } from '../lib/syllabusCredits'
 import { useMemo,useState } from 'react'
 import { Link } from 'react-router-dom'
 import { topics, topicDuplicates } from '../content'
@@ -16,6 +17,7 @@ export function Syllabus() {
   const [track,setTrack]=useState('all')
   const [filter,setFilter]=useState('core')
   const [search,setSearch]=useState('')
+  const credits = readSyllabusCredits()
   const mastery=readiness(normalizeMastery(get(MASTERY_KEY)))
   const earned=new Set(mastery.tracks.flatMap(t=>t.rows.filter(s=>s.earned>0).map(s=>s.id)))
   const rows=report.rows.filter(r=>(track==='all'||r.track===track)&&(filter==='all'||(filter==='core'?r.priority==='core':r.status!=='linked'))&&[r.title,r.scope,r.gap??''].join(' ').toLowerCase().includes(search.toLowerCase()))
@@ -24,6 +26,15 @@ export function Syllabus() {
     <header className="flex flex-wrap gap-4 text-sm"><Link to="/" className="underline">Today</Link><Link to="/mastery" className="underline">Mastery</Link><Link to="/visual-labs" className="underline">Visual labs</Link><Link to="/library" className="underline">Full library</Link></header>
     <h1 className="mt-8 text-3xl font-bold">Engineering syllabus</h1>
     <p className="mt-2 text-sm" style={muted}>₹50–100 LPA curriculum · Requirements from the November 2026 PDF. Candidate lesson links and depth flags are an audit, not verified coverage.</p>
+    <section className="mt-5 space-y-3 rounded-xl p-4" style={panel} aria-labelledby="syllabus-jade-title">
+      <h2 className="text-xl font-semibold" id="syllabus-jade-title">Syllabus jade coins · {credits.total} / {syllabusCreditTarget}</h2>
+      <p className="text-sm">Each distinct eligible exercise adds one coin within its syllabus skill limit. Documented independent assessments can also fill a skill’s allowance. The PDF’s seven track minimums set the 51-coin target.</p>
+      <ul className="space-y-1 text-sm">{credits.tracks.map(track => <li key={track.id}>
+        {track.title} · {track.coins}/{track.minimum} coins{track.exerciseTotal > 0 && ` · ${track.exerciseTotal} eligible exercises recorded`}
+      </li>)}</ul>
+      <p className="text-sm" style={muted}>Eligible work includes listed LeetCode problems with a saved passing result, named machine-coding labs with passing evidence, and the listed designs available in Interview Practice when the completed rubric is met.</p>
+      <Link className="text-sm underline" to="/mastery">Record independent assessment evidence</Link>
+    </section>
     {next && <section className="mt-5 rounded-xl p-4" style={panel}><p className="text-xs uppercase tracking-wide" style={muted}>Suggested next CS / core task · after daily Java</p><h2 className="mt-1 text-xl font-semibold">{next.title}</h2><p className="mt-2 text-sm">{next.task??next.scope}</p>{next.candidates[0]&&<Link className="mt-3 inline-block underline" to={'/topic/'+next.candidates[0].topic.id}>Open candidate lesson</Link>}<p className="mt-2 text-xs" style={muted}>Based on uncredited competency, not lesson completion. Record actual evidence in Mastery.</p></section>}
     <section className="mt-4 rounded-xl p-4 text-sm" style={panel}>
       <p className="font-semibold">{report.rows.length} requirement groups · {topics.length} unique lesson IDs</p>

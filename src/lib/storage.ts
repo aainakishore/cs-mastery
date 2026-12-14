@@ -6,6 +6,7 @@ import type { ReviewRecord } from './scheduler'
 import { topics } from '../content'
 
 const NS = 'csm:'
+const CHANGE_EVENT = 'csm:saved-data-change'
 
 interface StoredValue<T> {
   data: T
@@ -30,10 +31,12 @@ export function get<T>(k: string): T | null {
 export function set<T>(k: string, value: T): void {
   const stored: StoredValue<T> = { data: value, updatedAt: new Date().toISOString() }
   localStorage.setItem(key(k), JSON.stringify(stored))
+  window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: key(k) }))
 }
 
 export function remove(k: string): void {
   localStorage.removeItem(key(k))
+  window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: key(k) }))
 }
 
 export function clearAll(): void {
@@ -43,6 +46,24 @@ export function clearAll(): void {
     if (k && k.startsWith(NS)) keysToRemove.push(k)
   }
   keysToRemove.forEach((k) => localStorage.removeItem(k))
+  window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: null }))
+}
+
+export function subscribeStoredKeys(keys: readonly string[], notify: () => void): () => void {
+  const watched = new Set(keys.map(key))
+  const localChange = (event: Event) => {
+    const changed = (event as CustomEvent<string | null>).detail
+    if (changed === null || watched.has(changed)) notify()
+  }
+  const tabChange = (event: StorageEvent) => {
+    if (event.key === null || watched.has(event.key)) notify()
+  }
+  window.addEventListener(CHANGE_EVENT, localChange)
+  window.addEventListener('storage', tabChange)
+  return () => {
+    window.removeEventListener(CHANGE_EVENT, localChange)
+    window.removeEventListener('storage', tabChange)
+  }
 }
 
 export function getAllEntries(): Record<string, StoredValue<unknown>> {

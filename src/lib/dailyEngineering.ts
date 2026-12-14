@@ -1,4 +1,5 @@
 // A deliberately small, independent practice loop. No XP or mastery claims.
+import { submissionLink } from './leetcodeSubmission'
 import type { JudgeResult } from './javaJudge'
 export const PROBLEMS = [
   { id: 217, slug: 'contains-duplicate', title: 'Contains Duplicate', pattern: 'Hashing', prompt: 'An identity enters a checkpoint. Return true if any integer appears twice; otherwise false.', example: '[4, 2, 7, 1, 7] → true', constraint: 'One pass, expected O(n) time and O(n) space.', hints: ['What information from earlier arrivals matters?', 'You only need membership, not positions.', 'Which Java collection supports expected constant-time membership?'] },
@@ -11,6 +12,8 @@ export const PROBLEMS = [
   { id: 206, slug: 'reverse-linked-list', title: 'Reverse Linked List', pattern: 'Linked lists', prompt: 'Reverse a singly linked list and return its new head.', example: '1 → 2 → 3 → null becomes 3 → 2 → 1 → null', constraint: 'Try O(n) time and O(1) auxiliary space.', hints: ['Changing a link can lose the rest of the list.', 'Save the next node before changing the link.', 'Track previous, current and next.'] },
 ] as const
 
+export const DAILY_ENGINEERING_KEY = 'dailyEngineeringV1'
+
 export type Outcome = 'independent' | 'assisted' | 'partial'
 export interface Attempt {
   problemId: number
@@ -21,6 +24,7 @@ export interface Attempt {
   startedAt: number
   finishedAt: number
   testEvidence?: JudgeResult
+  acceptedSubmission?: string
 }
 export interface Draft {
   problemId: number
@@ -63,11 +67,14 @@ export function revealHint(state: PracticeState, now = Date.now()): PracticeStat
   if (!d || now - d.startedAt < FOCUS_MS || d.hints >= 3) return state
   return { ...state, draft: { ...d, hints: d.hints + 1 } }
 }
-export function finishAttempt(state: PracticeState, outcome: Outcome, now = Date.now(), testEvidence?: JudgeResult): PracticeState {
+export function finishAttempt(state: PracticeState, outcome: Outcome, now = Date.now(), testEvidence?: JudgeResult, acceptedURL?: string): PracticeState {
   const d = state.draft
   if (!d || !d.code.trim() || state.attempts.some(a=>a.startedAt===d.startedAt)) return state
+  const problem = PROBLEMS.find(p => p.id === d.problemId)
+  const accepted = acceptedURL && problem && outcome !== 'partial' ? submissionLink(acceptedURL, problem.slug) : null
   return { draft: null, attempts: [...state.attempts, {
     ...d, day: localDay(new Date(now)), finishedAt: Math.max(now,d.startedAt),
+    ...(accepted ? { acceptedSubmission: accepted } : {}),
     ...(testEvidence?.problemId === d.problemId ? { testEvidence } : {}),
     outcome: outcome === 'independent' && d.hints > 0 ? 'assisted' : outcome,
   }] }
