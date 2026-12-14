@@ -1,3 +1,4 @@
+import { startAutomaticSyllabusSync } from './lib/syllabusCloud'
 import { BrowserRouter, HashRouter, Routes, Route, useLocation, Link } from 'react-router-dom'
 import { useEffect, useRef, useState, Component, lazy, Suspense, type ReactNode } from 'react'
 import { ProgressProvider, useProgress } from './state/ProgressContext'
@@ -96,6 +97,7 @@ function AppShell() {
   const [pendingAchievement, setPendingAchievement] = useState<Achievement | null>(null)
   const [rewardNotice, setRewardNotice] = useState<RewardNotice | null>(null)
   const sessionStartRef = useRef<number | null>(null)
+  useEffect(startAutomaticSyllabusSync, [])
 
   // Apply saved theme on mount
   useEffect(() => {

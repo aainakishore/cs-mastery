@@ -6,11 +6,11 @@ On a Mac with Xcode 26+ and Node 24, run `bash scripts/ios.sh` from the reposito
 
 ## Start here: daily minimum, optional extra practice
 
-Open [CS Mastery](https://aainakishore.github.io/cs-mastery/). Start one Java problem, record a genuine attempt, then choose **Start another problem** if you want to continue. Choose any of the eight daily-bank problems; the default prioritizes problems not yet attempted today and unseen overall. All attempts are saved; weekly accountability counts distinct days, not total problems. One active draft at a time. Tab inserts four spaces, Shift+Tab removes indentation, Enter inherits indentation (and adds four spaces after an opening brace); on iPhone use Indent / Outdent buttons. Escape then Tab leaves the editor, or turn off Tab indents. No automatic cloud sync.
+Open [CS Mastery](https://aainakishore.github.io/cs-mastery/). Start one Java problem, record a genuine attempt, then choose **Start another problem** if you want to continue. Choose any of the eight daily-bank problems; the default prioritizes problems not yet attempted today and unseen overall. All attempts are saved; weekly accountability counts distinct days, not total problems. One active draft at a time. Tab inserts four spaces, Shift+Tab removes indentation, Enter inherits indentation (and adds four spaces after an opening brace); on iPhone use Indent / Outdent buttons. Escape then Tab leaves the editor, or turn off Tab indents. Pair your devices in Device setup to sync syllabus progress automatically.
 
 ## iPhone and Mac setup / daily accountability
 
-Open **Device** from Today. Install from Safari Share → Add to Home Screen (Mac: Add to Dock if available), open once online, and test offline access. Set a recurring native Reminders alert at your preferred time or export the daily calendar event; import it and verify its alert. The web app does not schedule background notifications. Use Share progress / AirDrop or download a JSON backup; on the receiving device inspect and select entries, leaving conflicts unchecked unless you intend to replace an entire dataset. Export both devices first. No automatic sync. App updates require explicit confirmation; finish or copy unsaved forms before reloading. See [mobile reliability notes](MOBILE_RELIABILITY.md).
+Open **Device** from Today. Install from Safari Share → Add to Home Screen (Mac: Add to Dock if available), open once online, and test offline access. Set a recurring native Reminders alert at your preferred time or export the daily calendar event; import it and verify its alert. The web app does not schedule background notifications. Use Share progress / AirDrop or download a JSON backup; on the receiving device inspect and select entries, leaving conflicts unchecked unless you intend to replace an entire dataset. Export both devices first. The syllabus progress connection is managed separately in Device setup. App updates require explicit confirmation; finish or copy unsaved forms before reloading. See [mobile reliability notes](MOBILE_RELIABILITY.md).
 
 ## Interview simulator
 
@@ -201,9 +201,25 @@ The `dist/` folder is a fully static, offline-capable PWA. Deploy to GitHub Page
 
 ## Sync syllabus progress between devices
 
-From **Syllabus → Sync Mac and iPhone**, save the syllabus file to iCloud Drive. On the other device, select that file to merge your progress, then save the merged file over the shared copy. Open the merged file on the first device to see the same completed exercises, jade coins, and next steps. You can also AirDrop the file. The app asks you to select and save the file each time.
+From **Syllabus → Sync Mac and iPhone**, enter the same private pairing code in **Automatic syllabus sync** on both devices. CS Mastery merges syllabus completions and assessment statuses when open and online. Each device calculates jade coins and next steps from the merged progress. Offline changes upload when the app reconnects. Code, notes and drafts stay in their original storage.
 
-The syllabus file combines completed exercise IDs and the latest assessment statuses. It does not contain drafts, code, notes or device settings. Use **Device → Full progress backups** for a full export or to review individual backup entries.
+The pairing code authorizes one private Cloudflare relay and encrypts progress on the device. Keep it private, and use **Copy pairing code** on a trusted paired device to connect another. The pairing code is excluded from progress exports.
+
+For an offline transfer, **Sync syllabus progress** can still merge a shared iCloud Drive file manually. **Full progress backups** exports the broader saved data.
+
+### Deploy your own private sync relay
+
+From the repository root, sign in with Wrangler and deploy `sync-worker/wrangler.toml`. Use the deployed HTTPS URL to create a private pairing code. Save it in a location outside the repository and provision the authorization hash via standard input.
+
+```bash
+wrangler deploy --config sync-worker/wrangler.toml
+umask 077
+node sync-worker/create-pairing.mjs https://YOUR-WORKER.workers.dev > ~/cs-mastery-pairing.txt
+node sync-worker/create-pairing.mjs - --hash < ~/cs-mastery-pairing.txt |
+  wrangler secret put SYNC_TOKEN_HASH --config sync-worker/wrangler.toml
+```
+
+The Worker stores an encrypted snapshot in one Durable Object. Conditional writes retry after concurrent updates so separate devices can merge rather than overwrite one another. Set `ALLOWED_ORIGINS` in the Worker config for other app origins before deploying.
 
 ---
 
