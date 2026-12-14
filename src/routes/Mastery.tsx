@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { get, set } from '../lib/storage'
 import { LEVELS } from '../lib/masteryCurriculum'
 import type { Level } from '../lib/masteryCurriculum'
@@ -11,15 +11,16 @@ const panel = {background:'var(--bg-card)',border:'1px solid var(--border)'}
 const muted = {color:'var(--text-muted)'}
 const button = 'rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50'
 const field = 'w-full rounded-lg border border-slate-500 p-2 text-sm'
-function SkillEditor({row,onSave,onClear}:{
+function SkillEditor({row,selected,onSave,onClear}:{
   row:ReturnType<typeof readiness>['tracks'][number]['rows'][number]
+  selected: boolean
   onSave:(level:Level,artifact:string,independent:boolean)=>void
   onClear:()=>void
 }) {
   const [level,setLevel] = useState<Level>(row.evidence?.level ?? 1)
   const [artifact,setArtifact] = useState(row.evidence?.artifact ?? '')
   const [independent,setIndependent] = useState(row.evidence?.independent ?? false)
-  return <details className="rounded-lg border border-slate-500 p-3">
+  return <details id={'skill-'+row.id} open={selected || undefined} className="scroll-mt-4 rounded-lg border border-slate-500 p-3">
     <summary className="cursor-pointer text-sm font-semibold">{row.title} · L{row.level} · {row.earned}/{row.credits} credits</summary>
     <div className="mt-3 space-y-3 text-sm">
       <p style={muted}>Target L{row.target}: {row.task}</p>
@@ -62,6 +63,11 @@ function GateEditor({gate,onSave,onClear}:{
   </details>
 }
 export function Mastery() {
+  const [params] = useSearchParams()
+  const skill = params.get('skill')
+  useEffect(() => {
+    if (skill) document.getElementById('skill-'+skill)?.scrollIntoView({ block: 'start' })
+  }, [skill])
   const [state,setState]=useState(()=>normalizeMastery(get<unknown>(MASTERY_KEY)))
   const [error,setError]=useState('')
   const [saved,setSaved]=useState('')
@@ -95,11 +101,11 @@ export function Mastery() {
     <div aria-live="polite" className="mt-3 text-sm">{error || saved}</div>
     <h2 className="mt-7 text-xl font-bold">Seven syllabus tracks</h2>
     <p className="mt-1 text-sm" style={muted}>Open a track and record evidence only after a real assessment. L0 means not assessed here; credits require the target level and independent evidence.</p>
-    <div className="mt-4 space-y-3">{report.tracks.map(track=><details key={track.id} className="rounded-xl p-4" style={panel}>
+    <div className="mt-4 space-y-3">{report.tracks.map(track=><details key={track.id} open={track.rows.some(row=>row.id===skill) || undefined} className="rounded-xl p-4" style={panel}>
       <summary className="cursor-pointer font-semibold">{track.title} <span className="float-right tabular-nums">{track.earned}/{track.max}</span></summary>
       <div className="mt-3 relative h-2 rounded bg-slate-500/30"><div className="h-full rounded bg-teal-600" style={{width:100*track.earned/track.max+'%'}}/><span className="absolute top-0 h-full w-0.5 bg-amber-400" style={{left:100*track.minimum/track.max+'%'}}/></div>
       <p className="my-3 text-sm" style={muted}>Minimum {track.minimum} · {track.met?'met':'pending'}</p>
-      <div className="space-y-2">{track.rows.map(row=><SkillEditor key={row.id} row={row} onSave={(level,artifact,independent)=>save(recordSkill(state,{skillId:row.id,level,artifact,independent,at:date()}))} onClear={()=>save(clearSkill(state,row.id))}/>)}</div>
+      <div className="space-y-2">{track.rows.map(row=><SkillEditor key={row.id} row={row} selected={row.id===skill} onSave={(level,artifact,independent)=>save(recordSkill(state,{skillId:row.id,level,artifact,independent,at:date()}))} onClear={()=>save(clearSkill(state,row.id))}/>)}</div>
     </details>)}</div>
     <h2 className="mt-8 text-xl font-bold">Nine practical gates</h2>
     <p className="my-2 text-sm" style={muted}>These require documented self-attestation. The app does not independently validate external counts, links or interview results.</p>

@@ -1,4 +1,6 @@
 import { DAILY_ENGINEERING_KEY, PROBLEMS, type PracticeState } from './dailyEngineering'
+import { ENGINEERING_LABS } from './engineeringBank'
+import { roundByKey } from './interviewBank'
 import { ENGINEERING_KEY, normalizeEngineering } from './engineeringLab'
 import { INTERVIEW_KEY, normalizeInterview } from './interviewEngine'
 import { submissionLink } from './leetcodeSubmission'
@@ -27,10 +29,46 @@ const designCases = new Set(['design:notifications', 'design:booking', 'design:r
 export const isSyllabusProblem = (problemId: number) => problemSkills.has(problemId)
 export const isSyllabusLab = (labId: number) => syllabusLabs.has(labId)
 
+type Exercise = {
+  id: string
+  title: string
+  skill: string
+  href: string
+  evidence: string
+  kind: 'exercise' | 'assessment'
+}
+
+const exercisesOnOffer: Exercise[] = []
+function addProblem(number: number, title: string, href: string, evidence: string) {
+  const skill = problemSkills.get(number)
+  if (skill) exercisesOnOffer.push({ id: `lc:${number}`, title: `LC ${number} · ${title}`, skill, href, evidence, kind: 'exercise' })
+}
+for (const problem of PROBLEMS) {
+  addProblem(problem.id, problem.title, `/?problem=${problem.id}`, 'Save a passing Java result or an Accepted LeetCode submission.')
+}
+for (const [key, number] of interviewProblems) {
+  const round = roundByKey(key)
+  if (round) addProblem(number, round.title, `/interview?round=${encodeURIComponent(key)}`, 'Finish the round with a passing result on the locked solution.')
+}
+for (const lab of ENGINEERING_LABS) {
+  if (isSyllabusLab(lab.id)) exercisesOnOffer.push({
+    id: `lab:${lab.id}`, title: lab.title, skill: 'machine-coding', href: `/engineering/${lab.slug}`,
+    evidence: 'Pass all cases and save your implementation evidence.', kind: 'exercise',
+  })
+}
+for (const key of designCases) {
+  const round = roundByKey(key)
+  if (round) exercisesOnOffer.push({
+    id: key, title: round.title, skill: 'design-transfer', href: `/interview?round=${encodeURIComponent(key)}`,
+    evidence: 'Finish both answers and support every criterion in the self-assessed rubric.', kind: 'exercise',
+  })
+}
+
 type Evidence = { daily?: unknown; engineering?: unknown; interview?: unknown; mastery?: unknown }
 
 export function calculateSyllabusCredits(evidence: Evidence) {
   const exercises = new Map<string, Set<string>>()
+  const started = new Set<string>()
   const credit = (skill: string, exercise: string) => {
     const completed = exercises.get(skill) ?? new Set<string>()
     completed.add(exercise)
@@ -40,8 +78,11 @@ export function calculateSyllabusCredits(evidence: Evidence) {
     const skill = problemSkills.get(number)
     if (skill) credit(skill, `lc:${number}`)
   }
-  const daily = (evidence.daily as Partial<PracticeState> | null)?.attempts
+  const dailyState = evidence.daily as Partial<PracticeState> | null
+  if (dailyState?.draft) started.add(`lc:${dailyState.draft.problemId}`)
+  const daily = dailyState?.attempts
   if (Array.isArray(daily)) {
+    for (const attempt of daily) if (attempt) started.add(`lc:${attempt.problemId}`)
     const completed = daily.filter(attempt => attempt?.outcome === 'assisted' || attempt?.outcome === 'independent')
     for (const number of dailyEvidence(completed).passed) creditProblem(number)
     for (const attempt of completed) {
@@ -52,13 +93,17 @@ export function calculateSyllabusCredits(evidence: Evidence) {
       }
     }
   }
-  for (const lab of normalizeEngineering(evidence.engineering).evidence) {
+  const engineering = normalizeEngineering(evidence.engineering)
+  for (const id of Object.keys(engineering.drafts)) started.add(`lab:${id}`)
+  for (const lab of engineering.evidence) {
     if (isSyllabusLab(lab.labId)) credit('machine-coding', `lab:${lab.labId}`)
   }
   for (const session of normalizeInterview(evidence.interview).sessions) {
+    const problem = interviewProblems.get(session.roundKey)
+    started.add(problem === undefined ? session.roundKey : `lc:${problem}`)
+    if (session.roundKey.startsWith('machine:')) started.add(`lab:${session.roundKey.slice('machine:'.length)}`)
     if (session.completedAt === undefined) continue
     if (session.result?.status === 'passed') {
-      const problem = interviewProblems.get(session.roundKey)
       if (problem !== undefined) creditProblem(problem)
       if (session.roundKey === `machine:${session.result.problemId}` && isSyllabusLab(session.result.problemId)) {
         credit('machine-coding', `lab:${session.result.problemId}`)
@@ -69,12 +114,40 @@ export function calculateSyllabusCredits(evidence: Evidence) {
   }
 
   const tracks = readiness(normalizeMastery(evidence.mastery)).tracks.map(track => {
-    const exerciseTotal = track.rows.reduce((sum, skill) => sum + (exercises.get(skill.id)?.size ?? 0), 0)
-    const credited = track.rows.reduce((sum, skill) => {
-      const fromExercises = Math.min(skill.credits, exercises.get(skill.id)?.size ?? 0)
-      return sum + Math.max(skill.earned, fromExercises)
-    }, 0)
-    return { ...track, exerciseTotal, coins: Math.min(track.minimum, credited) }
+    const skillProgress = new Map(track.rows.map(skill => {
+      const finished = exercises.get(skill.id) ?? new Set<string>()
+      const coins = Math.max(skill.earned, Math.min(skill.credits, finished.size))
+      return [skill.id, { skill, finished, coins }] as const
+    }))
+    const skills = [...skillProgress.values()]
+    const exerciseTotal = skills.reduce((sum, skill) => sum + skill.finished.size, 0)
+    const coins = Math.min(track.minimum, skills.reduce((sum, skill) => sum + skill.coins, 0))
+    const assessments: Exercise[] = track.rows.map(skill => ({
+      id: `assessment:${skill.id}`, title: skill.title, skill: skill.id,
+      href: `/mastery?skill=${encodeURIComponent(skill.id)}`,
+      evidence: skill.task, kind: 'assessment',
+    }))
+    const checklist = [...exercisesOnOffer, ...assessments].flatMap(item => {
+      const progress = skillProgress.get(item.skill)
+      if (!progress) return []
+      const assessment = item.kind === 'assessment'
+      const finished = assessment ? progress.skill.earned > 0 : progress.finished.has(item.id)
+      const inProgress = assessment ? Boolean(progress.skill.evidence) : started.has(item.id)
+      const potential = Math.min(
+        track.minimum - coins, progress.skill.credits - progress.coins, assessment ? progress.skill.credits : 1,
+      )
+      return [{
+        ...item, finished, inProgress,
+        potential: finished ? 0 : potential,
+        limit: assessment ? progress.skill.credits : 1,
+      }]
+    })
+    const pending = checklist.filter(item => !item.finished)
+    const next = coins < track.minimum
+      ? pending.find(item => item.kind === 'exercise' && item.inProgress && item.potential > 0)
+        ?? pending.find(item => item.potential > 0)
+      : pending[0]
+    return { ...track, exerciseTotal, coins, checklist, next }
   })
   return { tracks, total: tracks.reduce((sum, track) => sum + track.coins, 0) }
 }
