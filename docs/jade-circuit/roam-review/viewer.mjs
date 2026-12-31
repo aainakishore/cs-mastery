@@ -1,0 +1,283 @@
+import {createWalk} from './controller.mjs'
+import {courtyard} from './weather.mjs'
+import {gait} from './gait.mjs'
+import {fitEyes} from './eye.mjs'
+import {secondary} from './secondary.mjs'
+import {simulate} from './cloth.mjs'
+import * as T from 'three'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+const $=s=>document.querySelector(s)
+const renderer=new T.WebGLRenderer({antialias:true,canvas:$('canvas')})
+
+renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.06
+renderer.shadowMap.enabled=true
+renderer.shadowMap.type=T.PCFSoftShadowMap
+const scene=new T.Scene(), camera=new T.PerspectiveCamera(40,1,.03,180)
+scene.background=new T.Color(0x8298b4)
+scene.fog=new T.FogExp2(0x8395b5,.026)
+const sun=new T.DirectionalLight(0xffc489,2.4)
+sun.position.set(-5,7,-6);sun.castShadow=true;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true
+Object.assign(sun.shadow.camera,{left:-7,right:7,top:7,bottom:-7,near:.2,far:30})
+sun.shadow.camera.updateProjectionMatrix()
+sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.008
+scene.add(sun,new T.HemisphereLight(0xfff5f0,0xb19d9b,1.52))
+const bounce=new T.DirectionalLight(0xffeee2,.82)
+bounce.position.set(3,5,5);scene.add(bounce)
+const rim=new T.DirectionalLight(0xffce91,1.42)
+rim.position.set(-2,1,-5);scene.add(rim)
+const loader=new GLTFLoader()
+function load(id){
+ const raw=atob(document.getElementById(id).textContent)
+ const a=new Uint8Array(raw.length)
+ for(let i=0;i<a.length;i++)a[i]=raw.charCodeAt(i)
+ return loader.parseAsync(a.buffer,'')
+}
+async function show(){
+ const [world,...cast]=await Promise.all(['court','man','wen'].map(load))
+ scene.add(world.scene)
+ scene.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.material.emissiveIntensity=1.7}})
+ const face=await new T.TextureLoader().loadAsync("data:image/png;base64,"+document.getElementById("atlas").textContent);face.flipY=false;face.colorSpace=T.SRGBColorSpace
+ const actors=cast.map(({scene:actor,animations},index)=>{
+   const i=index
+   actor.rotation.y=Math.PI;actor.scale.setScalar(i?.948:1)
+   actor.position.set(i?.648:-.648,0,i?3.29:3.74)
+   actor.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true;o.frustumCulled=false; o.material.roughness=.77}})
+   scene.add(actor)
+   const clip=animations[0]
+
+   const root=actor.getObjectByName('Hips'),mesh=root.parent
+   const eyes=new T.Vector3()
+   mesh.material.onBeforeCompile=s=>{
+     s.uniforms.female={value:i};s.uniforms.atlas={value:face};s.uniforms.eyes={value:eyes}
+     s.vertexShader='varying vec2 st; varying vec3 bindP;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+       st=uv;bindP=position;`)
+     s.fragmentShader='varying vec2 st;varying vec3 bindP;uniform float female;uniform sampler2D atlas;uniform vec3 eyes;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+       if(st.x< -3.){
+         bool tail=st.x< -5.5;
+         float a=(-st.x-4.5)*6.28318;
+         float t=st.y;
+         float strand=tail?(-st.x-6.+.007*sin(t*15.+a*2.)):t+.28*abs(a)+.019*sin(a*3.+t*8.);
+         float uvx=tail?.24+.12*sin(a):.255+sin(a)*.154;
+         vec2 tex=vec2(uvx,.044+.033*sin(strand*4.));
+         float fibre=.97+.23*sin(strand*357.)+.14*sin(strand*591.+sin(a*7.));
+         float sheen=pow(max(0.,cos((tail?t*5.+a*.17:t*7.-abs(a)*.8)-1.6)),8.);
+         diffuseColor.rgb=(texture2D(atlas,tex).rgb*.92+vec3(.017,.015,.016)*sheen)*fibre;
+       }else if(st.x>0. && st.x<1.){
+         float mask=smoothstep(.004,.055,bindP.z)*smoothstep(1.601,1.618,bindP.y);
+         vec2 res=vec2(1774.,887.);
+         vec2 px=st*res;
+         bool wen=px.x>887.;
+         bool right=px.x>(wen?1338.:457.);
+         vec2 center=vec2(wen?(right?1469.:1207.):(right?595.:320.),wen?411.:385.);
+         vec2 q=px-center;
+         float vertical=q.y+(right?1.:-1.)*.13*q.x;
+         float within=1.-smoothstep(49.,73.,abs(q.x));
+         float arc=pow(max(0.,1.-q.x*q.x/3721.),.8);
+         float top=-(wen?20.:17.)*arc;
+         float bottom=(wen?19.:16.)*arc;
+         float blink=eyes.z;
+         float edge=mix(top,bottom*.56,blink);
+         float rim=mix(bottom,bottom*.56,blink);
+         if(vertical>edge && vertical<rim && arc>0.) discard;
+         vec3 skin=texture2D(atlas,st).rgb;
+         vec3 upper=texture2D(atlas,(center+vec2(q.x,-30.-.35*abs(vertical)))/res).rgb;
+         vec3 lower=texture2D(atlas,(center+vec2(q.x,32.+.25*abs(vertical)))/res).rgb;
+         float lidMask=(1.-smoothstep(54.,75.,abs(q.x)))*(1.-smoothstep(19.,32.,abs(vertical)))*mix(.58,1.,smoothstep(.0,.3,blink));
+         skin=mix(skin,vertical<=edge?upper*.87:lower,lidMask);
+         float lash=exp(-pow(abs(vertical-edge)*.28,2.))*within;
+         float crease=exp(-pow(abs(vertical-edge+9.*arc)*.32,2.))*within;
+         skin=mix(skin,vec3(.023,.010,.008),lash*.84);
+         skin*=1.-.11*crease;
+         float lashLen=(wen?9.:5.)*arc;
+         float lashTip=clamp((edge-vertical)/max(1.,lashLen),0.,1.);
+         float hairs=pow(.5+.5*sin(q.x*1.8+lashTip*(right?-3.:3.)+sin(q.x*.43)),5.);
+         skin*=1.-.72*hairs*(1.-lashTip)*within*step(vertical,edge);
+         skin+=vec3(.047,.022,.016)*within*exp(-pow(abs(vertical-rim-1.)*.52,2.))*(1.-blink);
+         diffuseColor.rgb=mix(diffuseColor.rgb,skin*vec3(1.,.94,.92),mask);
+       }else if(st.x< -2.3){
+         vec2 patchUV=vec2(.355+.496*female,.606)+vec2(bindP.x,bindP.y-1.6)*vec2(.93,1.6);
+         diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(atlas,patchUV,1.25).rgb*.8,.71);
+       }else if(bindP.y<1.53){
+         vec2 cloth=vec2(bindP.x+bindP.z,bindP.y);
+         float weave=fract(sin(dot(floor(cloth*850.),vec2(41.3,17.1)))*43758.);
+         float crease=sin(93.*cloth.x+4.*sin(18.*cloth.y));
+         diffuseColor.rgb*=.82+.28*weave+.075*crease;
+         if(bindP.y>1.21 && bindP.y<1.54 && abs(bindP.x)>.11){
+           vec2 cell=fract(cloth*15.)-.5;
+           float leaf=length(vec2(cell.x+.48*cell.y,cell.y*.28));
+           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.59,.36,.14),.55*(1.-smoothstep(.04,.068,leaf)));
+         }
+       }`)
+     s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+       if(st.x>0. && st.x<1. && bindP.z>.03){
+         float wrap=smoothstep(.03,.08,bindP.z)*smoothstep(1.598,1.626,bindP.y);
+         outgoingLight=mix(outgoingLight,diffuseColor.rgb*vec3(.86,.84,.85),.53*wrap);
+       }else if(st.x< -2.3 && st.x> -3.){
+         float jaw=smoothstep(1.565,1.622,bindP.y);
+         outgoingLight=mix(outgoingLight,diffuseColor.rgb*.79,.76)*(1.-jaw*.39);
+       }
+       #include <opaque_fragment>`)
+     s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+       if(st.x>0. && st.x<1. && bindP.z>.055){
+         vec2 cell=floor(st*vec2(1774.,887.)*1.42);
+         vec3 hash=fract(vec3(cell.xyx)*vec3(.1031,.103,.0973));
+         hash+=dot(hash,hash.yzx+33.33);
+         vec2 pore=fract((hash.xx+hash.yz)*hash.zy)-.5;
+         normal=normalize(normal+vec3(pore,0.)*.11*(1.-smoothstep(.7,3.4,length(fwidth(st)*887.))));
+         roughnessFactor=.59;
+       }`)
+   }
+   const look=fitEyes(root.getObjectByName("Head"),i,face)
+   const feet=['LeftFoot','RightFoot'].map(n=>root.getObjectByName(n))
+   // Solve in the original bind frame, then transform into the courtyard.
+   function local(){actor.position.setScalar(0);actor.rotation.y=0;actor.scale.setScalar(1);actor.updateMatrixWorld(true)}
+   local()
+   // Revised motion has its own hair response. Do not upload unused legacy offsets.
+
+   mesh.geometry.morphAttributes={}
+   mesh.morphTargetInfluences=undefined
+   const g=gait(actor,clip,i),period=g.stride/1.1
+   const adapter={setTime(t){g.pose(t/period)}}
+   const drape=simulate(mesh,root,adapter,period*3)
+   const outer=simulate(mesh,root,adapter,period*3,true)
+   const sway=secondary(mesh,root,adapter,period*3)
+   const position=mesh.geometry.attributes.position
+   const scratch=new Float32Array(position.array.length)
+   function cloth(t){drape(t);outer(t);sway(t)}
+   return {actor,root,feet,eyes,look,reset(){g.legs.forEach(l=>l.world=null)},update(person,settle){
+     local()
+     const phase=person.d/g.stride%1+(i?.75:.25)
+     g.pose(phase,true,settle,person)
+     const t=(1+phase%1)*period
+     cloth(t)
+     if(phase%1<.14){
+       const w=1-T.MathUtils.smoothstep(phase%1,0,.14)
+       scratch.set(position.array);cloth(t+period)
+       const data=position.array
+       for(let j=0;j<mesh.userData.tailEnd*3;j++)data[j]=scratch[j]+w*(data[j]-scratch[j])
+     }
+     actor.scale.setScalar(g.scale);actor.rotation.y=Math.PI+person.yaw
+     actor.position.set(person.x+Math.sin(person.yaw)*phase*g.stride,-.009,person.z+Math.cos(person.yaw)*phase*g.stride)
+     actor.updateMatrixWorld(true)
+   }}
+ })
+ const revised={value:0}
+ const centers=Array.from({length:4},()=>new T.Vector3())
+ world.scene.getObjectByName('Paving').traverse(o=>{
+   if(!o.isMesh)return
+   o.material=o.material.clone()
+   o.material.onBeforeCompile=shader=>{
+     shader.uniforms.revised=revised;shader.uniforms.centers={value:centers}
+     shader.vertexShader='varying vec3 pavingPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\npavingPos=(modelMatrix*vec4(position,1.)).xyz;')
+     shader.fragmentShader='varying vec3 pavingPos; uniform float revised;uniform vec3 centers[4];\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+       for(int j=0;j<4;j++){
+         vec3 d=(pavingPos-centers[j])*vec3(5.6,6.,3.5);
+         outgoingLight*=1.-.79*exp(-dot(d,d));
+       }
+       if(revised>.5){
+         for(int j=0;j<4;j+=2){
+           vec2 v=pavingPos.xz-(centers[j]+centers[j+1]).xz*.5;
+           float u=clamp(dot(v,vec2(.64,-.77)),0.,1.33);
+           vec2 d=v-vec2(.64,-.77)*u;
+           outgoingLight*=1.-.37*exp(-dot(d,d)*11.)*(1.-.44*u);
+         }
+       }
+       #include <opaque_fragment>
+     `)
+   }
+ })
+ revised.value=1
+ const weather=courtyard(scene,world.scene,sun,scene.background)
+ const canvas=$('canvas'),keys=new Set(),leads=[...document.querySelectorAll('[data-lead]')]
+ let walk=createWalk(),lead=location.hash.includes('wen')?1:0,orbit=0,auto=false,drag=null
+ const focus=new T.Vector3(),look=new T.Vector3(),boom=new T.Vector3()
+ let turnGoal=null,stepGoal=null
+ let fresh=true,heading=0,settle=1
+ function choose(i){lead=i;leads.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)))}
+ choose(lead)
+ leads.forEach((b,i)=>b.onclick=()=>choose(i))
+ window.onhashchange=()=>choose(location.hash.includes('wen')?1:0)
+ function cruise(value){auto=value;$('#auto').setAttribute('aria-pressed',String(auto));$('#auto').textContent=auto?'Stop':'Auto walk'}
+ $('#auto').onclick=()=>cruise(!auto)
+ function clear(){turnGoal=null;stepGoal=null;keys.clear();cruise(false);drag=null}
+ $('#home').onclick=()=>{
+   clear();walk=createWalk();orbit=0;fresh=true;settle=1;heading=0
+   actors.forEach(a=>a.reset())
+ }
+ function press(code){turnGoal=null;stepGoal=null;if(code==='KeyW')cruise(false);keys.add(code)}
+ window.onkeydown=e=>{
+   if(e.repeat||e.target.matches('select'))return
+   if(['KeyW','KeyA','KeyD'].includes(e.code)){e.preventDefault();press(e.code)}
+   if(e.code==='Digit1'||e.code==='Digit2')choose(e.code==="Digit2"?1:0)
+   if(e.code==='Escape')clear()
+ }
+ window.onkeyup=e=>keys.delete(e.code)
+ window.onblur=clear
+ document.onvisibilitychange=()=>{if(document.hidden)clear()}
+ for(const b of document.querySelectorAll('[data-code]')){
+   b.onclick=e=>{
+     if(e.detail!==0)return
+     if(b.dataset.code==='KeyW'){stepGoal=walk.state.metres+.6;cruise(false)}
+     else turnGoal=(turnGoal??walk.state.yaw)+(b.dataset.code==='KeyA'?1:-1)*Math.PI/4
+   }
+   b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);press(b.dataset.code)}
+   b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>keys.delete(b.dataset.code)
+ }
+ canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e.clientX}
+ canvas.onlostpointercapture=()=>drag=null
+ canvas.onpointermove=e=>{if(drag!==null){orbit-=(e.clientX-drag)*.007;drag=e.clientX}}
+ new ResizeObserver(()=>{
+   const w=canvas.clientWidth,h=canvas.clientHeight
+   if(!w||!h)return
+   renderer.setPixelRatio(Math.min(1,Math.sqrt(560000/(w*h))))
+   renderer.setSize(w,h,false);camera.aspect=w/h
+ }).observe(canvas)
+ let last=0,time=0,count=0,base=0
+ $('#loading').hidden=true
+ renderer.setAnimationLoop(now=>{
+   const dt=Math.min(.08,(now-last)*.001);last=now;time+=dt
+   const s=walk.state
+   if(stepGoal!==null&&(s.metres>=stepGoal-.21||s.blocked))stepGoal=null
+   const forward=auto||keys.has('KeyW')||stepGoal!==null
+   let turn=Number(keys.has('KeyA'))-Number(keys.has('KeyD'))
+   if(turnGoal!==null){
+     turn=T.MathUtils.clamp((turnGoal-s.yaw)/Math.max(.0001,1.14*dt),-1,1)
+     if(Math.abs(turn)<1)turnGoal=null
+   }
+   walk.step(dt,forward?1.1:0,turn)
+   const moving=(!s.blocked&&s.speed>.001)||turn!==0
+   settle=T.MathUtils.clamp(settle+(moving?-1:1)*dt*4,0,1)
+   weather($('#weather').value,time)
+   for(let i=0;i<actors.length;i++){
+     const a=actors[i],p=s.pair[i]
+     p.pivot=turn!==0&&(s.blocked||s.speed<.65)
+     a.update(p,T.MathUtils.smootherstep(settle,0,1))
+     a.feet.forEach((f,j)=>f.localToWorld(centers[i*2+j].set(0,-.054,.055)))
+     const smooth=(b,d)=>T.MathUtils.smoothstep(time%3.375,b,b+d),blink=i?2.18:1.14
+     const glance=smooth(i?.68:1.31,.066)-smooth(i?1.67:2.37,.088)
+     a.eyes.set((i?-1:1)*glance*10,glance*2,smooth(blink,.066)-smooth(blink+.088,.122))
+     a.look(a.eyes)
+   }
+   const aim=s.pair[lead]
+   look.set(.55*s.x+.45*aim.x,1.18,.55*s.z+.45*aim.z)
+   if(fresh){focus.copy(look);fresh=false}
+   focus.lerp(look,1-Math.exp(-dt*9))
+   heading+=(s.yaw-heading)*(1-Math.exp(-dt*7))
+   const yaw=heading+orbit
+   boom.set(Math.sin(yaw),0,Math.cos(yaw))
+   const limit=(o,d,b)=>Math.abs(d)<.001?Infinity:(Math.sign(d)*b-o)/d
+   const radius=Math.max(.65,Math.min(4.4,limit(focus.x,boom.x,3.38),limit(focus.z,boom.z,7.43)))
+   camera.position.copy(focus).addScaledVector(boom,radius)
+   camera.position.y+=.72+Math.max(0,4.4-radius)*.77
+   camera.fov=Math.max(49,2*Math.atan(1.25/(camera.aspect*camera.position.distanceTo(focus)))*180/Math.PI)
+   camera.updateProjectionMatrix();camera.lookAt(focus)
+   renderer.render(scene,camera)
+   $('#status').textContent=(s.blocked?'Boundary · steer away':turn?'Turning':moving?'Walking':'At rest')+'　'+s.metres.toFixed(1)+' m'
+   if(!base)base=now
+   else if(++count>=60){
+     $('#fps').textContent=(count*1000/(now-base)).toFixed(1)+' fps · '+canvas.width+' × '+canvas.height
+     base=now;count=0
+   }
+ })
+}
+show().catch(e=>{$('#loading').textContent=String(e);console.error(e)})

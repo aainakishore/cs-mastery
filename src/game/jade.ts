@@ -62,11 +62,12 @@ export interface Journey {
   stage: number
   briefed: boolean
   ending: number | null
+  seenEndings?: number[]
 }
 
 export interface Completion {
   date: number
-  method: 'Typed answer' | 'Rubric self-review' | 'LeetCode · self-reported'
+  method: 'Interactive trial' | 'Typed answer' | 'Rubric self-review' | 'LeetCode · self-reported'
 }
 
 export interface JadeSave {
@@ -87,13 +88,17 @@ export function readJade(): JadeSave {
       const ending = entry.stage === story.chapters.length && Number.isInteger(entry.ending) &&
         story.endings[entry.ending!] ? entry.ending : null
       journeys[story.id] = { position: entry.position, stage: entry.stage, briefed: entry.briefed === true, ending }
+      if (story.id === 'bellvine') {
+        const seen = Array.isArray(entry.seenEndings) ? entry.seenEndings : []
+        journeys[story.id].seenEndings = story.endings.flatMap((_, i) => seen.includes(i) || i === ending ? [i] : [])
+      }
     }
   }
   const completions: JadeSave['completions'] = {}
   for (const chapter of chapters) {
     const entry = saved?.completions?.[chapter.id]
     if (entry && typeof entry.date === 'number' && Number.isFinite(entry.date) &&
-        ['Typed answer', 'Rubric self-review', 'LeetCode · self-reported'].includes(entry.method)) {
+        ['Interactive trial', 'Typed answer', 'Rubric self-review', 'LeetCode · self-reported'].includes(entry.method)) {
       completions[chapter.id] = { date: entry.date, method: entry.method }
     }
   }
@@ -104,8 +109,17 @@ export function saveJade(save: JadeSave): void {
   try { set(storageKey, save) } catch { /* Play remains available when storage is disabled. */ }
 }
 
-export function newJourney(story: Story): Journey {
-  return { position: story.spawn, stage: 0, briefed: false, ending: null }
+export function newJourney(story: Story, previous?: Journey): Journey {
+  return { position: story.spawn, stage: 0, briefed: false, ending: null, seenEndings: previous?.seenEndings }
+}
+
+export function chooseEnding(story: Story, journey: Journey, index: number): Journey {
+  if (journey.stage !== story.chapters.length || !Number.isInteger(index) || !story.endings[index]) return journey
+  const revisit = story.id === 'bellvine' && journey.ending !== null
+  if (!revisit && !canOpen(story, journey)) return journey
+  if (story.id !== 'bellvine') return { ...journey, ending: index }
+  const seenEndings = [...new Set([...(journey.seenEndings ?? []), index])]
+  return { ...journey, ending: index, seenEndings }
 }
 
 export function nearby(story: Story, [x, y]: Point): number {

@@ -48,7 +48,7 @@ export function JadeCircuit() {
   }
 
   function enter() {
-    const next = newJourney(story)
+    const next = newJourney(story, journey)
     const approached = nearby(story, next.position)
     updateJourney(story.id, { ...next, briefed: approached === 0 })
     showPanel(approached < 0 ? null : { kind: 'dialogue', chapter: approached })
@@ -99,6 +99,10 @@ export function JadeCircuit() {
             <span aria-hidden="true">玉</span> {count} / {syllabusCreditTarget} coins <small>Study journal</small>
           </button>
         </header>
+        <nav className="jade-explore" aria-label="Explore Bellvine">
+          {import.meta.env.MODE !== 'ios' && <a className="jade-button" href={import.meta.env.BASE_URL + 'courtyard.html'}>Play in 3D · Bellvine courtyard</a>}
+          <Link className="jade-button" to="/jade-circuit/story">Illustrated story</Link>
+        </nav>
         <p className="jade-path-note">New here? Start with Bellvine Hollow. Each valley opens with a short exercise and builds toward a challenge.</p>
         <nav className="jade-valleys" aria-label="Valleys">
           {campaign.routes.map(route => (

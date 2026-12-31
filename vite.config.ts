@@ -9,6 +9,7 @@ export default defineConfig(({mode})=>{
  const base=ios?'/':'/cs-mastery/'
  return {
   base,
+  ...(!ios ? {build:{rollupOptions:{input:['index.html','courtyard.html']}}} : {}),
   ...(ios?{build:{outDir:'dist-ios',emptyOutDir:true,target:'safari17'},resolve:{alias:[{find:/^(?:\.\/nativePlatform|\.\.\/lib\/nativePlatform)$/,replacement:fileURLToPath(new URL('./native/bridge.ts',import.meta.url))}]}}:{}),
   define: {
     __APP_BASE__: JSON.stringify(base),
