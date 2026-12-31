@@ -15,17 +15,17 @@ export default defineConfig({
         name: 'CS Mastery',
         short_name: 'CSM',
         description: 'Duolingo-style CS learning app — offline, gamified, adaptive.',
-        theme_color: '#4F46E5',
-        background_color: '#0F172A',
+        theme_color: '#081C20',
+        background_color: '#081C20',
         display: 'standalone',
-        start_url: '/',
+        start_url: '/cs-mastery/',
         icons: [
           { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,json,png,svg,ico,woff2}'],
+        globPatterns: ['**/*.{js,css,html,json,jpg,png,svg,ico,woff2}'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10 MiB — covers the large content bundle (every topic ships 5 hands-on labs)
         runtimeCaching: [
           {
