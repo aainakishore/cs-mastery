@@ -1,12 +1,15 @@
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
-import { useEffect, useRef, useState, Component, type ReactNode } from 'react'
+import { BrowserRouter, Routes, Route, useLocation, useNavigationType } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState, Component, type ReactNode } from 'react'
 import { ProgressProvider, useProgress } from './state/ProgressContext'
 import { HeartsProvider } from './state/HeartsContext'
 import { BreakModal } from './components/BreakModal'
 import { AchievementToast } from './components/AchievementToast'
 import { RewardToast } from './components/RewardToast'
 import { RewardBurst } from './components/RewardBurst'
+import { JadeCircuit } from './routes/JadeCircuit'
 import { Home } from './routes/Home'
+import { Curriculum } from './routes/Curriculum'
+import { More } from './routes/More'
 import { Topic } from './routes/Topic'
 import { Quiz } from './routes/Quiz'
 import { Result } from './routes/Result'
@@ -17,6 +20,7 @@ import { Settings } from './routes/Settings'
 import { MindMapRoute } from './routes/MindMapRoute'
 import { Stats } from './routes/Stats'
 import { Practice } from './routes/Practice'
+import { VisualLab } from './routes/VisualLab'
 import { SundayBoss } from './routes/SundayBoss'
 import { DailyMission } from './routes/DailyMission'
 import { Comeback } from './routes/Comeback'
@@ -68,10 +72,20 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: string |
 function AppShell() {
   const { grantStreakBoost, reviewSchedules, flashcardSchedules } = useProgress()
   const location = useLocation()
+  const navigationType = useNavigationType()
+  const previousPath = useRef(location.pathname)
   const [showBreak, setShowBreak] = useState(false)
   const [pendingAchievement, setPendingAchievement] = useState<Achievement | null>(null)
   const [rewardNotice, setRewardNotice] = useState<RewardNotice | null>(null)
   const sessionStartRef = useRef<number | null>(null)
+
+  useLayoutEffect(() => {
+    if (previousPath.current === location.pathname) return
+    previousPath.current = location.pathname
+    if (navigationType === 'POP') return
+    window.scrollTo(0, 0)
+    document.getElementById('app-content')?.focus({ preventScroll: true })
+  }, [location.pathname, navigationType])
 
   // Apply saved theme on mount
   useEffect(() => {
@@ -79,10 +93,10 @@ function AppShell() {
     document.documentElement.classList.toggle('light-mode', s.theme === 'light')
   }, [])
 
-  // Nudge notifications — request permission after 10s, then check every 30 min
+  // Remember the last study activity for the Today page.
   useEffect(() => {
     const path = location.pathname
-    if (path.startsWith('/topic/') || path.startsWith('/quiz/') || path === '/review' || path.startsWith('/flashcards/')) {
+    if (/^\/(topic|practice|quiz|flashcards|project)\//.test(path)) {
       setLastPath(path)
     }
   }, [location.pathname])
@@ -195,6 +209,9 @@ function AppShell() {
       <RewardBurst reward={rewardNotice} onDone={() => setRewardNotice(null)} />
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/jade-circuit" element={<JadeCircuit />} />
+        <Route path="/curriculum" element={<Curriculum />} />
+        <Route path="/more" element={<More />} />
         <Route path="/mission" element={<DailyMission />} />
         <Route path="/comeback" element={<Comeback />} />
         <Route path="/topic/:id" element={<Topic />} />
@@ -207,6 +224,7 @@ function AppShell() {
         <Route path="/flashcards/:id" element={<Flashcards />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/mindmap" element={<MindMapRoute />} />
+        <Route path="/visual-lab" element={<VisualLab />} />
         <Route path="/stats" element={<Stats />} />
         <Route path="/practice/:id" element={<Practice />} />
         <Route path="/boss" element={<SundayBoss />} />

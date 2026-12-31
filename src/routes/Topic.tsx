@@ -1,7 +1,8 @@
+import { RelatedGuides } from '../components/SyllabusGuides'
 import { useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { BookOpen, Brain, Layers, Terminal } from 'lucide-react'
-import { getTopicById } from '../content'
+import { Link, useLocation, useParams } from 'react-router-dom'
+import { ArrowRight, ArrowUp, Binary, BookOpen, Boxes, Brain, Layers, Terminal } from 'lucide-react'
+import { getTopicById, UNIT_LABELS } from '../content'
 import { useProgress } from '../state/ProgressContext'
 import { useHearts } from '../state/HeartsContext'
 import { GuideView } from '../components/GuideView'
@@ -11,36 +12,52 @@ import { AITutor } from '../components/AITutor'
 import { TopicSnapshot } from '../components/TopicSnapshot'
 import { hasPractice } from '../content/practice'
 import { recordEngagementEvent } from '../lib/engagement'
+import { getVisualLearningResource } from '../content/visualResources'
 
 export function Topic() {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
+  const location = useLocation()
+  const fromToday = location.state?.fromToday === true
   const { getTopicProgress } = useProgress()
   const { canAttemptQuiz, count: hearts } = useHearts()
 
   const topic = id ? getTopicById(id) : undefined
 
+  useEffect(() => {
+    if (topic) recordEngagementEvent({ type: 'topicVisited', topicId: topic.id })
+  }, [topic])
+
   if (!topic) {
-    return <Layout title="Not found" back="/"><div className="p-8 text-center text-slate-400">Topic not found.</div></Layout>
+    return <Layout title="Lesson unavailable" back="/curriculum" backLabel="Curriculum"><div className="p-8 text-center text-slate-400">Topic not found.</div></Layout>
   }
 
   const progress = getTopicProgress(topic.id)
   const hasGuide = !topic.guide.startsWith('<!--')
+  const guideTitle = topic.guide.match(/^\s*#\s+([^\r\n]+)\r?\n/)
+  const guideMarkdown = guideTitle?.[1].trim() === topic.title
+    ? topic.guide.slice(guideTitle[0].length).trimStart()
+    : topic.guide
   const showPractice = hasPractice(topic.id)
+  const visualResourceId = topic.unit === 8 || ['time-space-complexity', 'recursion-mental-model'].includes(topic.id)
+    ? 'byte-sized-algorithms'
+    : [9, 10, 13].includes(topic.unit)
+      ? 'designed-to-scale'
+      : null
+  const visualResource = getVisualLearningResource(visualResourceId)
+  const curriculumParams = typeof location.state?.curriculumSearch === 'string'
+    ? new URLSearchParams(location.state.curriculumSearch)
+    : new URLSearchParams({ unit: String(topic.unit) })
+  const curriculumPath = `/curriculum?${curriculumParams.toString()}`
 
   // Extract reading time from guide (looks for "~N min" in second line)
   const readingTimeMatch = topic.guide.match(/~(\d+)\s*min/)
   const readingTime = readingTimeMatch ? parseInt(readingTimeMatch[1]) : null
 
-  useEffect(() => {
-    recordEngagementEvent({ type: 'topicVisited', topicId: topic.id })
-  }, [topic.id])
-
   return (
-    <Layout title={topic.title} back="/">
-      <div className="max-w-2xl mx-auto px-4 py-4 space-y-4">
+    <Layout title={topic.title} back={fromToday ? '/' : curriculumPath} backLabel={fromToday ? 'Today' : 'Curriculum'}>
+      <main className="max-w-2xl mx-auto px-4 py-4 space-y-4">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs bg-indigo-800 text-indigo-200 px-2 py-0.5 rounded-full font-semibold">Unit {topic.unit}</span>
+          <span className="topic-unit-label">{UNIT_LABELS[topic.unit]}</span>
           {readingTime && (
             <span className="text-xs bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full flex items-center gap-1">
               📖 ~{readingTime} min read
@@ -50,10 +67,49 @@ export function Topic() {
             <span className="text-emerald-400 text-xs font-bold bg-emerald-900/40 px-2 py-1 rounded-full">✓ Learned</span>
           )}
         </div>
-        <p className="text-slate-400 text-sm">{topic.summary}</p>
+        <h1 className="topic-heading">{topic.title}</h1>
+        <p className="topic-summary">{topic.summary}</p>
+        <nav id="lesson-activities" className="topic-actions" aria-label="Lesson activities" tabIndex={-1}>
+          {showPractice && (
+            <Link to={`/practice/${topic.id}`} state={location.state} className="navigation-button">
+              <Terminal size={16} aria-hidden="true" /> Practice
+            </Link>
+          )}
+          <Link to={`/flashcards/${topic.id}`} state={location.state} className="navigation-button">
+            <Layers size={16} aria-hidden="true" /> Flashcards
+          </Link>
+          <Link to={`/project/${topic.id}`} state={location.state} className="navigation-button">
+            <Brain size={16} aria-hidden="true" /> Project
+          </Link>
+          {canAttemptQuiz() ? (
+            <Link to={`/quiz/${topic.id}`} state={location.state} className="navigation-button navigation-button--primary">
+              Take quiz <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          ) : (
+            <button type="button" disabled className="navigation-button">Quiz · No hearts ({hearts}/5)</button>
+          )}
+        </nav>
         <TopicSnapshot topic={topic} />
+        <RelatedGuides topic={topic.id} />
+        {visualResource && (
+          <Link
+            className="topic-visual-companion"
+            to={`/visual-lab?resource=${visualResource.id}`}
+            state={{ fromTopic: topic.id, curriculumSearch: curriculumParams.toString(), fromToday }}
+          >
+            <span className="topic-visual-companion__icon" aria-hidden="true">
+              {visualResource.id === 'byte-sized-algorithms' ? <Binary size={20} /> : <Boxes size={20} />}
+            </span>
+            <span className="topic-visual-companion__copy">
+              <span>Visual companion</span>
+              <strong>{visualResource.title}</strong>
+              <small>Build intuition here, then return for hands-on practice.</small>
+            </span>
+            <ArrowRight size={18} aria-hidden="true" />
+          </Link>
+        )}
         {hasGuide ? (
-          <GuideView markdown={topic.guide} />
+          <GuideView markdown={guideMarkdown} />
         ) : (
           <div className="bg-slate-800 rounded-2xl p-8 text-center text-slate-400">
             <BookOpen size={32} className="mx-auto mb-3 opacity-40" />
@@ -61,36 +117,12 @@ export function Topic() {
           </div>
         )}
 
+        <a href="#lesson-activities" className="app-context-link">
+          <ArrowUp size={17} aria-hidden="true" /> Lesson activities
+        </a>
         <TopicNotes topicId={topic.id} />
         <AITutor topicGuide={topic.guide} topicTitle={topic.title} />
-      </div>
-
-      {/* Sticky CTA bar */}
-      <div className="sticky bottom-16 bg-slate-950/95 backdrop-blur border-t border-slate-800 px-4 py-4">
-        <div className="max-w-2xl mx-auto flex gap-2 flex-wrap">
-          {showPractice && (
-            <button
-              onClick={() => navigate(`/practice/${topic.id}`)}
-              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-3 rounded-xl text-sm font-bold"
-            >
-              <Terminal size={16} /> Practice
-            </button>
-          )}
-          <button onClick={() => navigate(`/flashcards/${topic.id}`)} className="flex items-center gap-2 bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-3 rounded-xl text-sm font-semibold">
-            <Layers size={16} /> Cards
-          </button>
-          <button onClick={() => navigate(`/project/${topic.id}`)} className="flex items-center gap-2 bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-3 rounded-xl text-sm font-semibold">
-            <Brain size={16} /> Project
-          </button>
-          <button
-            onClick={() => navigate(`/quiz/${topic.id}`)}
-            disabled={!canAttemptQuiz()}
-            className="flex-1 min-w-[120px] bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white py-3 rounded-xl font-bold"
-          >
-            {canAttemptQuiz() ? 'Start Quiz →' : `No hearts (${hearts}/5)`}
-          </button>
-        </div>
-      </div>
+      </main>
     </Layout>
   )
 }

@@ -1,42 +1,37 @@
-import { useNavigate } from 'react-router-dom'
+import { ArrowRight, CheckCircle2, Circle } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Layout } from '../components/Layout'
 import { getDailyQuestCompletion } from '../lib/engagement'
 
 export function DailyMission() {
-  const navigate = useNavigate()
   const daily = getDailyQuestCompletion()
 
   return (
-    <Layout title="Daily Mission" back="/">
-      <div className="mx-auto max-w-xl space-y-4 px-4 py-6">
-        <div className="rounded-2xl border border-indigo-600/40 bg-indigo-950/50 p-5">
-          <p className="text-xs font-bold uppercase tracking-wider text-indigo-300">Today</p>
-          <h1 className="mt-1 text-2xl font-black text-white">{daily.completed}/{daily.total} quests complete</h1>
-          <p className="mt-2 text-sm text-slate-300">
-            Pick the next short action and keep the streak moving.
-          </p>
-        </div>
-        {daily.quests.map((quest) => {
-          const complete = quest.count >= quest.target
-          return (
-            <button
-              key={quest.id}
-              type="button"
-              onClick={() => navigate(quest.route)}
-              className="w-full rounded-2xl border p-4 text-left"
-              style={{ background: complete ? '#065f4640' : 'var(--bg-card)', borderColor: complete ? '#10b98166' : 'var(--border)' }}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-bold text-white">{complete ? '✓ ' : ''}{quest.title}</p>
-                  <p className="mt-1 text-xs text-slate-400">{quest.description}</p>
-                </div>
-                <span className="text-xs font-bold text-slate-300">{Math.min(quest.count, quest.target)}/{quest.target}</span>
-              </div>
-            </button>
-          )
-        })}
-      </div>
+    <Layout title="Daily goals" back="/" backLabel="Today">
+      <main className="navigation-page">
+        <header className="navigation-page__heading">
+          <h1>Daily goals</h1>
+          <p>{daily.completed} of {daily.total} complete</p>
+        </header>
+        <ul className="navigation-panel navigation-list">
+          {daily.quests.map((quest) => {
+            const complete = quest.count >= quest.target
+            const Icon = complete ? CheckCircle2 : Circle
+            return (
+              <li key={quest.id}>
+                <Link to={quest.route} className="navigation-row">
+                  <span className="navigation-row__icon"><Icon size={20} aria-hidden="true" /></span>
+                  <span className="navigation-row__copy">
+                    <strong>{quest.title}{complete && <span className="sr-only"> (complete)</span>}</strong>
+                    <span>{quest.description}</span>
+                  </span>
+                  <ArrowRight size={18} aria-hidden="true" />
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      </main>
     </Layout>
   )
 }

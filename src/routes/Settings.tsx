@@ -111,7 +111,7 @@ export function Settings() {
   }
 
   return (
-    <Layout title="Settings" back="/">
+    <Layout title="Settings" back="/more" backLabel="More">
       <div className="w-full px-4 py-6 lg:px-8">
         <div className="max-w-2xl mx-auto space-y-6">
         {/* Stats */}

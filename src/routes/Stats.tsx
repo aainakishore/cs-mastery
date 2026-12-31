@@ -40,7 +40,7 @@ export function Stats() {
   const CARD_STYLE = { background: 'var(--bg-card)', border: '1px solid var(--border)' }
 
   return (
-    <Layout title="Stats & Achievements" back="/">
+    <Layout title="Stats & Achievements" back="/more" backLabel="More">
       <div className="w-full px-4 py-6 lg:px-8">
         <div className="max-w-5xl mx-auto space-y-6">
 

@@ -8,7 +8,7 @@ const MIN_HOURS_TO_SHOW = 4
 
 function getHoursElapsed(): number {
   const lastStudied = getLastStudied()
-  if (!lastStudied) return 72
+  if (!lastStudied) return 0
   return (Date.now() - new Date(lastStudied).getTime()) / (1000 * 60 * 60)
 }
 

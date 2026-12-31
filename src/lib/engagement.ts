@@ -81,9 +81,9 @@ export function getDailyQuestCompletion(): DailyQuestCompletion {
   const reviews = todayEvents.filter((event) => event.type === 'reviewCompleted').length
   const cards = todayEvents.filter((event) => event.type === 'flashcardsCompleted').length
   const quests: Quest[] = [
-    { id: 'quiz', title: 'Pass one quiz', description: 'Turn one topic into a win.', route: '/', count: quizWins, target: 1 },
+    { id: 'quiz', title: 'Pass one quiz', description: 'Choose a lesson and take its quiz.', route: '/curriculum', count: quizWins, target: 1 },
     { id: 'review', title: 'Clear review', description: 'Keep spaced repetition warm.', route: '/review', count: reviews, target: 1 },
-    { id: 'cards', title: 'Run flashcards', description: 'Rehearse recall before it fades.', route: '/review', count: cards, target: 1 },
+    { id: 'cards', title: 'Run flashcards', description: 'Open a lesson and start its flashcards.', route: '/curriculum', count: cards, target: 1 },
   ]
   const completed = quests.filter((quest) => quest.count >= quest.target).length
   return {
